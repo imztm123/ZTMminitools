@@ -5,9 +5,9 @@
 ## 使用方式
 
 1. 游戏内 `/xlplugins`
-2. 设置 → **测试版** → **自定义插件仓库**
-3. 粘贴本仓库 `pluginmaster.json` 的 raw 地址：
-   `https://raw.githubusercontent.com/<你的用户名>/<本仓库名>/main/pluginmaster.json`
+2. 设置 → **插件** → **第三方插件**
+3. 在第三方插件仓库里粘贴本仓库 `pluginmaster.json` 的 raw 地址：
+   `https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json`
 4. 点 `+` → 保存 → 回到「所有插件」搜索插件名安装
 
 ## 当前收录
