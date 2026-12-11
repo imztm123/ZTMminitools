@@ -23,5 +23,31 @@
         "LoadPriority":  0,
         "LastUpdate":  0,
         "DownloadCount":  0
+    },
+    {
+        "Author":  "ZTM",
+        "Name":  "矿脉探索小助手",
+        "InternalName":  "MinerHelper",
+        "Punchline":  "金碟「矿脉探索」自动完成（需激活）。",
+        "Description":  "纯发包完成金碟游乐场「矿脉探索」，不使用 UI 操作。\n本插件需要激活码才能使用，未激活时仅显示授权窗口，不执行任何游戏内操作。\n激活码与本机硬件绑定，重装系统或更换主板后需要重新激活。\n命令：/mine",
+        "AssemblyVersion":  "1.0.3.0",
+        "ApplicableVersion":  "any",
+        "DalamudApiLevel":  15,
+        "RepoUrl":  "https://github.com/imztm123/MinerHelper",
+        "DownloadLinkInstall":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.3/MinerHelper_v1.0.3.zip",
+        "DownloadLinkUpdate":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.3/MinerHelper_v1.0.3.zip",
+        "DownloadLinkTesting":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.3/MinerHelper_v1.0.3.zip",
+        "IconUrl":  "",
+        "Tags":  [
+                     "GoldSaucer",
+                     "MiniGame"
+                 ],
+        "CategoryTags":  [
+                             "other"
+                         ],
+        "LoadPriority":  0,
+        "LastUpdate":  "1796973476",
+        "DownloadCount":  0,
+        "Changelog":  ""
     }
 ]
