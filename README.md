@@ -23,3 +23,25 @@
 - 因此每个插件是独立发版的，本仓库只负责「索引」。
 - `.gitignore` 采用白名单模式：只允许 `.gitignore`、`README.md`、`pluginmaster.json` 被跟踪，避免误传构建产物。
 - `pluginmaster.json` 由各插件的 `release.ps1` 按 `InternalName` 合并更新，不会覆盖其他插件条目。
+
+## 新增一个插件
+
+1. 在该插件项目里维护 `build.ps1` / `release.ps1`（本仓库只存索引）；
+2. 发布时运行 `release.ps1 -Version x.y.z -Owner <用户> -Repo <插件仓库> -DistributionRepo <本仓库路径>`；
+3. 脚本会按 `InternalName` 合并条目：已存在则原地替换，不存在则追加，其他插件条目原样保留；
+4. 提交前有安全断言：`git status --porcelain` 只允许 `pluginmaster.json` 变更。
+
+## 标签命名约定
+
+同一 GitHub 仓库下 tag 全局唯一，因此各插件 Release 标签统一加前缀：
+
+```
+minerhelper-v1.0.3
+vnavmesh-v1.2.3.16
+```
+
+下载链接随之形如：
+
+```
+https://github.com/<用户>/<插件仓库>/releases/download/minerhelper-v1.0.3/MinerHelper_v1.0.3.zip
+```
