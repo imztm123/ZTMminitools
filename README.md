@@ -39,9 +39,3 @@
 minerhelper-v1.0.3
 vnavmesh-v1.2.3.16
 ```
-
-下载链接随之形如：
-
-```
-https://github.com/<用户>/<插件仓库>/releases/download/minerhelper-v1.0.3/MinerHelper_v1.0.3.zip
-```
