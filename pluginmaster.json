@@ -30,13 +30,13 @@
         "InternalName":  "MinerHelper",
         "Punchline":  "金碟「矿脉探索」自动完成（需激活）。",
         "Description":  "纯发包完成金碟游乐场「矿脉探索」，不使用 UI 操作。\n本插件需要激活码才能使用，未激活时仅显示授权窗口，不执行任何游戏内操作。\n激活码与本机硬件绑定，重装系统或更换主板后需要重新激活。\n命令：/mine",
-        "AssemblyVersion":  "1.0.6.0",
+        "AssemblyVersion":  "1.0.7.0",
         "ApplicableVersion":  "any",
         "DalamudApiLevel":  15,
         "RepoUrl":  "https://github.com/imztm123/MinerHelper",
-        "DownloadLinkInstall":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.6/MinerHelper_v1.0.6.zip",
-        "DownloadLinkUpdate":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.6/MinerHelper_v1.0.6.zip",
-        "DownloadLinkTesting":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.6/MinerHelper_v1.0.6.zip",
+        "DownloadLinkInstall":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
+        "DownloadLinkUpdate":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
+        "DownloadLinkTesting":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
         "IconUrl":  "",
         "Tags":  [
                      "GoldSaucer",
@@ -46,8 +46,8 @@
                              "other"
                          ],
         "LoadPriority":  0,
-        "LastUpdate":  "1796974774",
+        "LastUpdate":  "1796975085",
         "DownloadCount":  0,
-        "Changelog":  "修复只打一局就停止：移除隐式依赖的自动循环开关"
+        "Changelog":  "移除不准确的 MGP 累计，只显示已完成局数"
     }
 ]
