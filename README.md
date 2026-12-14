@@ -1,6 +1,6 @@
 # FFXIV Dalamud 插件 · 主分发仓库
 
-本仓库只做一件事：托管 **pluginmaster.json**，为我的卫月（Dalamud）插件提供一个统一的自定义仓库地址。
+本仓库用于托管 **pluginmaster.json**，为我的卫月（Dalamud）插件提供一个统一的自定义仓库地址，同时托管 MiniToolbox_Combat 的发布包和图标。
 
 ## 使用方式
 
@@ -16,20 +16,30 @@
 |---|---|---|
 | vnavmesh unstuck CN | `vnavmesh` | vnavmesh 防卡死增强版（两阶段脱困 + 全中文界面） |
 | 矿脉探索小助手 | `MinerHelper` | 金碟「矿脉探索」自动完成（需激活码） |
+| Mini Toolbox_Combat | `MiniToolbox_Combat` | 一个辅助你打本的工具箱。有各种实用功能！ |
 
 ## 说明
 
-- 本仓库**只存放 `pluginmaster.json`**，插件本体（zip）放在各自项目的 Release 中，下载链接指向对应仓库。
-- 因此每个插件是独立发版的，本仓库只负责「索引」。
-- `.gitignore` 采用白名单模式：只允许 `.gitignore`、`README.md`、`pluginmaster.json` 被跟踪，避免误传构建产物。
-- `pluginmaster.json` 由各插件的 `release.ps1` 按 `InternalName` 合并更新，不会覆盖其他插件条目。
+- 本仓库存放 `pluginmaster.json`，并托管 MiniToolbox_Combat 的发布包和图标。
+- 其余插件的安装包放在各自项目的 Release 中，下载链接指向对应仓库；每个插件独立发版，本仓库负责「索引」。
+- `.gitignore` 采用白名单模式：允许 `.gitignore`、`README.md`、`pluginmaster.json` 和 `MiniToolbox_Combat/` 被跟踪，避免误传构建产物。
+- `pluginmaster.json` 由各插件的 `release.ps1` 按 `InternalName` 合并更新，不会覆盖其他插件条目；MiniToolbox_Combat 发布时同时更新仓库内的 `MiniToolbox_Combat/` 目录。
+
+## MiniToolbox_Combat
+
+- 当前版本：v1.1.0
+- 作者：ZTM
+- 安装包：[MiniToolbox_Combat-v1.1.0.zip](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip)
+- 图标：[icon.png](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png)
+- 公开指令：`/mtc` 打开或关闭面板；`/mtc-deep` 遁地参数 -7，进入地宫模式；`/mtc-ground` 遁地参数 0，回到地面。
+- v1.1.0 加入可拖动的游戏内图标、自定义热键和分项离线授权。授权相关功能的说明以插件内「关于」页为准。
 
 ## 新增一个插件
 
-1. 在该插件项目里维护 `build.ps1` / `release.ps1`（本仓库只存索引）；
+1. 在该插件项目里维护 `build.ps1` / `release.ps1`（本仓库通常只存索引）；
 2. 发布时运行 `release.ps1 -Version x.y.z -Owner <用户> -Repo <插件仓库> -DistributionRepo <本仓库路径>`；
 3. 脚本会按 `InternalName` 合并条目：已存在则原地替换，不存在则追加，其他插件条目原样保留；
-4. 提交前有安全断言：`git status --porcelain` 只允许 `pluginmaster.json` 变更。
+4. 常规插件提交前有安全断言：`git status --porcelain` 只允许 `pluginmaster.json` 变更；托管在本仓库的插件还会同步其发布目录。
 
 ## 标签命名约定
 
