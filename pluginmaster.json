@@ -49,5 +49,35 @@
         "LastUpdate":  "1796975085",
         "DownloadCount":  0,
         "Changelog":  "移除不准确的 MGP 累计，只显示已完成局数"
+    },
+    {
+        "Author": "ZTM",
+        "Name": "Mini Toolbox_Combat",
+        "InternalName": "MiniToolbox_Combat",
+        "AssemblyVersion": "1.1.0.0",
+        "Description": "一个辅助你打本的工具箱。有各种实用功能！\n/mtc 打开或关闭面板\n/mtc-deep 遁地参数 -7，进入地宫模式\n/mtc-ground 遁地参数 0，回到地面\n在「关于」中设置快捷图标和热键。",
+        "ApplicableVersion": "any",
+        "RepoUrl": "https://github.com/imztm123/ZTMminitools",
+        "DalamudApiLevel": 15,
+        "LoadRequiredState": 0,
+        "LoadSync": false,
+        "CanUnloadAsync": false,
+        "LoadPriority": 0,
+        "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png",
+        "Punchline": "一个辅助你打本的工具箱。有各种实用功能！",
+        "AcceptsFeedback": false,
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip",
+        "Tags": [
+            "Mini Toolbox",
+            "ZTM"
+        ],
+        "CategoryTags": [
+            "other"
+        ],
+        "LastUpdate": "1797262699",
+        "DownloadCount": 0,
+        "Changelog": "加入可拖动的游戏内图标、自定义热键和分项离线授权。修正本地图标、仓库图标和简介。"
     }
 ]
