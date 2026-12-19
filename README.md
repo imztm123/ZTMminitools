@@ -27,11 +27,12 @@
 
 ## MiniToolbox_Combat
 
-- 当前版本：v1.2.1
+- 当前版本：v1.2.2
 - 作者：ZTM
-- 安装包：[MiniToolbox_Combat-v1.2.1.zip](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip)
+- 安装包：[MiniToolbox_Combat-v1.2.2.zip](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.2.zip)
 - 图标：[icon.png](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png)
 - 公开指令：`/mtc` 打开或关闭面板；`/mtc-deep` 遁地参数 -7，进入地宫模式；`/mtc-ground` 遁地参数 0，回到地面；`/mtc leaveduty` 立即退本（需开启对应功能）；`/mtc instantreturn` 立即返回（需开启对应功能）。
+- v1.2.2 重做界面字体渲染：按语义字号/字重生成独立高清字体（优先 Microsoft YaHei UI，失败自动回退），文字物理像素对齐、说明自动换行、单层 1px 阴影；新增「设置关于 → 界面外观」分组：面板透明度、85–150% 字体大小（5% 步长 + 快捷档位）、文字阴影、高对比度模式、恢复默认；字体缩放防抖重建并释放旧字体，卡片/按钮/输入框/行高按文字测量自适应；外观设置兼容旧配置并持久化。
 - v1.2.1 修复关闭「移速」开关时的崩溃问题；动态 Hook 改为懒加载 + 常驻透传（关闭功能不再销毁/重建 Hook，仅插件卸载时统一释放），与 PromeRotation 等同样 Hook 移速函数的插件共存更稳；各功能 Detour 增加开关判断、空指针与异常保护。
 - v1.2.0 采用全新五页界面，支持透明度、可拖动快捷图标、自定义热键、分项保存和离线授权。
 - 本插件无任何收费项目，验证码获取仅需加群帮我测试就好，群号：638660208。

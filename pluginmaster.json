@@ -54,7 +54,7 @@
         "Author": "ZTM",
         "Name": "Mini Toolbox_Combat",
         "InternalName": "MiniToolbox_Combat",
-        "AssemblyVersion": "1.2.1.0",
+        "AssemblyVersion": "1.2.2.0",
         "Description": "一个辅助你打本的工具箱。有各种实用功能！\n/mtc 打开或关闭面板\n/mtc-deep 遁地参数 -7，进入地宫模式\n/mtc-ground 遁地参数 0，回到地面\n/mtc leaveduty 立即退本（需开启对应功能）\n/mtc instantreturn 立即返回（需开启对应功能）\n在「设置关于」中设置快捷图标和热键。",
         "ApplicableVersion": "any",
         "RepoUrl": "https://github.com/imztm123/ZTMminitools",
@@ -66,9 +66,9 @@
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png",
         "Punchline": "一个辅助你打本的工具箱。有各种实用功能！",
         "AcceptsFeedback": false,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.2.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.2.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.2.zip",
         "Tags": [
             "Mini Toolbox",
             "ZTM"
@@ -76,8 +76,8 @@
         "CategoryTags": [
             "other"
         ],
-        "LastUpdate": "1797670904",
+        "LastUpdate": "1797677539",
         "DownloadCount": 0,
-        "Changelog": "修复关闭「移速」开关时因向 Hook 链传入失效参数导致游戏崩溃的问题；动态 Hook 改为懒加载 + 常驻透传，关闭功能不再销毁/重建 Hook，仅在插件卸载时统一释放；与 PromeRotation 等同样 Hook 移速函数的插件共存更稳定；各功能 Detour 增加开关判断、空指针与异常保护；即刻返回入口补丁随总开关同步。"
+        "Changelog": "界面字体渲染重做：按语义字号与字重生成独立高清字体（优先 Microsoft YaHei UI，缺失或失败自动回退默认字体），不再拉伸宿主默认字体；文字按物理像素对齐、说明自动换行、单层 1px 阴影；新增「设置关于 → 界面外观」分组：面板透明度、85–150% 字体大小（5% 步长与快捷档位）、文字阴影、高对比度模式、恢复默认；字体缩放防抖重建并在就绪后切换、及时释放旧字体；卡片/按钮/输入框/行高按文字测量自适应；外观设置随 UI 状态持久化并兼容旧配置。"
     }
 ]
