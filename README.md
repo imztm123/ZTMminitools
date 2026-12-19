@@ -15,7 +15,7 @@
 | 插件 | InternalName | 说明 |
 |---|---|---|
 | vnavmesh unstuck CN | `vnavmesh` | vnavmesh 防卡死增强版（两阶段脱困 + 全中文界面） |
-| 矿脉探索小助手 | `MinerHelper` | 金碟「矿脉探索」自动完成（需激活码） |
+| 矿脉探索小助手 | `MinerHelper` | 金碟「矿脉探索」自动完成（需验证码） |
 | Mini Toolbox_Combat | `MiniToolbox_Combat` | 一个辅助你打本的工具箱。有各种实用功能！ |
 
 ## 说明
