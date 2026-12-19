@@ -54,7 +54,7 @@
         "Author": "ZTM",
         "Name": "Mini Toolbox_Combat",
         "InternalName": "MiniToolbox_Combat",
-        "AssemblyVersion": "1.2.0.0",
+        "AssemblyVersion": "1.2.1.0",
         "Description": "一个辅助你打本的工具箱。有各种实用功能！\n/mtc 打开或关闭面板\n/mtc-deep 遁地参数 -7，进入地宫模式\n/mtc-ground 遁地参数 0，回到地面\n/mtc leaveduty 立即退本（需开启对应功能）\n/mtc instantreturn 立即返回（需开启对应功能）\n在「设置关于」中设置快捷图标和热键。",
         "ApplicableVersion": "any",
         "RepoUrl": "https://github.com/imztm123/ZTMminitools",
@@ -66,9 +66,9 @@
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png",
         "Punchline": "一个辅助你打本的工具箱。有各种实用功能！",
         "AcceptsFeedback": false,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.1.zip",
         "Tags": [
             "Mini Toolbox",
             "ZTM"
@@ -76,8 +76,8 @@
         "CategoryTags": [
             "other"
         ],
-        "LastUpdate": "1797667590",
+        "LastUpdate": "1797670904",
         "DownloadCount": 0,
-        "Changelog": "整合新版五页界面、配置保护修复、快捷图标与热键设置，并保留五项快捷功能。"
+        "Changelog": "修复关闭「移速」开关时因向 Hook 链传入失效参数导致游戏崩溃的问题；动态 Hook 改为懒加载 + 常驻透传，关闭功能不再销毁/重建 Hook，仅在插件卸载时统一释放；与 PromeRotation 等同样 Hook 移速函数的插件共存更稳定；各功能 Detour 增加开关判断、空指针与异常保护；即刻返回入口补丁随总开关同步。"
     }
 ]
