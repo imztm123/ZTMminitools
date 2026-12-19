@@ -27,12 +27,13 @@
 
 ## MiniToolbox_Combat
 
-- 当前版本：v1.1.0
+- 当前版本：v1.2.0
 - 作者：ZTM
-- 安装包：[MiniToolbox_Combat-v1.1.0.zip](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip)
+- 安装包：[MiniToolbox_Combat-v1.2.0.zip](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip)
 - 图标：[icon.png](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png)
-- 公开指令：`/mtc` 打开或关闭面板；`/mtc-deep` 遁地参数 -7，进入地宫模式；`/mtc-ground` 遁地参数 0，回到地面。
-- v1.1.0 加入可拖动的游戏内图标、自定义热键和分项离线授权。授权相关功能的说明以插件内「关于」页为准。
+- 公开指令：`/mtc` 打开或关闭面板；`/mtc-deep` 遁地参数 -7，进入地宫模式；`/mtc-ground` 遁地参数 0，回到地面；`/mtc leaveduty` 立即退本（需开启对应功能）；`/mtc instantreturn` 立即返回（需开启对应功能）。
+- v1.2.0 采用全新五页界面，支持透明度、可拖动快捷图标、自定义热键、分项保存和离线授权。
+- 本插件无任何收费项目，验证码获取仅需加群帮我测试就好，群号：638660208。
 
 ## 新增一个插件
 

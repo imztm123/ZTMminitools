@@ -1,61 +1,61 @@
 [
     {
-        "Author":  "veyn, xan_0, AtmoOmen, ZTM",
-        "Name":  "vnavmesh unstuck CN",
-        "InternalName":  "vnavmesh",
-        "Punchline":  "忍不住化身一条固执的鱼！遇到障碍可以通过设置主动尝试脱困的魔改版。",
-        "Description":  "vnavmesh 主动避障魔改版：两阶段自动脱困（先自动跳跃，仍卡住则局部屏蔽并重算绕路），全中文界面，保留原版全部功能。\n感谢原作者开源，此版本主要是为了解决我自己在挂机时遇到的一些问题；\n用不到避障功能可以关掉，当做 vnavmesh 的最新汉化版，会持续更新，大概。\n作者名里添加AtmoOmen，以适配Daily Routines识别前置插件。",
-        "AssemblyVersion":  "1.2.3.15",
-        "ApplicableVersion":  "any",
-        "DalamudApiLevel":  15,
-        "RepoUrl":  "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN",
-        "DownloadLinkInstall":  "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.15/vnavmesh-1.2.3.15.zip",
-        "DownloadLinkUpdate":  "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.15/vnavmesh-1.2.3.15.zip",
-        "IconUrl":  "https://raw.githubusercontent.com/imztm123/ffxiv_vnavmesh-unstuck-CN/main/icon.png",
-        "Tags":  [
-                     "navmesh",
-                     "movement",
-                     "pathfinding"
-                 ],
-        "CategoryTags":  [
-                             "utility"
-                         ],
-        "LoadPriority":  0,
-        "LastUpdate":  0,
-        "DownloadCount":  0
+        "Author": "veyn, xan_0, AtmoOmen, ZTM",
+        "Name": "vnavmesh unstuck CN",
+        "InternalName": "vnavmesh",
+        "Punchline": "忍不住化身一条固执的鱼！遇到障碍可以通过设置主动尝试脱困的魔改版。",
+        "Description": "vnavmesh 主动避障魔改版：两阶段自动脱困（先自动跳跃，仍卡住则局部屏蔽并重算绕路），全中文界面，保留原版全部功能。\n感谢原作者开源，此版本主要是为了解决我自己在挂机时遇到的一些问题；\n用不到避障功能可以关掉，当做 vnavmesh 的最新汉化版，会持续更新，大概。\n作者名里添加AtmoOmen，以适配Daily Routines识别前置插件。",
+        "AssemblyVersion": "1.2.3.15",
+        "ApplicableVersion": "any",
+        "DalamudApiLevel": 15,
+        "RepoUrl": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN",
+        "DownloadLinkInstall": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.15/vnavmesh-1.2.3.15.zip",
+        "DownloadLinkUpdate": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.15/vnavmesh-1.2.3.15.zip",
+        "IconUrl": "https://raw.githubusercontent.com/imztm123/ffxiv_vnavmesh-unstuck-CN/main/icon.png",
+        "Tags": [
+            "navmesh",
+            "movement",
+            "pathfinding"
+        ],
+        "CategoryTags": [
+            "utility"
+        ],
+        "LoadPriority": 0,
+        "LastUpdate": 0,
+        "DownloadCount": 0
     },
     {
-        "Author":  "ZTM",
-        "Name":  "矿脉探索小助手",
-        "InternalName":  "MinerHelper",
-        "Punchline":  "金碟「矿脉探索」自动完成（需激活）。",
-        "Description":  "纯发包完成金碟游乐场「矿脉探索」，不使用 UI 操作。\n本插件需要激活码才能使用，未激活时仅显示授权窗口，不执行任何游戏内操作。\n激活码与本机硬件绑定，重装系统或更换主板后需要重新激活。\n命令：/mine",
-        "AssemblyVersion":  "1.0.7.0",
-        "ApplicableVersion":  "any",
-        "DalamudApiLevel":  15,
-        "RepoUrl":  "https://github.com/imztm123/MinerHelper",
-        "DownloadLinkInstall":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
-        "DownloadLinkUpdate":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
-        "DownloadLinkTesting":  "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
-        "IconUrl":  "",
-        "Tags":  [
-                     "GoldSaucer",
-                     "MiniGame"
-                 ],
-        "CategoryTags":  [
-                             "other"
-                         ],
-        "LoadPriority":  0,
-        "LastUpdate":  "1796975085",
-        "DownloadCount":  0,
-        "Changelog":  "移除不准确的 MGP 累计，只显示已完成局数"
+        "Author": "ZTM",
+        "Name": "矿脉探索小助手",
+        "InternalName": "MinerHelper",
+        "Punchline": "金碟「矿脉探索」自动完成（需激活）。",
+        "Description": "纯发包完成金碟游乐场「矿脉探索」，不使用 UI 操作。\n本插件需要激活码才能使用，未激活时仅显示授权窗口，不执行任何游戏内操作。\n激活码与本机硬件绑定，重装系统或更换主板后需要重新激活。\n命令：/mine",
+        "AssemblyVersion": "1.0.7.0",
+        "ApplicableVersion": "any",
+        "DalamudApiLevel": 15,
+        "RepoUrl": "https://github.com/imztm123/MinerHelper",
+        "DownloadLinkInstall": "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
+        "DownloadLinkUpdate": "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
+        "DownloadLinkTesting": "https://github.com/imztm123/MinerHelper/releases/download/minerhelper-v1.0.7/MinerHelper_v1.0.7.zip",
+        "IconUrl": "",
+        "Tags": [
+            "GoldSaucer",
+            "MiniGame"
+        ],
+        "CategoryTags": [
+            "other"
+        ],
+        "LoadPriority": 0,
+        "LastUpdate": "1796975085",
+        "DownloadCount": 0,
+        "Changelog": "移除不准确的 MGP 累计，只显示已完成局数"
     },
     {
         "Author": "ZTM",
         "Name": "Mini Toolbox_Combat",
         "InternalName": "MiniToolbox_Combat",
-        "AssemblyVersion": "1.1.0.0",
-        "Description": "一个辅助你打本的工具箱。有各种实用功能！\n/mtc 打开或关闭面板\n/mtc-deep 遁地参数 -7，进入地宫模式\n/mtc-ground 遁地参数 0，回到地面\n在「关于」中设置快捷图标和热键。",
+        "AssemblyVersion": "1.2.0.0",
+        "Description": "一个辅助你打本的工具箱。有各种实用功能！\n/mtc 打开或关闭面板\n/mtc-deep 遁地参数 -7，进入地宫模式\n/mtc-ground 遁地参数 0，回到地面\n/mtc leaveduty 立即退本（需开启对应功能）\n/mtc instantreturn 立即返回（需开启对应功能）\n在「设置关于」中设置快捷图标和热键。",
         "ApplicableVersion": "any",
         "RepoUrl": "https://github.com/imztm123/ZTMminitools",
         "DalamudApiLevel": 15,
@@ -66,9 +66,9 @@
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png",
         "Punchline": "一个辅助你打本的工具箱。有各种实用功能！",
         "AcceptsFeedback": false,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.1.0.zip",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.0.zip",
         "Tags": [
             "Mini Toolbox",
             "ZTM"
@@ -76,8 +76,8 @@
         "CategoryTags": [
             "other"
         ],
-        "LastUpdate": "1797262699",
+        "LastUpdate": "1797667590",
         "DownloadCount": 0,
-        "Changelog": "加入可拖动的游戏内图标、自定义热键和分项离线授权。修正本地图标、仓库图标和简介。"
+        "Changelog": "整合新版五页界面、配置保护修复、快捷图标与热键设置，并保留五项快捷功能。"
     }
 ]
