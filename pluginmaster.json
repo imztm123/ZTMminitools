@@ -54,7 +54,7 @@
         "Author": "LeftEarbud",
         "Name": "Mini Toolbox_Combat",
         "InternalName": "MiniToolbox_Combat",
-        "AssemblyVersion": "1.2.3.0",
+        "AssemblyVersion": "1.2.4.0",
         "Description": "一个辅助你打本的工具箱。有各种实用功能！\n/mtc 打开或关闭面板\n/mtc-deep 遁地参数 -7，进入地宫模式\n/mtc-ground 遁地参数 0，回到地面\n/mtc leaveduty 立即退本（需开启对应功能）\n/mtc instantreturn 立即返回（需开启对应功能）\n在「设置关于」中设置快捷图标和热键。",
         "ApplicableVersion": "any",
         "RepoUrl": "https://github.com/imztm123/ZTMminitools",
@@ -66,9 +66,9 @@
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/images/icon.png",
         "Punchline": "一个辅助你打本的工具箱。有各种实用功能！",
         "AcceptsFeedback": false,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.3.zip",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.3.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.3.zip",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.4.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.4.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/MiniToolbox_Combat/MiniToolbox_Combat-v1.2.4.zip",
         "Tags": [
             "Mini Toolbox",
             "LeftEarbud"
@@ -76,9 +76,9 @@
         "CategoryTags": [
             "other"
         ],
-        "LastUpdate": "1797936542",
+        "LastUpdate": "1797948580",
         "DownloadCount": 0,
-        "Changelog": ""
+        "Changelog": "在「设置关于」页新增自愿支持入口，不影响插件使用。"
     },
     {
         "LoadRequiredState": 0,
