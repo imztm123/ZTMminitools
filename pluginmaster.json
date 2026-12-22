@@ -82,9 +82,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.2.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.2.zip",
-        "LastUpdate": "1797950793",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.3.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.3.zip",
+        "LastUpdate": "1797961695",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -95,9 +95,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.0.2",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.2.zip",
-        "Changelog": "优化首领战通关后的自动退本，等待脱战后再操作，增加退本重试和等待日志。",
+        "AssemblyVersion": "1.0.0.3",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.3.zip",
+        "Changelog": "修复深宫战斗偏离或过冲后宝箱偶发“区域不可达”导致卡住的问题，新增单次有限时长普通寻路兜底与区域缓存重置；\n修正「探索」页中模式下拉框重复标签文案；\n在「说明」页补充原项目署名及 GNU GPLv3 开源与免责声明。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [
