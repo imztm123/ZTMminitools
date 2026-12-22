@@ -1,6 +1,6 @@
 # FFXIV Dalamud 插件 · 主分发仓库
 
-本仓库用于托管 **pluginmaster.json**，为我的卫月（Dalamud）插件提供一个统一的自定义仓库地址，同时托管 MiniToolbox_Combat 的发布包和图标。
+本仓库用于托管 **pluginmaster.json**，为我的卫月（Dalamud）插件提供一个统一的自定义仓库地址，同时托管 MiniToolbox_Combat 和 DeepDungeonHelper 的发布包和图标。
 
 ## 使用方式
 
@@ -17,12 +17,13 @@
 | vnavmesh unstuck CN | `vnavmesh` | vnavmesh 防卡死增强版（两阶段脱困 + 全中文界面） |
 | 矿脉探索小助手 | `MinerHelper` | 金碟「矿脉探索」自动完成（需验证码） |
 | Mini Toolbox_Combat | `MiniToolbox_Combat` | 一个辅助你打本的工具箱。有各种实用功能！ |
+| 深宫引路人 | `DeepDungeonHelper` | 深层迷宫探索、地图与寻宝助手。输入 `/ddh` 打开。 |
 
 ## 说明
 
-- 本仓库存放 `pluginmaster.json`，并托管 MiniToolbox_Combat 的发布包和图标。
+- 本仓库存放 `pluginmaster.json`，并托管 MiniToolbox_Combat 和 DeepDungeonHelper 的发布包和图标。
 - 其余插件的安装包放在各自项目的 Release 中，下载链接指向对应仓库；每个插件独立发版，本仓库负责「索引」。
-- `.gitignore` 采用白名单模式：允许 `.gitignore`、`README.md`、`pluginmaster.json` 和 `MiniToolbox_Combat/` 被跟踪，避免误传构建产物。
+- `.gitignore` 采用白名单模式：允许 `.gitignore`、`README.md`、`pluginmaster.json` 、`MiniToolbox_Combat/` 和 `DeepDungeonHelper/` 被跟踪，避免误传构建产物。
 - `pluginmaster.json` 由各插件的 `release.ps1` 按 `InternalName` 合并更新，不会覆盖其他插件条目；MiniToolbox_Combat 发布时同时更新仓库内的 `MiniToolbox_Combat/` 目录。
 
 ## MiniToolbox_Combat

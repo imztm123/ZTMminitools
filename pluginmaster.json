@@ -79,5 +79,37 @@
         "LastUpdate": "1797936542",
         "DownloadCount": 0,
         "Changelog": ""
+    },
+    {
+        "LoadRequiredState": 0,
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.zip",
+        "LastUpdate": "1797947669",
+        "Tags": [
+            "深宫",
+            "深层迷宫",
+            "DeepDungeonHelper",
+            "LeftEarbud"
+        ],
+        "ApplicableVersion": "any",
+        "Author": "LeftEarbud",
+        "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
+        "LoadSync": false,
+        "AssemblyVersion": "1.0.0.0",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.zip",
+        "Changelog": "首个正式版，支持探索计划、楼层地图、寻宝和辅助设置。使用 /ddh 打开。",
+        "LoadPriority": 0,
+        "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon.png",
+        "CategoryTags": [
+            "other"
+        ],
+        "DownloadCount": 0,
+        "AcceptsFeedback": false,
+        "DalamudApiLevel": 15,
+        "CanUnloadAsync": false,
+        "RepoUrl": "https://github.com/imztm123/ZTMminitools",
+        "InternalName": "DeepDungeonHelper",
+        "Description": "深层迷宫探索助手。输入 /ddh 打开探索计划、楼层地图与辅助设置。",
+        "Name": "深宫引路人"
     }
 ]
