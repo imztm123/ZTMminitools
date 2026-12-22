@@ -1,0 +1,14 @@
+{
+  "Author": "LeftEarbud",
+  "Name": "深宫引路人",
+  "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
+  "InternalName": "DeepDungeonHelper",
+  "AssemblyVersion": "1.0.0.4",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "Description": "深层迷宫探索助手。输入 /ddh 打开探索计划、楼层地图与辅助设置。",
+  "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png"
+}

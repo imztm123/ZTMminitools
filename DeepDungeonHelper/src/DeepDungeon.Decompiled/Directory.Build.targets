@@ -1,0 +1,53 @@
+<Project>
+  <!-- This binary-only dependency uses two Core navigation value types.
+       Update its AssemblyRef in an intermediate copy, never the original. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'DeepDungeon.Fsd.Dalamud' Or '$(MSBuildProjectName)' == 'FsdInteractionChecks' Or '$(MSBuildProjectName)' == 'NewFolder3'">
+    <GuideMechanicOriginal>$(MSBuildThisFileDirectory)..\libs\DeepDungeon.MechanicRuntime.dll</GuideMechanicOriginal>
+    <GuideMechanicCopy>$(IntermediateOutputPath)guide\DeepDungeon.MechanicRuntime.dll</GuideMechanicCopy>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GuideMechanicCopy)' != ''">
+    <Reference Update="DeepDungeon.MechanicRuntime">
+      <HintPath>$(GuideMechanicCopy)</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <UsingTask TaskName="GuideBindCore" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <LibPath ParameterType="System.String" Required="true" />
+      <SourceFile ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Reference Include="$(DalamudLibPath)\Mono.Cecil.dll" />
+      <Using Namespace="Mono.Cecil" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using (var resolver = new DefaultAssemblyResolver())
+        {
+          resolver.AddSearchDirectory(LibPath);
+          resolver.AddSearchDirectory(System.IO.Path.GetDirectoryName(SourceFile));
+          using (var dependency = AssemblyDefinition.ReadAssembly(SourceFile, new ReaderParameters { AssemblyResolver = resolver }))
+          {
+            if (dependency.Name.Name != "DeepDungeon.MechanicRuntime" || dependency.Name.HasPublicKey)
+                throw new InvalidOperationException("Unexpected MechanicRuntime assembly.");
+            var core = dependency.MainModule.AssemblyReferences.Single(r =>
+                r.Name == "DeepDungeon.Fsd.Core" || r.Name == "DeepDungeonHelper.Core");
+            core.Name = "DeepDungeonHelper.Core";
+            using (var buffer = new System.IO.MemoryStream())
+            {
+                dependency.Write(buffer, new WriterParameters { DeterministicMvid = true });
+                System.IO.File.WriteAllBytes(OutputFile, buffer.ToArray());
+            }
+          }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="GuidePrepareMechanicRuntime" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(GuideMechanicCopy)' != ''"
+          Inputs="$(GuideMechanicOriginal);$(MSBuildThisFileFullPath);$(DalamudLibPath)\Mono.Cecil.dll"
+          Outputs="$(GuideMechanicCopy)">
+    <MakeDir Directories="$(IntermediateOutputPath)guide" />
+    <GuideBindCore LibPath="$(DalamudLibPath)" SourceFile="$(GuideMechanicOriginal)" OutputFile="$(GuideMechanicCopy)" />
+  </Target>
+</Project>

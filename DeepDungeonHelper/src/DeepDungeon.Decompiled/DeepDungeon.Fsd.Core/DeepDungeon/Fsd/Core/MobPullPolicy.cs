@@ -1,0 +1,45 @@
+namespace DeepDungeon.Fsd.Core;
+
+public static class MobPullPolicy
+{
+	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId)
+	{
+		if (mode != FarmingMode.DeepProgression)
+		{
+			return true;
+		}
+		return dungeonId switch
+		{
+			1u => !IsPotdHighRisk(floor, nameId), 
+			2u => nameId != 7584, 
+			4u => !IsPtHighRisk(floor, nameId), 
+			_ => true, 
+		};
+	}
+
+	private static bool IsPotdHighRisk(int floor, uint nameId)
+	{
+		if (nameId != 5464 && (floor < 41 || floor > 50 || nameId != 5026) && (floor < 71 || floor > 80 || nameId != 5331) && (floor < 81 || floor > 90 || nameId != 5338) && (floor < 111 || floor > 115 || nameId != 5375) && (floor < 141 || floor > 145 || nameId != 5412) && (floor < 176 || nameId != 5459))
+		{
+			if (floor >= 181)
+			{
+				return nameId == 5469;
+			}
+			return false;
+		}
+		return true;
+	}
+
+	private static bool IsPtHighRisk(int floor, uint nameId)
+	{
+		if (floor < 61 || floor > 69 || nameId != 14179)
+		{
+			if (floor >= 71 && floor <= 79)
+			{
+				return nameId == 14194;
+			}
+			return false;
+		}
+		return true;
+	}
+}

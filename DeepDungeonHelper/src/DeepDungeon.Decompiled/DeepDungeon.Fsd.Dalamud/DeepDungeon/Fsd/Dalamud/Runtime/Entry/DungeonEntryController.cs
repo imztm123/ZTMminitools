@@ -1,0 +1,469 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
+using DeepDungeon.Fsd.Runtime;
+using FFXIVClientStructs.FFXIV.Client.Enums;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+
+internal sealed class DungeonEntryController : IDisposable
+{
+	private readonly DungeonData _dungeon;
+
+	private readonly int _requestedFloor;
+
+	private readonly int _preferredSlot;
+
+	private readonly PreparedSaveBinding? _prepared;
+
+	private readonly bool _verifyOnly;
+
+	private EntranceWindowCleanup _cleanup = new EntranceWindowCleanup();
+
+	private EntryDispatchGate _dispatch = new EntryDispatchGate();
+
+	private RunContext? _context;
+
+	private PtEntryText? _text;
+
+	private NavigationHelper? _navigation;
+
+	private SaveSlotSnapshot? _bound;
+
+	private bool _verifiedSource;
+
+	private long _nextReadAt;
+
+	private long _lastNativeRequestAt = long.MinValue;
+
+	private long _panelsAbsentSince;
+
+	private string _lastStatus = "";
+
+	public bool IsPrepared => _context != null;
+
+	public EntryResult Result { get; private set; } = new EntryResult(EntryOutcome.Pending, -1, 0, "");
+
+	public int SourceFloor
+	{
+		get
+		{
+			SaveSlotSnapshot? bound = _bound;
+			if (bound.HasValue)
+			{
+				SaveSlotSnapshot valueOrDefault = bound.GetValueOrDefault();
+				if (!valueOrDefault.Empty)
+				{
+					return valueOrDefault.StartFloor;
+				}
+			}
+			return _requestedFloor;
+		}
+	}
+
+	public int SourceSlot => _bound?.Index ?? (-1);
+
+	public DungeonEntryController(DungeonData dungeon, int floor, int preferredSlot = 0, PreparedSaveBinding? prepared = null, bool verifyOnly = false)
+	{
+		_dungeon = dungeon;
+		_requestedFloor = floor;
+		_preferredSlot = preferredSlot;
+		_prepared = prepared;
+		_verifyOnly = verifyOnly;
+	}
+
+	public void Prepare(RunContext context)
+	{
+		_context = context;
+		if (!_verifyOnly)
+		{
+			context.EntryReadyForDuty = false;
+		}
+		_navigation = new NavigationHelper(context.Navigator);
+		try
+		{
+			_text = PtEntryText.ForDungeon(_dungeon.DutyDungeonId);
+			if (_prepared == null)
+			{
+				_text.FloorLabel(_requestedFloor);
+			}
+			_cleanup = new EntranceWindowCleanup();
+			_dispatch = new EntryDispatchGate();
+			_panelsAbsentSince = 0L;
+			SetStatus("等待可识别的入口 UI。");
+		}
+		catch (Exception ex)
+		{
+			Fail("无法初始化入场控制器：" + ex.Message);
+		}
+	}
+
+	public unsafe EntryResult Update()
+	{
+		RunContext context = _context;
+		if (context == null || _text == null || Result.Outcome != EntryOutcome.Pending)
+		{
+			return Result;
+		}
+		if (DutyState.IsClientTransitioning || context.Duty.IsTransitioning)
+		{
+			_navigation?.Cancel();
+			SetStatus("等待过图与角色载入。");
+			return Result;
+		}
+		long tickCount = Environment.TickCount64;
+		if (tickCount < _nextReadAt)
+		{
+			return Result;
+		}
+		_nextReadAt = tickCount + 100;
+		if (!context.Duty.IsInDuty && !_cleanup.Ready(context))
+		{
+			return Result;
+		}
+		EntryUiObservation entryUiObservation = EntryUiReader.Read(_text, SourceFloor);
+		EntryDispatchReceipt? pending = _dispatch.Pending;
+		if (pending.HasValue && pending.GetValueOrDefault().Action == "Commence")
+		{
+			if (context.Duty.IsInDuty)
+			{
+				goto IL_0148;
+			}
+			if (!entryUiObservation.QueuePending)
+			{
+				EntryUiKind kind = entryUiObservation.Kind;
+				if (kind == EntryUiKind.EntranceMenu || kind == EntryUiKind.ReadSaves || (entryUiObservation.Kind == EntryUiKind.None && entryUiObservation.QueueState == ContentsFinderQueueState.None && _dispatch.ResultStillUnconfirmed(tickCount)))
+				{
+					goto IL_0148;
+				}
+			}
+		}
+		goto IL_0153;
+		IL_0153:
+		pending = _dispatch.Pending;
+		bool flag = pending.HasValue && pending.GetValueOrDefault().Action == "Commence";
+		if (flag && entryUiObservation.Kind == EntryUiKind.None && !entryUiObservation.QueuePending)
+		{
+			SetStatus("已送出入场确认，等待可识别的任务状态或过图。");
+			return Result;
+		}
+		if (entryUiObservation.ConfirmDisabled)
+		{
+			_dispatch.ObserveDisabledControl(entryUiObservation.Revision);
+		}
+		else
+		{
+			EntryUiKind kind = entryUiObservation.Kind;
+			if (kind != EntryUiKind.Incomplete && kind != EntryUiKind.Unknown)
+			{
+				_dispatch.Observe(entryUiObservation.Revision, tickCount, flag);
+			}
+		}
+		if (entryUiObservation.Kind != EntryUiKind.None)
+		{
+			_navigation?.Cancel();
+		}
+		if (!context.Duty.IsInDuty && entryUiObservation.QueuePending && entryUiObservation.QueueMatches)
+		{
+			DeepDungeonUi.CloseSaveAndMenuIfNoModal();
+		}
+		if (_verifyOnly)
+		{
+			if (context.Duty.IsInDuty)
+			{
+				return Fail("存档验证期间不应入场。");
+			}
+			if (_verifiedSource)
+			{
+				EntryUiKind kind = entryUiObservation.Kind;
+				if (kind == EntryUiKind.EntranceMenu || kind == EntryUiKind.ReadSaves)
+				{
+					DeepDungeonUi.TryCloseAddon(entryUiObservation.Addon);
+					return Result;
+				}
+				if (entryUiObservation.Kind == EntryUiKind.None)
+				{
+					Result = new EntryResult(EntryOutcome.SourceVerified, SourceSlot, SourceFloor, "已验证来源存档。");
+					return Result;
+				}
+			}
+		}
+		EntryDecision entryDecision = EntryUiPolicy.Decide(new EntryFacts(Transitioning: false, context.Duty.IsInDuty, context.Duty.DungeonId, context.Duty.Floor, entryUiObservation.Kind, _bound.HasValue, entryUiObservation.QueuePending, entryUiObservation.QueueMatches, Service.PartyList.Length <= 1), _dungeon.DutyDungeonId, SourceFloor, _prepared == null);
+		if (entryDecision.Action == EntryAction.Conflict)
+		{
+			return Fail(entryDecision.Reason);
+		}
+		if (entryDecision.Action == EntryAction.Complete)
+		{
+			if (!DeepDungeonUi.WaitAndCloseSaveAndMenuAfterEntry(ref _panelsAbsentSince))
+			{
+				SetStatus("已入场，正在关闭残留入口视窗。");
+				return Result;
+			}
+			Result = new EntryResult(EntryOutcome.Entered, SourceSlot, SourceFloor, entryDecision.Reason);
+			context.EntryReadyForDuty = true;
+			SetStatus(entryDecision.Reason);
+			return Result;
+		}
+		if (entryDecision.Action == EntryAction.Wait)
+		{
+			SetStatus(entryDecision.Reason + ((entryUiObservation.Detail.Length > 0) ? $" [{entryUiObservation.Addon}: {entryUiObservation.Detail}]" : ""));
+			return Result;
+		}
+		if (flag && entryDecision.Action != EntryAction.Commence)
+		{
+			SetStatus("已送出入场确认，等待原任务的结果。");
+			return Result;
+		}
+		EntryAction action = entryDecision.Action;
+		if ((action == EntryAction.OpenSaves || action == EntryAction.SelectSave) && _lastNativeRequestAt != long.MinValue && tickCount - _lastNativeRequestAt < 1200)
+		{
+			return Result;
+		}
+		if (entryDecision.Action == EntryAction.SelectSave)
+		{
+			if (entryUiObservation.Slots == null || !_dispatch.IsStable(tickCount))
+			{
+				return Result;
+			}
+			if (_prepared != null)
+			{
+				if (!BindPrepared(entryUiObservation.Slots, out string error))
+				{
+					return Fail(error, sourceConflict: true);
+				}
+				if (_verifyOnly)
+				{
+					_verifiedSource = true;
+					return Result;
+				}
+			}
+			else if (!_bound.HasValue)
+			{
+				SaveSlotSnapshot[] array = entryUiObservation.Slots.Where((SaveSlotSnapshot slot) => slot.Empty && slot.Enterable).ToArray();
+				if (array.Length == 0)
+				{
+					return Fail("存档列表没有可用空槽，无法新建。");
+				}
+				_bound = array.FirstOrDefault((SaveSlotSnapshot slot) => slot.Index == _preferredSlot, array[0]);
+			}
+			if (!entryUiObservation.Slots.Any((SaveSlotSnapshot slot) =>
+			{
+				if (SameSource(_bound.Value, in slot) && slot.Enterable)
+				{
+					PreparedSaveBinding? prepared = _prepared;
+					if (prepared != null && prepared.RequireCheckpointMatch)
+					{
+						return slot == _bound.Value;
+					}
+					return true;
+				}
+				return false;
+			}))
+			{
+				return Fail("绑定的来源存档已变更，无法确认入场来源。", sourceConflict: true);
+			}
+		}
+		if (entryDecision.Action == EntryAction.InteractNpc)
+		{
+			if (_lastNativeRequestAt != long.MinValue && tickCount - _lastNativeRequestAt < InteractionTiming.GetRetryMilliseconds())
+			{
+				return Result;
+			}
+			ApproachNpc(tickCount);
+			return Result;
+		}
+		bool flag2;
+		switch (entryDecision.Action)
+		{
+		case EntryAction.SelectSave:
+		case EntryAction.SelectFixedParty:
+		case EntryAction.Confirm:
+		case EntryAction.AdvanceExplanation:
+		case EntryAction.SelectFloor:
+			flag2 = !entryUiObservation.ConfirmDisabled && !entryUiObservation.QueuePending && entryUiObservation.QueueState == ContentsFinderQueueState.None;
+			break;
+		case EntryAction.Commence:
+			flag2 = !entryUiObservation.ConfirmDisabled && entryUiObservation.QueueState == ContentsFinderQueueState.Ready;
+			break;
+		default:
+			flag2 = false;
+			break;
+		}
+		bool sameActionStillOffered = flag2;
+		if (!_dispatch.CanDispatch(tickCount, sameActionStillOffered))
+		{
+			pending = _dispatch.Pending;
+			if (pending.HasValue)
+			{
+				EntryDispatchReceipt valueOrDefault = pending.GetValueOrDefault();
+				SetStatus(_dispatch.ResultStillUnconfirmed(tickCount) ? $"已送出 {valueOrDefault.Action}，尚未观测到{valueOrDefault.Expected}，目前画面未提供可重送的证据。" : $"已送出 {valueOrDefault.Action}，等待{valueOrDefault.Expected}。");
+			}
+			return Result;
+		}
+		EntryUiObservation entryUiObservation2 = EntryUiReader.Read(_text, SourceFloor);
+		if (entryUiObservation2.Kind != entryUiObservation.Kind || entryUiObservation2.Revision != entryUiObservation.Revision || entryUiObservation2.ConfirmDisabled || entryUiObservation2.QueueState != entryUiObservation.QueueState || entryUiObservation2.QueuePending != entryUiObservation.QueuePending || entryUiObservation2.QueueMatches != entryUiObservation.QueueMatches)
+		{
+			return Result;
+		}
+		switch (entryDecision.Action)
+		{
+		case EntryAction.OpenSaves:
+			flag2 = EntryUiReader.ActivateChoice((AtkUnitBase*)entryUiObservation2.Address, _text["START_MENU_ENTER"]);
+			break;
+		case EntryAction.SelectSave:
+		{
+			SaveSlotSnapshot? bound = _bound;
+			flag2 = bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(bound.GetValueOrDefault().Index);
+			break;
+		}
+		case EntryAction.SelectFixedParty:
+			flag2 = EntryUiReader.ActivateSelectStringChoice((AtkUnitBase*)entryUiObservation2.Address, _text["ENTER_MENU_FIXED"]);
+			break;
+		case EntryAction.SelectFloor:
+			flag2 = EntryUiReader.ActivateSelectStringChoice((AtkUnitBase*)entryUiObservation2.Address, _text.FloorLabel(SourceFloor));
+			break;
+		case EntryAction.Confirm:
+			flag2 = DeepDungeonUi.Fire((AtkUnitBase*)entryUiObservation2.Address, 0);
+			break;
+		case EntryAction.AdvanceExplanation:
+			flag2 = DeepDungeonUi.Fire((AtkUnitBase*)entryUiObservation2.Address);
+			break;
+		case EntryAction.Commence:
+			flag2 = DeepDungeonUi.ClickCommenceButton();
+			break;
+		default:
+			flag2 = false;
+			break;
+		}
+		bool flag3 = flag2;
+		string expected = entryDecision.Action switch
+		{
+			EntryAction.OpenSaves => "读取存档列表", 
+			EntryAction.SelectSave => "入场对话或任务申请", 
+			EntryAction.Commence => "任务入场结果", 
+			_ => "下一个入场画面或任务申请", 
+		};
+		_dispatch.RecordDispatch(tickCount, (flag3 && entryDecision.Action != EntryAction.OpenSaves) ? new EntryDispatchReceipt?(new EntryDispatchReceipt(entryDecision.Action.ToString(), expected)) : ((EntryDispatchReceipt?)null));
+		if (flag3)
+		{
+			_lastNativeRequestAt = tickCount;
+		}
+		SetStatus(flag3 ? entryDecision.Reason : "原生操作未送出；等待重试。");
+		context.RecordDiagnostic?.Invoke("entry-action", new
+		{
+			action = entryDecision.Action.ToString(),
+			Kind = entryUiObservation.Kind,
+			Addon = entryUiObservation.Addon,
+			AddonId = entryUiObservation.AddonId,
+			sourceSlot = SourceSlot,
+			floor = SourceFloor,
+			sent = flag3
+		});
+		Service.Log.Info($"[DungeonEntry] action={entryDecision.Action}, ui={entryUiObservation.Kind}, slot={SourceSlot}, floor={SourceFloor}, sent={flag3}");
+		return Result;
+		IL_0148:
+		_dispatch.ClearReceipt();
+		goto IL_0153;
+	}
+
+	private bool BindPrepared(IReadOnlyList<SaveSlotSnapshot> slots, out string error)
+	{
+		if (!_prepared.Observe(slots, out var source, out error))
+		{
+			return false;
+		}
+		_bound = source;
+		if (_context != null)
+		{
+			_context.PreparedSaveDescription = _prepared.Description;
+		}
+		return true;
+	}
+
+	private static bool SameSource(in SaveSlotSnapshot expected, in SaveSlotSnapshot actual)
+	{
+		if (expected.Index == actual.Index && expected.Empty == actual.Empty && expected.StartFloor == actual.StartFloor && expected.Progress == actual.Progress)
+		{
+			return expected.Identity == actual.Identity;
+		}
+		return false;
+	}
+
+	private void ApproachNpc(long now)
+	{
+		IGameObject gameObject = NpcInteractionGuard.FindByBaseId(_dungeon.NpcDataId);
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		if (gameObject == null || localPlayer == null)
+		{
+			SetStatus("等待入口 NPC 与角色。");
+			return;
+		}
+		if (!NpcInteractionGuard.InteractionRange.HasArrived(localPlayer.Position, gameObject.Position))
+		{
+			if (!VNav.NavmeshReady())
+			{
+				SetStatus("等待入口导航网格。");
+				return;
+			}
+			NavigationState value = _navigation.Navigate(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange);
+			SetStatus($"前往入口 NPC：{value}");
+			return;
+		}
+		_navigation?.Cancel();
+		if (!_dispatch.CanDispatch(now))
+		{
+			EntryDispatchReceipt? pending = _dispatch.Pending;
+			if (pending.HasValue)
+			{
+				SetStatus("已与入口 NPC 互动，等待" + pending.GetValueOrDefault().Expected + "。");
+			}
+			return;
+		}
+		bool flag = NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, "PT entry", out string status);
+		_dispatch.RecordDispatch(now);
+		if (flag)
+		{
+			_lastNativeRequestAt = now;
+		}
+		SetStatus(status);
+	}
+
+	private EntryResult Fail(string reason, bool sourceConflict = false)
+	{
+		Result = new EntryResult(sourceConflict ? EntryOutcome.SourceConflict : EntryOutcome.Conflict, SourceSlot, SourceFloor, reason);
+		if (_context != null)
+		{
+			_context.StatusIsError = true;
+		}
+		SetStatus(reason);
+		_navigation?.Cancel();
+		return Result;
+	}
+
+	private void SetStatus(string status)
+	{
+		if (_context != null)
+		{
+			_context.StatusLine = status;
+		}
+		if (!(_lastStatus == status))
+		{
+			_lastStatus = status;
+			Service.Log.Info("[DungeonEntry] " + status);
+		}
+	}
+
+	public void Dispose()
+	{
+		_navigation?.Cancel();
+		_context = null;
+	}
+}

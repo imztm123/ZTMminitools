@@ -1,0 +1,421 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+
+public sealed class GenericDeleteSaveFlow
+{
+	private EntranceWindowCleanup _cleanup = new EntranceWindowCleanup();
+
+	private RunContext? _ctx;
+
+	private readonly DungeonData _dungeon;
+
+	private readonly Func<IReadOnlyList<SaveSlotSnapshot>, string?>? _validateSource;
+
+	private readonly int _slotIndex;
+
+	private readonly Dictionary<string, DateTime> _cooldowns = new Dictionary<string, DateTime>();
+
+	private readonly Dictionary<string, DateTime> _seenSince = new Dictionary<string, DateTime>();
+
+	private DateTime _nextTry = DateTime.MinValue;
+
+	private string _lastStatus = string.Empty;
+
+	private DateTime _lastLog = DateTime.MinValue;
+
+	private DateTime _lastProgress = DateTime.MinValue;
+
+	private DateTime _postInteractUntil = DateTime.MinValue;
+
+	private DateTime _noWindowSince = DateTime.MinValue;
+
+	private DateTime _lastMenuFire = DateTime.MinValue;
+
+	private bool _firstProbeDone;
+
+	private bool _deleteSlotClickSent;
+
+	private long? _deleteSubmittedAt;
+
+	private bool _targetSlotObservedEmptyAfterDelete;
+
+	private bool _freshListRequested;
+
+	private DateTime _lastNpcNotFound = DateTime.MinValue;
+
+	private NavigationHelper? _npcNavHelper;
+
+	private static readonly TimeSpan StabilityShort = TimeSpan.FromMilliseconds(150L);
+
+	private static readonly TimeSpan StabilityNormal = TimeSpan.FromMilliseconds(250L);
+
+	private static readonly TimeSpan DeleteVerificationWindow = TimeSpan.FromSeconds(10L);
+
+	public GenericDeleteSaveFlow(DungeonData dungeon, int slotIndex, Func<IReadOnlyList<SaveSlotSnapshot>, string?>? validateSource = null)
+	{
+		_dungeon = dungeon;
+		_validateSource = validateSource;
+		if (slotIndex < 0)
+		{
+			throw new ArgumentOutOfRangeException("slotIndex");
+		}
+		_slotIndex = slotIndex;
+	}
+
+	public void Prepare(RunContext context)
+	{
+		_ctx = context;
+		_cleanup = new EntranceWindowCleanup();
+		_cooldowns.Clear();
+		_seenSince.Clear();
+		_lastProgress = DateTime.Now;
+		_nextTry = DateTime.MinValue;
+		_postInteractUntil = DateTime.MinValue;
+		_noWindowSince = DateTime.Now;
+		_lastMenuFire = DateTime.MinValue;
+		_firstProbeDone = false;
+		_deleteSlotClickSent = false;
+		_deleteSubmittedAt = null;
+		_targetSlotObservedEmptyAfterDelete = false;
+		_freshListRequested = false;
+		_npcNavHelper = new NavigationHelper(context.Navigator);
+		if (_ctx != null)
+		{
+			_ctx.StatusLine = _dungeon.Name + " Del: prepared";
+			try
+			{
+				Service.Log.Info("[GenericDeleteSaveFlow] " + _dungeon.Name + " Del: prepared");
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	public unsafe bool Update(IFramework framework)
+	{
+		if (_ctx == null)
+		{
+			return false;
+		}
+		if (DutyState.IsClientTransitioning || _ctx.Duty.IsInDuty)
+		{
+			return false;
+		}
+		if (DateTime.Now < _nextTry)
+		{
+			return false;
+		}
+		if (!_cleanup.Ready(_ctx))
+		{
+			return false;
+		}
+		bool flag = DeepDungeonUi.TryGetSelectYesNo(out var addon);
+		bool flag2 = DeepDungeonUi.TryGetAddon("DeepDungeonSaveData", out var addon2);
+		bool flag3 = DeepDungeonUi.TryGetAddon("DeepDungeonMenu", out var _);
+		MarkPresence("yesno", flag);
+		MarkPresence("save", flag2);
+		MarkPresence("menu", flag3);
+		bool flag4 = flag | flag2 | flag3;
+		UpdateNoWindow(flag4);
+		if (flag4)
+		{
+			_npcNavHelper?.Cancel();
+		}
+		if (flag)
+		{
+			if (_deleteSubmittedAt.HasValue)
+			{
+				if (!_targetSlotObservedEmptyAfterDelete && DeleteVerificationExpired("yesno"))
+				{
+					return Fail($"已送出存档 {_slotIndex + 1} 的删除确认，但对话仍阻止重新读取该槽。删除结果未确认。");
+				}
+				SetStatus(_dungeon.Name + " Del: waiting for the same slot's delete result");
+				return false;
+			}
+			if (!SeenStable("yesno", StabilityShort) || IsOnCooldown("yesno"))
+			{
+				return false;
+			}
+			if (!_deleteSlotClickSent)
+			{
+				SetStatus(_dungeon.Name + " Del: waiting for confirmation with a known target slot");
+				return false;
+			}
+			if (!DeepDungeonUi.IsDeleteSaveConfirmationPrompt(addon, out string error))
+			{
+				SetStatus(_dungeon.Name + " Del: waiting for unrelated confirmation (" + error + ")");
+				return false;
+			}
+			SetStatus(_dungeon.Name + " Del: confirming delete");
+			if (!DeepDungeonUi.Fire(addon, 0))
+			{
+				return Fail(_dungeon.Name + " Del: delete confirmation callback failed");
+			}
+			_deleteSubmittedAt = Environment.TickCount64;
+			_freshListRequested = false;
+			SetCooldown("yesno", InteractionTiming.GetRetryInterval());
+			_lastProgress = DateTime.Now;
+			_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+			return false;
+		}
+		if (flag2 && SeenStable("save", StabilityNormal) && !IsOnCooldown("save-slot"))
+		{
+			if (!_freshListRequested)
+			{
+				SetStatus(_dungeon.Name + " Del: closing residual save list before refresh");
+				DeepDungeonUi.TryCloseAddon("DeepDungeonSaveData");
+				_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+				return false;
+			}
+			if (!DeepDungeonUi.IsSaveListForDeletion(addon2))
+			{
+				SetStatus(_dungeon.Name + " Del: closing a non-delete save list");
+				DeepDungeonUi.TryCloseAddon("DeepDungeonSaveData");
+				_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+				return false;
+			}
+			if (!DeepDungeonUi.TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string _) || !slots.Any((SaveSlotSnapshot slot) => slot.Index == _slotIndex))
+			{
+				if (!_targetSlotObservedEmptyAfterDelete && DeleteVerificationExpired("save"))
+				{
+					return Fail($"已送出删除确认，但无法从重新开启的列表读取存档 {_slotIndex + 1}。删除结果未确认。");
+				}
+				SetStatus(_dungeon.Name + " Del: waiting for save slot state");
+				_nextTry = DateTime.Now.AddMilliseconds(250.0);
+				return false;
+			}
+			if (slots.Single((SaveSlotSnapshot slot) => slot.Index == _slotIndex).Empty)
+			{
+				_targetSlotObservedEmptyAfterDelete = true;
+				SetStatus($"{_dungeon.Name} Del: slot {_slotIndex + 1} verified empty");
+				DeepDungeonUi.TryCloseAddon("DeepDungeonSaveData");
+				_lastProgress = DateTime.Now;
+				_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+				return false;
+			}
+			if (_deleteSubmittedAt.HasValue)
+			{
+				return Fail($"已送出删除确认，但重新读取后存档 {_slotIndex + 1} 仍非空，无法确认删除结果。");
+			}
+			string text = _validateSource?.Invoke(slots);
+			if (!string.IsNullOrEmpty(text))
+			{
+				return Fail(text);
+			}
+			SetStatus($"{_dungeon.Name} Del: clicking slot {_slotIndex + 1}");
+			if (!DeepDungeonUi.ClickSaveSlotForDelete(_slotIndex))
+			{
+				SetStatus(_dungeon.Name + " Del: slot click failed");
+				_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+				return false;
+			}
+			_deleteSlotClickSent = true;
+			SetCooldown("save-slot", InteractionTiming.GetRetryInterval());
+			_lastProgress = DateTime.Now;
+			_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+			return false;
+		}
+		if (flag2)
+		{
+			return false;
+		}
+		if (flag3 && SeenStable("menu", StabilityShort) && !_targetSlotObservedEmptyAfterDelete && !IsOnCooldown("menu-open-save") && DateTime.Now - _lastMenuFire >= InteractionTiming.GetRetryInterval())
+		{
+			SetStatus(_deleteSlotClickSent ? (_dungeon.Name + " Del: opening save data to verify slot") : (_dungeon.Name + " Del: opening save data via Agent"));
+			_freshListRequested = DeepDungeonUi.OpenDeleteSaveViaAgent();
+			_lastMenuFire = DateTime.Now;
+			SetCooldown("menu-open-save", InteractionTiming.GetRetryInterval());
+			_lastProgress = DateTime.Now;
+			_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+			return false;
+		}
+		if (_targetSlotObservedEmptyAfterDelete & flag3)
+		{
+			SetStatus(_dungeon.Name + " Del: closing entry windows");
+			DeepDungeonUi.TryCloseAddon("DeepDungeonMenu");
+			_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+			return false;
+		}
+		if (_targetSlotObservedEmptyAfterDelete && !flag2 && !flag3 && !flag && DateTime.Now - _lastProgress > TimeSpan.FromMilliseconds(400L))
+		{
+			_npcNavHelper?.Cancel();
+			SetStatus(_dungeon.Name + " Del: finished");
+			return true;
+		}
+		if (_targetSlotObservedEmptyAfterDelete)
+		{
+			return false;
+		}
+		if (!flag4 && !IsOnCooldown("npc-probe"))
+		{
+			bool flag5 = DateTime.Now < _postInteractUntil;
+			bool flag6 = _noWindowSince != DateTime.MinValue && DateTime.Now - _noWindowSince >= InteractionTiming.GetRetryInterval();
+			bool flag7 = !_firstProbeDone;
+			bool flag8 = _lastNpcNotFound != DateTime.MinValue;
+			if ((flag7 | flag8) || (!flag5 & flag6))
+			{
+				SetStatus(_dungeon.Name + " Del: interacting with NPC");
+				InteractWithDungeonNpc();
+				SetCooldown("npc-probe", InteractionTiming.GetRetryInterval());
+				_firstProbeDone = true;
+				_lastProgress = DateTime.Now;
+				_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+				return false;
+			}
+		}
+		_nextTry = DateTime.Now.AddMilliseconds(150.0);
+		return false;
+		bool DeleteVerificationExpired(string window)
+		{
+			long? deleteSubmittedAt = _deleteSubmittedAt;
+			if (deleteSubmittedAt.HasValue)
+			{
+				long valueOrDefault = deleteSubmittedAt.GetValueOrDefault();
+				if ((double)(Environment.TickCount64 - valueOrDefault) >= DeleteVerificationWindow.TotalMilliseconds)
+				{
+					return SeenStable(window, DeleteVerificationWindow);
+				}
+			}
+			return false;
+		}
+		bool Fail(string s)
+		{
+			_npcNavHelper?.Cancel();
+			SetStatus(s);
+			if (_ctx != null)
+			{
+				_ctx.StatusIsError = true;
+			}
+			return true;
+		}
+		void InteractWithDungeonNpc()
+		{
+			if (_dungeon.NpcDataId == 0)
+			{
+				SetStatus(_dungeon.Name + " Del: NPC id unset");
+			}
+			else
+			{
+				IGameObject gameObject = NpcInteractionGuard.FindByBaseId(_dungeon.NpcDataId);
+				if (gameObject == null)
+				{
+					_lastNpcNotFound = DateTime.Now;
+					SetStatus(_dungeon.Name + " Del: NPC not found, waiting for load...");
+				}
+				else
+				{
+					IPlayerCharacter localPlayer = Service.LocalPlayer;
+					if (localPlayer == null)
+					{
+						SetStatus(_dungeon.Name + " Del: waiting for player");
+					}
+					else
+					{
+						float value = NpcInteractionGuard.InteractionRange.Distance(localPlayer.Position, gameObject.Position);
+						if (!NpcInteractionGuard.InteractionRange.HasArrived(localPlayer.Position, gameObject.Position))
+						{
+							if (!VNav.NavmeshReady())
+							{
+								SetStatus(_dungeon.Name + " Del: waiting for navigation mesh");
+							}
+							else
+							{
+								NavigationState navigationState = _npcNavHelper?.Navigate(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange) ?? NavigationState.Failed;
+								SetStatus((navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed) ? $"{_dungeon.Name} Del: NPC navigation failed ({value:F1}m)" : $"{_dungeon.Name} Del: moving to NPC ({value:F1}m)");
+							}
+						}
+						else
+						{
+							_npcNavHelper?.Cancel();
+							if (!NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, _dungeon.Name + " Del", out string status))
+							{
+								_lastNpcNotFound = DateTime.Now;
+								SetStatus(status);
+							}
+							else
+							{
+								SetStatus(status);
+								_postInteractUntil = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+							}
+						}
+					}
+				}
+			}
+		}
+		bool IsOnCooldown(string key)
+		{
+			if (_cooldowns.TryGetValue(key, out var value))
+			{
+				return DateTime.Now < value;
+			}
+			return false;
+		}
+		void MarkPresence(string key, bool present)
+		{
+			if (present)
+			{
+				if (!_seenSince.ContainsKey(key))
+				{
+					_seenSince[key] = DateTime.Now;
+				}
+			}
+			else if (_seenSince.ContainsKey(key))
+			{
+				_seenSince.Remove(key);
+			}
+		}
+		bool SeenStable(string key, TimeSpan minStable)
+		{
+			if (_seenSince.TryGetValue(key, out var value))
+			{
+				return DateTime.Now - value >= minStable;
+			}
+			return false;
+		}
+		void SetCooldown(string key, TimeSpan duration)
+		{
+			_cooldowns[key] = DateTime.Now.Add(duration);
+		}
+		void SetStatus(string s)
+		{
+			if (_ctx != null)
+			{
+				_ctx.StatusLine = s;
+				if (!string.Equals(_lastStatus, s, StringComparison.Ordinal) || (DateTime.Now - _lastLog).TotalSeconds >= 2.0)
+				{
+					_lastStatus = s;
+					_lastLog = DateTime.Now;
+					try
+					{
+						Service.Log.Info("[GenericDeleteSaveFlow] " + s);
+					}
+					catch
+					{
+					}
+				}
+			}
+		}
+		void UpdateNoWindow(bool hasAnyUiNow)
+		{
+			if (hasAnyUiNow)
+			{
+				_noWindowSince = DateTime.MinValue;
+			}
+			else if (_noWindowSince == DateTime.MinValue)
+			{
+				_noWindowSince = DateTime.Now;
+			}
+		}
+	}
+}

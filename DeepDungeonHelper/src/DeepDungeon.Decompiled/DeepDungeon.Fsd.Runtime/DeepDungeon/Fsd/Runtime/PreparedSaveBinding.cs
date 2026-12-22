@@ -1,0 +1,93 @@
+using System.Collections.Generic;
+using DeepDungeon.Fsd.Core;
+
+namespace DeepDungeon.Fsd.Runtime;
+
+internal sealed class PreparedSaveBinding
+{
+	public SaveSlotSnapshot? Pinned { get; private set; }
+
+	public bool Reusable { get; private set; }
+
+	public int? ExpectedFloor { get; private set; }
+
+	public int? RequiredSlot { get; private set; }
+
+	public int MaxFloor { get; private set; }
+
+	public bool RequireCheckpointMatch { get; private set; }
+
+	public string Description
+	{
+		get
+		{
+			SaveSlotSnapshot? pinned = Pinned;
+			if (pinned.HasValue)
+			{
+				SaveSlotSnapshot valueOrDefault = pinned.GetValueOrDefault();
+				return $"存档 {valueOrDefault.Index + 1}，起点 {valueOrDefault.StartFloor} 层";
+			}
+			return "唯一存档待读取";
+		}
+	}
+
+	public PreparedSaveBinding(bool reusable = false, int? expectedFloor = null, int? requiredSlot = null, int maxFloor = 100)
+	{
+		ConfigureForEntry(reusable, expectedFloor, requiredSlot, maxFloor);
+	}
+
+	public void ConfigureForEntry(bool reusable, int? expectedFloor, int? requiredSlot, int maxFloor = 100)
+	{
+		Reusable = reusable;
+		ExpectedFloor = expectedFloor;
+		RequiredSlot = requiredSlot;
+		MaxFloor = maxFloor;
+	}
+
+	public void PinCheckpoint(SaveSlotSnapshot slot)
+	{
+		Pinned = slot;
+		RequireCheckpointMatch = true;
+	}
+
+	public void ReleaseCheckpointPin()
+	{
+		RequireCheckpointMatch = false;
+	}
+
+	public bool Observe(IReadOnlyList<SaveSlotSnapshot> slots, out SaveSlotSnapshot source, out string error)
+	{
+		if (!PreparedSavePolicy.TryResolve(slots, Reusable ? Pinned : ((SaveSlotSnapshot?)null), Reusable, ExpectedFloor, out source, out error, RequiredSlot, MaxFloor))
+		{
+			return false;
+		}
+		SaveSlotSnapshot? pinned;
+		if (RequireCheckpointMatch)
+		{
+			SaveSlotSnapshot value = source;
+			pinned = Pinned;
+			if (value != pinned)
+			{
+				error = "存档内容与暂停时的纪录不符，无法继续。";
+				return false;
+			}
+		}
+		if (Pinned.HasValue && source.Index != Pinned.Value.Index)
+		{
+			error = "来源存档槽位已变更；已停止。";
+			return false;
+		}
+		pinned = Pinned;
+		if (pinned.HasValue)
+		{
+			SaveSlotSnapshot valueOrDefault = pinned.GetValueOrDefault();
+			if (source.Identity != valueOrDefault.Identity || ((!ExpectedFloor.HasValue || valueOrDefault.StartFloor == ExpectedFloor.Value) && source.Progress != valueOrDefault.Progress))
+			{
+				error = "来源存档内容已变更；已停止。";
+				return false;
+			}
+		}
+		Pinned = source;
+		return true;
+	}
+}

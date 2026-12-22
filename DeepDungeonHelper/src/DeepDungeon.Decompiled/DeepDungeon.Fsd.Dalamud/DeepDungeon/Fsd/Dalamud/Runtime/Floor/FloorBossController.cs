@@ -1,0 +1,520 @@
+using System;
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Statuses;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.Utilities;
+using DeepDungeon.Fsd.Runtime;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
+using MasterPlayer.MechanicRuntime;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+
+internal sealed class FloorBossController : IDisposable
+{
+	private const float BossNavigationArrivalTolerance = 3f;
+
+	private const uint SteelStatusId = 1100u;
+
+	private const uint StrengthStatusId = 687u;
+
+	private const uint PtHasteStatusId = 4718u;
+
+	private readonly byte _floor;
+
+	private readonly RunContext _ctx;
+
+	private readonly NavigationHelper _navHelper;
+
+	private readonly PomanderManager _pomanderManager;
+
+	private readonly FloorItemExecutor _items;
+
+	private readonly DirectMovementController _preparationHold = new DirectMovementController("boss preparation");
+
+	private bool _preparing;
+
+	private readonly Func<string, FloorObjectiveKind, bool> _requireMovementPermission;
+
+	private readonly Action<string> _setStatus;
+
+	private readonly Action<string, object> _recordReplayEvent;
+
+	private readonly Action<byte, IPlayerCharacter> _recordBossSnapshot;
+
+	private DateTime _nextBossDiagnosticAtUtc = DateTime.MinValue;
+
+	private readonly Func<bool>? _coordEscapeActive;
+
+	private readonly IBossMovementStrategy? _movementStrategy;
+
+	private string? _movementFailure;
+
+	private EncounterReadiness? _lastMechanicReadiness;
+
+	private bool _movementStarted;
+
+	internal string? MovementFailure => _movementFailure;
+
+	internal bool UsesSpinStrategy { get; }
+
+	internal string MovementStrategyName => _movementStrategy?.Name ?? "spin";
+
+	internal bool MovementStarted => _movementStarted;
+
+	internal bool AllowsCombatAssist
+	{
+		get
+		{
+			if (_movementFailure == null)
+			{
+				if (!UsesSpinStrategy)
+				{
+					ref EncounterReadiness? lastMechanicReadiness = ref _lastMechanicReadiness;
+					if (!lastMechanicReadiness.HasValue)
+					{
+						return false;
+					}
+					return lastMechanicReadiness.GetValueOrDefault().Kind == EncounterReadinessKind.Ready;
+				}
+				return true;
+			}
+			return false;
+		}
+	}
+
+	internal bool RequestsNorthCamera
+	{
+		get
+		{
+			if (_movementStarted)
+			{
+				return _movementStrategy?.RequestsNorthCamera ?? false;
+			}
+			return false;
+		}
+	}
+
+	private bool BossNavigationResolved { get; set; }
+
+	private string Status
+	{
+		set
+		{
+			_setStatus(value);
+		}
+	}
+
+	private FarmingItemPolicy ItemPolicy => FarmingItemPolicy.For(_ctx.FarmingPlan?.Mode);
+
+	public FloorBossController(byte floor, RunContext context, NavigationHelper navigation, PomanderManager pomanders, FloorItemExecutor items, Func<string, FloorObjectiveKind, bool> requireMovementPermission, Action<string> setStatus, Action<string, object> recordReplayEvent, Action<byte, IPlayerCharacter> recordBossSnapshot, FloorExplorationController floorRuntime, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Func<bool>? coordEscapeActive = null)
+	{
+		_floor = floor;
+		_ctx = context;
+		_navHelper = navigation;
+		_coordEscapeActive = coordEscapeActive;
+		_pomanderManager = pomanders;
+		_items = items;
+		_requireMovementPermission = requireMovementPermission;
+		_setStatus = setStatus;
+		_recordReplayEvent = recordReplayEvent;
+		_recordBossSnapshot = recordBossSnapshot;
+		UsesSpinStrategy = floorRuntime.Kind == FloorRuntimeKind.Boss && DeepDungeonBossPolicy.UsesSpin(floorRuntime.DungeonId, floor);
+		if (!UsesSpinStrategy)
+		{
+			_movementStrategy = new NormalBossMovementStrategy(floorRuntime);
+			return;
+		}
+		try
+		{
+			_movementStrategy = spinBossMovementFactory?.Invoke();
+			if (_movementStrategy == null)
+			{
+				_movementFailure = "Required spin movement factory is unavailable.";
+			}
+		}
+		catch (Exception ex)
+		{
+			_movementFailure = "Spin initialization failed: " + ex.Message;
+		}
+		if (_movementFailure != null)
+		{
+			Service.Log.Error("[FloorPhase] " + _movementFailure);
+		}
+	}
+
+	public void Dispose()
+	{
+		try
+		{
+			SuspendMovement();
+		}
+		finally
+		{
+			_preparationHold.Dispose();
+		}
+	}
+
+	private void StopMovement()
+	{
+		if (_movementStarted)
+		{
+			_movementStarted = false;
+			try
+			{
+				_movementStrategy?.Stop();
+			}
+			finally
+			{
+				_navHelper.Cancel();
+			}
+			_recordReplayEvent("boss-movement-stopped", new
+			{
+				floor = _floor,
+				strategy = MovementStrategyName
+			});
+		}
+	}
+
+	internal void SuspendMovement()
+	{
+		try
+		{
+			StopMovement();
+		}
+		finally
+		{
+			_preparing = false;
+			_preparationHold.SuppressInput = false;
+		}
+	}
+
+	public unsafe void Update(InstanceContentDeepDungeon* dd)
+	{
+		if (_movementFailure != null || _movementStrategy == null)
+		{
+			SuspendMovement();
+			_navHelper.Cancel();
+			Status = "Boss floor - fault (" + MovementStrategyName + "): " + _movementFailure;
+			return;
+		}
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		if (localPlayer == null || localPlayer.IsDead || _ctx.Duty.IsTransitioning || Service.Condition[ConditionFlag.BetweenAreas] || Service.Condition[ConditionFlag.BetweenAreas51])
+		{
+			SuspendMovement();
+			Status = "Boss floor - waiting for player or floor";
+			return;
+		}
+		if (_ctx.Duty.PassageOpen)
+		{
+			SuspendMovement();
+			return;
+		}
+		if (!_requireMovementPermission("boss objective", FloorObjectiveKind.DefeatBoss))
+		{
+			SuspendMovement();
+			return;
+		}
+		if (TryPrepareApproach(dd))
+		{
+			StopMovement();
+			return;
+		}
+		try
+		{
+			if (!_movementStarted)
+			{
+				_navHelper.Cancel();
+				_movementStarted = true;
+				_movementStrategy.Start();
+				_recordReplayEvent("boss-movement-started", new
+				{
+					floor = _floor,
+					strategy = _movementStrategy.Name
+				});
+			}
+			string text = _movementStrategy.Update(dd);
+			if (text != null)
+			{
+				Status = text;
+			}
+			if (UsesSpinStrategy)
+			{
+				UpdateManagedEncounter(dd, text, liveEncounter: true);
+			}
+		}
+		catch (Exception ex)
+		{
+			_movementFailure = MovementStrategyName + " execution failed: " + ex.Message;
+			Service.Log.Error(ex, "[FloorPhase] " + _movementFailure);
+			try
+			{
+				SuspendMovement();
+			}
+			catch (Exception exception)
+			{
+				Service.Log.Error(exception, "[FloorPhase] failed boss movement cleanup");
+			}
+			Status = "Boss floor - fault: " + _movementFailure;
+		}
+	}
+
+	internal void ReportMechanicReadiness(EncounterReadiness readiness)
+	{
+		EncounterReadiness? lastMechanicReadiness = _lastMechanicReadiness;
+		if (lastMechanicReadiness.HasValue)
+		{
+			EncounterReadiness valueOrDefault = lastMechanicReadiness.GetValueOrDefault();
+			if (valueOrDefault.Kind == readiness.Kind && valueOrDefault.Detail == readiness.Detail)
+			{
+				return;
+			}
+		}
+		_lastMechanicReadiness = readiness;
+		_recordReplayEvent("boss-mechanic-readiness", new
+		{
+			floor = _floor,
+			state = readiness.Kind.ToString(),
+			Detail = readiness.Detail,
+			ObservedAt = readiness.ObservedAt
+		});
+		if (readiness.Failed)
+		{
+			Service.Log.Error($"[FloorPhase] Boss mechanics {readiness.Kind}: {readiness.Detail}");
+		}
+		else
+		{
+			Service.Log.Info($"[FloorPhase] Boss mechanics {readiness.Kind}: {readiness.Detail}");
+		}
+	}
+
+	internal unsafe bool TryPrepareApproach(InstanceContentDeepDungeon* dd)
+	{
+		ActionManager* ptr = ActionManager.Instance();
+		int num;
+		if (!_ctx.Duty.PassageOpen && !Service.Condition[ConditionFlag.InCombat])
+		{
+			IPlayerCharacter localPlayer = Service.LocalPlayer;
+			if (localPlayer != null && !localPlayer.IsDead)
+			{
+				if (_items.Session.Pending == null)
+				{
+					IPlayerCharacter? localPlayer2 = Service.LocalPlayer;
+					if ((localPlayer2 == null || !localPlayer2.IsCasting) && !Service.Condition[ConditionFlag.Casting] && (ptr == null || !(ptr->AnimationLock > 0f)))
+					{
+						num = (TryMaintainBossBuffs(dd) ? 1 : 0);
+						goto IL_0092;
+					}
+				}
+				num = 1;
+				goto IL_0092;
+			}
+		}
+		num = 0;
+		goto IL_0092;
+		IL_0092:
+		bool flag = (byte)num != 0;
+		if (_preparing != flag)
+		{
+			_preparing = flag;
+			_preparationHold.SuppressInput = flag;
+			_recordReplayEvent("boss-preparation", new
+			{
+				floor = _floor,
+				waiting = flag
+			});
+		}
+		if (!flag)
+		{
+			return false;
+		}
+		Status = "Boss floor - preparing items before approach";
+		return true;
+	}
+
+	private void RecordBossCombatSnapshot()
+	{
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		DateTime utcNow = DateTime.UtcNow;
+		if (localPlayer != null && !(utcNow < _nextBossDiagnosticAtUtc))
+		{
+			_nextBossDiagnosticAtUtc = utcNow.AddSeconds(1.0);
+			_recordBossSnapshot(_floor, localPlayer);
+		}
+	}
+
+	public unsafe void UpdateManagedEncounter(InstanceContentDeepDungeon* dd, string? status, bool liveEncounter)
+	{
+		Status = status ?? "Boss floor - managed encounter";
+		if (liveEncounter)
+		{
+			RecordBossCombatSnapshot();
+			if (Service.Condition[ConditionFlag.InCombat])
+			{
+				TryMaintainBossBuffs(dd);
+			}
+		}
+	}
+
+	internal unsafe void UpdateApproach(InstanceContentDeepDungeon* dd)
+	{
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		if (localPlayer == null)
+		{
+			Status = "Boss floor - waiting for player";
+		}
+		else if (Service.Condition[ConditionFlag.BetweenAreas] || Service.Condition[ConditionFlag.BetweenAreas51])
+		{
+			Status = "Boss floor - waiting for floor load to complete";
+			_navHelper?.Cancel();
+		}
+		else
+		{
+			if (!_requireMovementPermission("boss objective", FloorObjectiveKind.DefeatBoss))
+			{
+				return;
+			}
+			RecordBossCombatSnapshot();
+			Func<bool>? coordEscapeActive = _coordEscapeActive;
+			if (coordEscapeActive != null && coordEscapeActive())
+			{
+				Status = "Boss floor - internal mechanic escape";
+				return;
+			}
+			if (Service.Condition[ConditionFlag.InCombat])
+			{
+				TryMaintainBossBuffs(dd);
+				if (!BossNavigationResolved)
+				{
+					_navHelper?.Cancel();
+					BossNavigationResolved = true;
+					Service.Log.Info("[FloorPhase] Boss combat started -> canceling boss navigation");
+				}
+				Status = "Boss floor - combat assist active";
+				return;
+			}
+			IBattleChara battleChara = CombatTargetingHelpers.PickNearestHostile(60f, out var _);
+			if (battleChara == null)
+			{
+				Status = "Boss floor - waiting for boss target";
+				return;
+			}
+			if (BossNavigationResolved)
+			{
+				IBattleChara battleChara2 = Service.TargetManager.Target as IBattleChara;
+				if (battleChara2 != null && battleChara2.GameObjectId == battleChara.GameObjectId && !battleChara2.IsDead && IsWithinBossEngageRadius(localPlayer.Position, battleChara.Position))
+				{
+					Status = "Boss floor - waiting for boss combat";
+					return;
+				}
+				BossNavigationResolved = false;
+				_recordReplayEvent("boss-navigation-reset", new
+				{
+					floor = dd->Floor,
+					reason = "combat-ended-or-target-lost",
+					bossId = battleChara.GameObjectId,
+					currentTargetId = (battleChara2?.GameObjectId ?? 0)
+				});
+			}
+			if (IsWithinBossEngageRadius(localPlayer.Position, battleChara.Position))
+			{
+				_navHelper?.Cancel();
+				BossNavigationResolved = true;
+				Status = "Boss floor - at boss";
+				Service.Log.Info("[FloorPhase] Boss navigation complete -> in engage range");
+				return;
+			}
+			switch (_navHelper.Navigate(battleChara.Position, localPlayer.Position, 3f, 5.0))
+			{
+			case NavigationState.Moving:
+				Status = "Boss floor - navigating to boss";
+				break;
+			case NavigationState.Arrived:
+				BossNavigationResolved = true;
+				Status = "Boss floor - at boss";
+				Service.Log.Info("[FloorPhase] Boss navigation complete -> arrived");
+				break;
+			case NavigationState.StuckRepathing:
+				Status = $"Boss floor - repathing to boss ({_navHelper.StuckRetryCount}/3)";
+				break;
+			case NavigationState.StuckGiveUp:
+				BossNavigationResolved = true;
+				Status = "Boss floor - boss navigation failed";
+				Service.Log.Warning("[FloorPhase] Boss navigation gave up");
+				break;
+			case NavigationState.Failed:
+				BossNavigationResolved = true;
+				Status = "Boss floor - boss navigation unavailable";
+				Service.Log.Warning("[FloorPhase] Boss navigation failed to start");
+				break;
+			}
+		}
+	}
+
+	private static bool IsWithinBossEngageRadius(Vector3 playerPosition, Vector3 bossPosition)
+	{
+		float num = playerPosition.X - bossPosition.X;
+		float num2 = playerPosition.Z - bossPosition.Z;
+		return num * num + num2 * num2 <= 9f;
+	}
+
+	private bool CombatBuffUsable(uint slot, bool overcapRelief = false)
+	{
+		if (_items.IsPomanderAvailableForFloorUse(slot))
+		{
+			return ItemPolicy.AllowsCombatBuff(_pomanderManager.GetCount(slot), _ctx?.Duty.IsBossFloor ?? false, overcapRelief);
+		}
+		return false;
+	}
+
+	private static float LocalStatusRemaining(uint statusId, bool zeroMeansPermanent = false)
+	{
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		if (localPlayer != null)
+		{
+			foreach (IStatus status in localPlayer.StatusList)
+			{
+				if (status.StatusId == statusId)
+				{
+					return (zeroMeansPermanent && status.RemainingTime == 0f) ? float.PositiveInfinity : Math.Abs(status.RemainingTime);
+				}
+			}
+		}
+		return 0f;
+	}
+
+	private unsafe bool TryMaintainBossBuffs(InstanceContentDeepDungeon* dd)
+	{
+		IBossMovementStrategy? movementStrategy = _movementStrategy;
+		if (movementStrategy != null && movementStrategy.SuppressCombatItems && Service.Condition[ConditionFlag.InCombat])
+		{
+			return false;
+		}
+		if (!_items.CanAttemptPomanderUse())
+		{
+			return false;
+		}
+		if (CombatBuffUsable(3u) && FarmingItemPolicy.NeedsBossRefresh(LocalStatusRemaining(1100u)) && _items.TryUsePomander(3u, dd, "boss steel refresh"))
+		{
+			return true;
+		}
+		if (CombatBuffUsable(2u) && FarmingItemPolicy.NeedsBossRefresh(LocalStatusRemaining(687u)) && _items.TryUsePomander(2u, dd, "boss strength refresh"))
+		{
+			return true;
+		}
+		if (dd->DeepDungeonId == 4 && CombatBuffUsable(11u) && FarmingItemPolicy.NeedsBossRefresh(LocalStatusRemaining(4718u)) && _items.TryUsePomander(11u, dd, "boss haste refresh"))
+		{
+			return true;
+		}
+		if (dd->DeepDungeonId == 4 && ItemPolicy.AllowsBossSerenity(_items.GetStoneCountAvailableForFloorUse(3), _ctx.Duty.IsBossFloor, LocalStatusRemaining(4584u, zeroMeansPermanent: true), _ctx.Knowledge.Floor?.WasStoneUseConfirmed(3u) ?? false))
+		{
+			return _items.TryDispatchFloorStone(3, dd, "boss serenity incense", FloorItemUsePurpose.BossSerenity);
+		}
+		return false;
+	}
+}

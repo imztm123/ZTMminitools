@@ -1,0 +1,292 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Dalamud.Game.ClientState.Objects.Types;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Runtime.Combat;
+using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Runtime;
+using MasterPlayer.MechanicRuntime;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime;
+
+public sealed class RunContext : IDisposable
+{
+	public readonly FsdSettings Configuration;
+
+	public readonly IEncounterSource Encounters;
+
+	public readonly CancellationTokenSource CancellationSource;
+
+	public readonly DutyState Duty;
+
+	internal readonly Func<IBattleChara, bool> CanSelectNewCombatTarget;
+
+	public readonly DeepDungeonUi Ui;
+
+	public readonly SaveSlotManager SaveSlots;
+
+	public readonly INavigator Navigator;
+
+	public readonly IRunOptionsProvider RunOptions;
+
+	internal readonly DetailedMapRunSnapshot DetailedMap;
+
+	internal readonly CombatAssistPolicy CombatAssist;
+
+	internal readonly FsdChestInteraction ChestInteraction;
+
+	internal FarmingPlan? FarmingPlan;
+
+	internal Action<string, object>? RecordDiagnostic;
+
+	private ulong _preparedCombatTarget;
+
+	private bool _rotationWasInCombat;
+
+	internal bool HarvestComplete;
+
+	internal bool TerminalRewardsRequired;
+
+	internal bool TerminalRoomObserved;
+
+	internal bool TerminalReviewRequested;
+
+	internal bool TerminalStayRequested;
+
+	internal bool AttemptAborted;
+
+	internal string AttemptAbortReason = string.Empty;
+
+	internal int HoardDiscoveries;
+
+	internal string PreparedSaveDescription = string.Empty;
+
+	public string StatusLine = string.Empty;
+
+	public bool StatusIsError;
+
+	internal bool EntryReadyForDuty = true;
+
+	private readonly object _suppressedCombatTargetsLock = new object();
+
+	private readonly Dictionary<ulong, DateTime> _suppressedCombatTargets = new Dictionary<ulong, DateTime>();
+
+	internal RunKnowledge Knowledge { get; } = new RunKnowledge();
+
+	internal ulong? ClearingTargetId { get; set; }
+
+	internal long CombatPreparationSequence { get; private set; }
+
+	public bool DutyCompletionObserved { get; private set; }
+
+	internal long DutyCompletionSequence { get; private set; }
+
+	public bool DutyFailureObserved { get; private set; }
+
+	public CancellationToken Token => CancellationSource.Token;
+
+	internal void PrepareCombat(ulong targetId)
+	{
+		if (!DutyCompletionObserved && targetId != 0L && targetId != _preparedCombatTarget)
+		{
+			_preparedCombatTarget = targetId;
+			CombatPreparationSequence++;
+		}
+	}
+
+	internal void ObserveCombatState(bool inCombat)
+	{
+		if (_rotationWasInCombat && !inCombat)
+		{
+			_preparedCombatTarget = 0uL;
+		}
+		_rotationWasInCombat = inCombat;
+	}
+
+	internal RunContext(IEncounterSource encounterSource, FsdSettings configuration, DutyState dutyState, DetailedMapRunSnapshot detailedMap)
+	{
+		Encounters = encounterSource ?? throw new ArgumentNullException("encounterSource");
+		Configuration = configuration;
+		DetailedMap = detailedMap ?? throw new ArgumentNullException("detailedMap");
+		CancellationSource = new CancellationTokenSource();
+		Duty = dutyState;
+		CanSelectNewCombatTarget = IsNewCombatTargetAllowed;
+		Ui = new DeepDungeonUi();
+		SaveSlots = new SaveSlotManager();
+		Navigator = new NavigatorVNavAdapter();
+		CombatAssist = new CombatAssistPolicy();
+		RunOptions defaults = new RunOptions
+		{
+			OpenGold = configuration.NecromancerAutoOpenGoldChest,
+			OpenSilver = configuration.NecromancerAutoOpenSilverChest,
+			OpenBronze = configuration.NecromancerAutoOpenBronzeChest,
+			BandedEnabled = configuration.NecromancerAutoBandedFarmEnabled,
+			LeaveMode = LeaveModeUiMapping.FromUiIndex(configuration.NecromancerAutoLeaveMode),
+			LeaveAfterMinutes = Math.Max(0, configuration.NecromancerAutoLeaveAfterMinutes)
+		};
+		RunOptions = new RunOptionsProvider(defaults);
+		ChestInteraction = new FsdChestInteraction(configuration, RunOptions);
+	}
+
+	internal bool IsPullExcluded(IBattleChara target)
+	{
+		return !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId);
+	}
+
+	internal bool IsNewCombatTargetAllowed(IBattleChara target)
+	{
+		if (IsPullExcluded(target))
+		{
+			return EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId);
+		}
+		return true;
+	}
+
+	public void Cancel()
+	{
+		try
+		{
+			CancellationSource.Cancel();
+		}
+		catch
+		{
+		}
+	}
+
+	public void ResetAttemptState()
+	{
+		StatusIsError = false;
+		StatusLine = string.Empty;
+		DutyCompletionObserved = false;
+		DutyCompletionSequence = 0L;
+		DutyFailureObserved = false;
+		ClearSuppressedCombatTargets();
+	}
+
+	public void Dispose()
+	{
+		Knowledge.Reset();
+		Cancel();
+		try
+		{
+			(Navigator as IDisposable)?.Dispose();
+		}
+		catch (Exception value)
+		{
+			try
+			{
+				Service.Log.Error($"[RunContext] Failed to dispose navigator: {value}");
+			}
+			catch
+			{
+			}
+		}
+		try
+		{
+			CancellationSource.Dispose();
+		}
+		catch (Exception value2)
+		{
+			try
+			{
+				Service.Log.Error($"[RunContext] Failed to dispose cancellation source: {value2}");
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	public void MarkDutyCompleted()
+	{
+		if (!DutyFailureObserved)
+		{
+			DutyCompletionObserved = true;
+			DutyCompletionSequence++;
+		}
+	}
+
+	internal bool TryHoldFailedAttempt(string reason)
+	{
+		FarmingPlan? farmingPlan = FarmingPlan;
+		if ((object)farmingPlan == null || !farmingPlan.HoldOnFailure)
+		{
+			return false;
+		}
+		StatusLine = reason + "；FSD 已停止，保留副本与存档，等待现场观察。";
+		StatusIsError = true;
+		Navigator.CancelAll();
+		Service.Log.Warning($"[Farming] Diagnostic attempt held: floor={Duty.Floor}, reason={reason}");
+		return true;
+	}
+
+	public void MarkDutyFailed()
+	{
+		DutyFailureObserved = true;
+		DutyCompletionObserved = false;
+	}
+
+	public void SuppressCombatTarget(ulong targetId, TimeSpan? ttl = null)
+	{
+		if (targetId == 0L)
+		{
+			return;
+		}
+		lock (_suppressedCombatTargetsLock)
+		{
+			PruneSuppressedCombatTargetsLocked();
+			_suppressedCombatTargets[targetId] = DateTime.UtcNow + (ttl ?? TimeSpan.FromSeconds(20L));
+		}
+	}
+
+	public bool IsCombatTargetSuppressed(ulong targetId)
+	{
+		if (targetId == 0L)
+		{
+			return false;
+		}
+		lock (_suppressedCombatTargetsLock)
+		{
+			PruneSuppressedCombatTargetsLocked();
+			return _suppressedCombatTargets.ContainsKey(targetId);
+		}
+	}
+
+	public void ClearSuppressedCombatTargets()
+	{
+		lock (_suppressedCombatTargetsLock)
+		{
+			_suppressedCombatTargets.Clear();
+		}
+	}
+
+	private void PruneSuppressedCombatTargetsLocked()
+	{
+		if (_suppressedCombatTargets.Count == 0)
+		{
+			return;
+		}
+		DateTime utcNow = DateTime.UtcNow;
+		Span<ulong> span = stackalloc ulong[Math.Min(_suppressedCombatTargets.Count, 32)];
+		int num = 0;
+		foreach (KeyValuePair<ulong, DateTime> suppressedCombatTarget in _suppressedCombatTargets)
+		{
+			if (!(suppressedCombatTarget.Value > utcNow))
+			{
+				if (num >= span.Length)
+				{
+					break;
+				}
+				span[num++] = suppressedCombatTarget.Key;
+			}
+		}
+		for (int i = 0; i < num; i++)
+		{
+			_suppressedCombatTargets.Remove(span[i]);
+		}
+	}
+}

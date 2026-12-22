@@ -19,6 +19,15 @@
 | Mini Toolbox_Combat | `MiniToolbox_Combat` | 一个辅助你打本的工具箱。有各种实用功能！ |
 | 深宫引路人 | `DeepDungeonHelper` | 深层迷宫探索、地图与寻宝助手。输入 `/ddh` 打开。 |
 
+## DeepDungeonHelper
+
+- 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
+- 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
+- 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
+- 当前版本：v1.0.0.4
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.4.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.4.zip)
+- 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
+
 ## 说明
 
 - 本仓库存放 `pluginmaster.json`，并托管 MiniToolbox_Combat 和 DeepDungeonHelper 的发布包和图标。

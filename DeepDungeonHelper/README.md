@@ -1,0 +1,69 @@
+# 深宫引路人 / Deep Dungeon Helper
+
+一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
+
+当前版本：`1.0.0.4`。
+
+## 署名与修改声明
+
+- 本项目基于开源项目 [`transparent-duck/NewFolder3`](https://github.com/transparent-duck/NewFolder3) 二次修改与扩展。
+- 原项目版权声明：`[待确认：transparent-duck/NewFolder3 的版权持有人及年份]`。现有工作区源码、上游 README 与 LICENSE 未提供明确的个人版权行，因此此处保留占位符，未编造版权信息。
+- 修改者：`LeftEarbud`
+- 最近修改日期：`2026-12-22`
+- 主要改动：
+  - 重做全中文界面与「说明」页；
+  - 新增/调整深宫移动辅助、自动恢复药、感知宝藏到手即用等辅助功能；
+  - 优化通关退本时序与等待重试；
+  - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
+  - 修正界面配套插件名称与开源协议声明。
+
+## 协议与免责
+
+本插件整体遵循 **GNU GPLv3** 协议发布，按现状（AS IS）提供，**不提供任何形式的质保（NO WARRANTY）**，不附加任何额外限制。使用风险由使用者自行承担。完整协议原文见 [`LICENSE`](LICENSE)。
+
+## 安装
+
+1. 在游戏内打开 `/xlplugins`。
+2. 进入「设置 → 插件 → 第三方插件」。
+3. 添加以下插件库地址：
+
+   ```text
+   https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json
+   ```
+
+4. 保存后搜索「深宫引路人」并安装。
+5. 使用 `/ddh` 打开面板。
+
+本目录同时保留各版本的发布压缩包（`DeepDungeonHelper-v*.zip`）与图标。
+
+## 源码与构建
+
+完整源码位于 [`src/`](src/)：
+
+```text
+src/DeepDungeon.Decompiled/   Core、Runtime、Dalamud 与离线测试工程
+src/NewFolder3.Decompiled/    品牌化宿主工程
+src/libs/                     外部依赖放置目录与依赖说明
+```
+
+外部依赖（特别是 `DeepDungeon.MechanicRuntime.dll`）未随公开源码提交，原因与逐项清单见 [`src/libs/README.md`](src/libs/README.md)。将已获授权的依赖放入 `src/libs/` 后，在 `src/DeepDungeon.Decompiled/` 下执行：
+
+```powershell
+dotnet build .\DeepDungeon.Fsd.Core\DeepDungeon.Fsd.Core.csproj -c Release -t:Rebuild
+dotnet build .\DeepDungeon.Fsd.Runtime\DeepDungeon.Fsd.Runtime.csproj -c Release -t:Rebuild
+dotnet build .\DeepDungeon.Fsd.Dalamud\DeepDungeon.Fsd.Dalamud.csproj -c Release -t:Rebuild
+dotnet build .\FsdInteractionChecks\FsdInteractionChecks.csproj -c Release -t:Rebuild
+dotnet test .\FsdInteractionChecks\FsdInteractionChecks.csproj -c Release --no-build
+```
+
+宿主工程位于 `src/NewFolder3.Decompiled/`，构建需要 .NET 10 SDK、Dalamud 开发库以及上述 `src/libs/` 外部依赖。工程默认使用 `$(APPDATA)\XIVLauncherCN\addon\Hooks\dev` 查找 Dalamud 库，也可通过 `-p:DalamudLibPath=...` 覆盖。
+
+## 自愿赞助
+
+插件与源码完全免费。若愿意支持维护，可通过爱发电自愿赞助：
+
+```text
+https://ifdian.net/a/LeftEarbud
+```
+
+赞助纯属自愿，不构成付费墙或功能解锁条件。

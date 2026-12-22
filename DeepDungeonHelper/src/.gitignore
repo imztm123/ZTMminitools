@@ -1,0 +1,10 @@
+# 构建产物与本地环境文件
+**/bin/
+**/obj/
+**/.vs/
+*.user
+*.suo
+*.log
+*.pdb
+*.tmp
+*.cache

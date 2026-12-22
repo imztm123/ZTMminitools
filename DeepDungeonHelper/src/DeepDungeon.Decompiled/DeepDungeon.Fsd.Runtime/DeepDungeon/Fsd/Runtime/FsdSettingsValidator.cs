@@ -1,0 +1,53 @@
+using System;
+
+namespace DeepDungeon.Fsd.Runtime;
+
+public static class FsdSettingsValidator
+{
+	public static void ValidateOrThrow(FsdSettings settings)
+	{
+		ArgumentNullException.ThrowIfNull(settings, "settings");
+		if (!float.IsFinite(settings.NecromancerChestInteractDistance) || settings.NecromancerChestInteractDistance <= 0f)
+		{
+			throw new InvalidOperationException("Chest interaction distance must be finite and greater than zero.");
+		}
+		if (!float.IsFinite(settings.NecromancerBandedScanRadius) || settings.NecromancerBandedScanRadius <= 0f)
+		{
+			throw new InvalidOperationException("Banded scan radius must be finite and greater than zero.");
+		}
+		if (!float.IsFinite(settings.NecromancerBandedStandSeconds) || settings.NecromancerBandedStandSeconds <= 0f)
+		{
+			throw new InvalidOperationException("Banded stand duration must be finite and greater than zero.");
+		}
+		int recoveryPotionHpThresholdPercent = settings.RecoveryPotionHpThresholdPercent;
+		if (recoveryPotionHpThresholdPercent < 1 || recoveryPotionHpThresholdPercent > 100)
+		{
+			throw new InvalidOperationException("Recovery potion HP threshold must be between 1 and 100.");
+		}
+		int genericRecoveryPotionHpThresholdPercent = settings.GenericRecoveryPotionHpThresholdPercent;
+		if (genericRecoveryPotionHpThresholdPercent < 1 || genericRecoveryPotionHpThresholdPercent > 100)
+		{
+			throw new InvalidOperationException("Generic recovery potion HP threshold must be between 1 and 100.");
+		}
+		if (settings.SightPriorityHotkey < 0 || settings.SightPriorityHotkey > 255)
+		{
+			throw new InvalidOperationException("Sight priority hotkey code must be between 0 and 255.");
+		}
+		if (settings.Farming == null || !Enum.IsDefined(settings.Farming.Mode) || settings.Farming.Preferences == null)
+		{
+			throw new InvalidOperationException("Farming configuration is invalid.");
+		}
+		foreach (FarmingPreferences value in settings.Farming.Preferences.Values)
+		{
+			if (value == null || value.Cycles < 1)
+			{
+				throw new InvalidOperationException("Farming cycle count is invalid.");
+			}
+		}
+		if (settings.NecromancerFsdLoopCount < 1)
+		{
+			throw new InvalidOperationException("FSD loop count must be at least one.");
+		}
+		settings.AutoSprintCustomSkipStatusIds = AutoSprintSkipStatuses.NormalizeCustom(settings.AutoSprintCustomSkipStatusIds);
+	}
+}

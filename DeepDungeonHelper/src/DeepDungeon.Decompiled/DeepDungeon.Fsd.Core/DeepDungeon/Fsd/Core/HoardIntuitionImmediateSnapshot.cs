@@ -1,0 +1,26 @@
+namespace DeepDungeon.Fsd.Core;
+
+public readonly record struct HoardIntuitionImmediateSnapshot(
+	FarmingMode Mode,
+	bool BandedEnabled,
+	bool IsBossFloor,
+	bool IsInDuty,
+	bool HasChatWatchers,
+	bool HasFloor,
+	bool CanAttemptPomanderUse,
+	bool IntuitionUsable,
+	bool NativeIntuitionActive,
+	bool IntuitionActive,
+	bool AwaitingInheritedIntuition,
+	bool HasCurrentFloorIntuitionUse,
+	FloorsetHoardOpportunity HoardOpportunity,
+	bool HoardAcquired,
+	bool HasPendingHoardChest,
+	bool HoardRetryResolvedOrExhausted,
+	bool ChatSaysHoard,
+	bool ChatSaysNoHoard,
+	bool InheritedNoHoardInferred,
+	bool ExactHoardPositionKnown,
+	int ObservedBandedCount,
+	HoardEvidenceState EvidenceState,
+	bool ImmediateIntuitionEnabled = true);

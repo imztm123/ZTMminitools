@@ -1,0 +1,502 @@
+using System;
+using System.Collections.Generic;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Plugin.Services;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+using DeepDungeon.Fsd.Runtime;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime.Scenarios;
+
+internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisposable
+{
+	private readonly DungeonData _dungeon = (DungeonCatalog.TryGetByDungeonId(session.Plan.DungeonId, out DungeonData dungeon) ? dungeon : DungeonCatalog.PilgrimsTraverse);
+
+	private RunContext? _context;
+
+	private DungeonEntryController? _entry;
+
+	private DungeonEntryController? _verification;
+
+	private DungeonExitController? _exit;
+
+	private GenericDeleteSaveFlow? _delete;
+
+	private bool _creatingSave;
+
+	private bool _entered;
+
+	private bool _restDone;
+
+	private bool _complete;
+
+	private bool _recoverFailure;
+
+	private bool _aborted;
+
+	private int _entryFloor;
+
+	internal bool CanRequestPause
+	{
+		get
+		{
+			if (_entered && !_complete)
+			{
+				FarmingPlan plan = session.Plan;
+				if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
+				{
+					RunContext context = _context;
+					if (context != null)
+					{
+						DutyState duty = context.Duty;
+						if (duty != null && duty.IsInDuty && !context.DutyFailureObserved)
+						{
+							return !context.AttemptAborted;
+						}
+					}
+					return false;
+				}
+			}
+			return false;
+		}
+	}
+
+	public string Name => $"{DungeonShortLabel(session.Plan.DungeonId)} {session.Plan.DisplayName} ({((session.Plan.SaveUse == SaveUse.Prepared) ? session.Source.Description : $"{session.NextFloor} 层")})";
+
+	public bool IsComplete => _complete;
+
+	public bool ShouldLoop => !_aborted;
+
+	public bool CountsAsCycle { get; private set; }
+
+	public bool RecoversDutyFailure => _recoverFailure;
+
+	public bool RequiresDutyCompletionEvent
+	{
+		get
+		{
+			if (!session.Plan.ReusesSave && !_recoverFailure)
+			{
+				return !_aborted;
+			}
+			return false;
+		}
+	}
+
+	internal FarmingSession Session => session;
+
+	public void Initialize(RunContext context)
+	{
+		_context = context;
+		context.ResetAttemptState();
+		context.FarmingPlan = session.Plan;
+		FarmingPlan plan = session.Plan;
+		context.RunOptions.Set(new RunOptions
+		{
+			OpenGold = session.OpenGold,
+			OpenSilver = session.OpenSilver,
+			OpenBronze = session.OpenBronze,
+			BandedEnabled = session.BandedEnabled,
+			HarvestChestsRequired = (plan.Mode == FarmingMode.Aetherpool),
+			DiscoveryOnly = (plan.Mode == FarmingMode.HoardDiscovery),
+			LeaveMode = LeaveMode.AfterFinishDungeon,
+			RequireValidatedAbandonPrompt = true
+		});
+		context.EntryReadyForDuty = false;
+	}
+
+	public void Update(IFramework framework)
+	{
+		RunContext context = _context;
+		if (context == null || _complete)
+		{
+			return;
+		}
+		if (context.StatusIsError)
+		{
+			_complete = true;
+		}
+		else if (context.TerminalReviewRequested)
+		{
+			_aborted = true;
+			_complete = true;
+		}
+		else
+		{
+			if ((!_entered && !TryEnterDuty(context)) || context.Duty.StateReadFailed || context.Duty.IsTransitioning || DutyState.IsClientTransitioning)
+			{
+				return;
+			}
+			ObserveDutyCompletion(context);
+			if (session.Plan.HoldAfterClear && context.DutyCompletionObserved && !context.DutyFailureObserved && !context.TerminalRewardsRequired)
+			{
+				context.EntryReadyForDuty = false;
+				context.Navigator.CancelAll();
+				context.StatusLine = "王战已通关；保留副本现场，未退本、未清理存档。";
+				_aborted = true;
+				_complete = true;
+				Service.Log.Info("[Farming] HoldAfterClear: retaining duty and owned save for exit validation");
+				return;
+			}
+			if (context.Duty.IsInDuty)
+			{
+				if (context.AttemptAborted)
+				{
+					_aborted = true;
+					if (!context.TryHoldFailedAttempt(context.AttemptAbortReason))
+					{
+						RequestLeave();
+					}
+				}
+				else if (context.DutyFailureObserved)
+				{
+					if (!context.TryHoldFailedAttempt("攻略失败") && session.Plan.Mode == FarmingMode.DeepProgression)
+					{
+						_recoverFailure = true;
+						RequestLeave();
+					}
+				}
+				else if (session.Plan.ReusesSave && (context.Duty.IsBossFloor || context.Duty.Floor >= 30 || context.HarvestComplete))
+				{
+					if (!context.HarvestComplete)
+					{
+						_aborted = true;
+						context.AttemptAborted = true;
+						context.AttemptAbortReason = "已到存档保护边界；停止速刷，不计完成轮数。";
+					}
+					else
+					{
+						context.HarvestComplete = true;
+					}
+					RequestLeave();
+				}
+				return;
+			}
+			if (context.TerminalRewardsRequired && context.DutyCompletionObserved && !context.DutyFailureObserved)
+			{
+				context.StatusLine = (context.TerminalRoomObserved ? "最终奖励房尚未完成验收；FSD 已停止，请检查终局奖励纪录。" : "尚未观测到最终奖励房；FSD 已停止并保留现场，请检查终局物件与奖励。");
+				context.StatusIsError = true;
+				_complete = true;
+				return;
+			}
+			if (_exit == null)
+			{
+				_exit = new DungeonExitController(returnToEntrance: true, _dungeon.NpcDataId);
+			}
+			if (!_restDone)
+			{
+				if (!_exit.IsPrepared)
+				{
+					_exit.Prepare(context);
+				}
+				if (_exit.Update() != ExitOutcome.Completed)
+				{
+					return;
+				}
+				_restDone = true;
+			}
+			_aborted |= context.AttemptAborted;
+			FarmingAttemptResult result = new FarmingAttemptResult(_entryFloor, context.DutyCompletionObserved, context.DutyFailureObserved, context.HarvestComplete, _aborted);
+			if (FarmingSessionPolicy.ReachedStopBoundary(session.Plan, in result))
+			{
+				_aborted = true;
+				_complete = true;
+				context.StatusLine = $"已通过 {session.Plan.StopAfterFloor} 层；停止并保留存档，等待验收。";
+				Service.Log.Info($"[Farming] Progression stop boundary reached: cleared={_entryFloor + 9}, next={_entryFloor + 10}, ownedSlot={session.OwnedSlot}");
+				return;
+			}
+			FarmingSessionDecision decision = FarmingSessionPolicy.Decide(session.Plan, in result);
+			Func<SaveSlotSnapshot, string> persistPause = session.PersistPause;
+			if (persistPause != null)
+			{
+				if (!result.DutyCompleted || result.DutyFailed || result.Aborted || decision.Error.Length > 0)
+				{
+					FinishPause(context, "本组未正常通关，没有可续跑的存档。", error: true);
+					return;
+				}
+				if (!decision.CountCycle)
+				{
+					VerifyPauseSave(context, decision.NextFloor, persistPause);
+					return;
+				}
+			}
+			if (session.Plan.ReusesSave)
+			{
+				if (_verification == null)
+				{
+					_verification = new DungeonEntryController(_dungeon, session.Source.ExpectedFloor.GetValueOrDefault(), 0, session.Source, verifyOnly: true);
+				}
+				if (!_verification.IsPrepared)
+				{
+					_verification.Prepare(context);
+				}
+				if (_verification.Update().Outcome == EntryOutcome.Pending)
+				{
+					return;
+				}
+				if (context.StatusIsError)
+				{
+					_complete = true;
+					return;
+				}
+			}
+			if (decision.DeleteOwnedSave)
+			{
+				if (session.OwnedSlot < 0)
+				{
+					context.StatusLine = "无法识别本任务建立的存档；停止清理。";
+					context.StatusIsError = true;
+					_complete = true;
+					return;
+				}
+				if (_delete == null)
+				{
+					_delete = new GenericDeleteSaveFlow(_dungeon, session.OwnedSlot, (IReadOnlyList<SaveSlotSnapshot> slots) => ValidateOwnedSave(slots));
+					_delete.Prepare(context);
+				}
+				if (!_delete.Update(framework))
+				{
+					return;
+				}
+				if (context.StatusIsError)
+				{
+					_complete = true;
+					return;
+				}
+				session.ConfirmOwnedSaveDeleted();
+			}
+			CountsAsCycle = decision.CountCycle;
+			_recoverFailure = decision.RecoverFailure;
+			session.CompleteAttempt(in decision, context.HoardDiscoveries);
+			if (session.PersistPause != null)
+			{
+				FinishPause(context, "已完成最终层与收尾，任务已停止。");
+				return;
+			}
+			if (decision.Error.Length > 0)
+			{
+				context.StatusLine = context.AttemptAbortReason + decision.Error + " FSD 已停止。";
+				context.StatusIsError = true;
+			}
+			else
+			{
+				ref string statusLine = ref context.StatusLine;
+				string text;
+				if (decision.RecoverFailure)
+				{
+					text = $"攻略失败 {session.Failures} 次；从第 {session.NextFloor} 层重开。";
+				}
+				else
+				{
+					text = (decision.CountCycle ? "本轮完成；存档收尾已验证。" : $"本组通关；将接续 {session.NextFloor} 层。");
+				}
+				statusLine = text;
+			}
+			Service.Log.Info($"[Farming] mode={session.Plan.Mode}, entry={_entryFloor}, clear={context.DutyCompletionObserved}, failure={context.DutyFailureObserved}, harvest={context.HarvestComplete}, discoveries={context.HoardDiscoveries}, aborted={_aborted}, reason={context.AttemptAbortReason}, cycle={CountsAsCycle}, next={session.NextFloor}, deleteOwned={decision.DeleteOwnedSave}, source={session.Source.Description}");
+			_complete = true;
+		}
+	}
+
+	private void VerifyPauseSave(RunContext ctx, int nextFloor, Func<SaveSlotSnapshot, string?> persist)
+	{
+		if (session.OwnedSlot < 0)
+		{
+			FinishPause(ctx, "无法辨认本任务的存档槽位。", error: true);
+			return;
+		}
+		if (_verification == null)
+		{
+			session.Source.ConfigureForEntry(reusable: false, nextFloor, session.OwnedSlot, session.Plan.MaxFloor);
+			_verification = new DungeonEntryController(_dungeon, nextFloor, 0, session.Source, verifyOnly: true);
+			_verification.Prepare(ctx);
+		}
+		EntryResult entryResult = _verification.Update();
+		if (entryResult.Outcome == EntryOutcome.Pending)
+		{
+			return;
+		}
+		if (entryResult.Outcome == EntryOutcome.SourceVerified)
+		{
+			SaveSlotSnapshot? pinned = session.Source.Pinned;
+			if (pinned.HasValue)
+			{
+				SaveSlotSnapshot valueOrDefault = pinned.GetValueOrDefault();
+				string text = persist(valueOrDefault);
+				FinishPause(ctx, text ?? $"已暂停。继续时从第 {nextFloor} 层开始。", text != null);
+				return;
+			}
+		}
+		FinishPause(ctx, entryResult.Reason, error: true);
+	}
+
+	private void FinishPause(RunContext ctx, string status, bool error = false)
+	{
+		_aborted = true;
+		_complete = true;
+		ctx.StatusLine = status;
+		ctx.StatusIsError = error;
+		ctx.RecordDiagnostic?.Invoke(error ? "farming-pause-failed" : "farming-pause-complete", new
+		{
+			floor = _entryFloor,
+			slot = session.OwnedSlot,
+			status = status
+		});
+	}
+
+	private bool TryEnterDuty(RunContext ctx)
+	{
+		ulong? resumeCharacter = session.ResumeCharacter;
+		if (resumeCharacter.HasValue)
+		{
+			ulong valueOrDefault = resumeCharacter.GetValueOrDefault();
+			if (Service.PlayerState.ContentId != valueOrDefault)
+			{
+				ctx.StatusLine = "继续期间角色已变更，请使用暂停时的角色重试。";
+				ctx.StatusIsError = true;
+				return false;
+			}
+		}
+		if (_entry == null)
+		{
+			FarmingEntryFacts facts = new FarmingEntryFacts(!ctx.Duty.StateReadFailed && !ctx.Duty.IsTransitioning && !DutyState.IsClientTransitioning, ctx.Duty.IsInDuty, ctx.Duty.DungeonId, ctx.Duty.Floor);
+			FarmingEntryDecision farmingEntryDecision = FarmingEntryPolicy.Decide(in facts, _dungeon.DutyDungeonId, session.NextFloor, session.OwnedSlot);
+			ctx.StatusLine = farmingEntryDecision.Reason;
+			if (farmingEntryDecision.Action == FarmingEntryAction.Wait)
+			{
+				return false;
+			}
+			ctx.RecordDiagnostic?.Invoke("farming-entry-observed", new
+			{
+				action = farmingEntryDecision.Action.ToString(),
+				facts = facts,
+				expectedDungeon = _dungeon.DutyDungeonId,
+				entryFloor = session.NextFloor,
+				ownedSlot = session.OwnedSlot
+			});
+			if (farmingEntryDecision.Action == FarmingEntryAction.Conflict)
+			{
+				ctx.StatusIsError = true;
+				return false;
+			}
+			if (farmingEntryDecision.Action == FarmingEntryAction.Attach)
+			{
+				if (session.ConfirmResume != null)
+				{
+					ctx.StatusLine = "继续前须在副本外验证原存档。";
+					ctx.StatusIsError = true;
+					return false;
+				}
+				BeginDuty(ctx, session.NextFloor);
+				ctx.PreparedSaveDescription = $"原副本接续，存档 {session.OwnedSlot + 1}，起点 {_entryFloor} 层";
+				ctx.StatusLine = $"原副本接续：第 {ctx.Duty.Floor} 层。";
+				Service.Log.Info($"[Farming] Resumed existing duty: floor={ctx.Duty.Floor}, entryFloor={_entryFloor}, ownedSlot={session.OwnedSlot}, holdOnFailure={session.Plan.HoldOnFailure}");
+				return true;
+			}
+			if (session.Plan.SaveUse == SaveUse.Prepared || session.OwnedSlot >= 0)
+			{
+				PreparedSaveBinding preparedSaveBinding = session.PrepareSource();
+				_entry = new DungeonEntryController(_dungeon, preparedSaveBinding.ExpectedFloor.GetValueOrDefault(), 0, preparedSaveBinding);
+			}
+			else
+			{
+				_creatingSave = true;
+				_entry = new DungeonEntryController(_dungeon, session.NextFloor);
+			}
+			_entry.Prepare(ctx);
+		}
+		EntryResult entryResult = _entry.Update();
+		if (entryResult.Outcome == EntryOutcome.SourceConflict)
+		{
+			session.RejectResumeSource?.Invoke(entryResult.Reason);
+		}
+		if (entryResult.Outcome != EntryOutcome.Entered)
+		{
+			return false;
+		}
+		if (ctx.Duty.DungeonId != _dungeon.DutyDungeonId || ctx.Duty.Floor != entryResult.Floor)
+		{
+			ctx.StatusLine = "入场地宫／楼层与来源不符；请手动退本并检查存档。";
+			ctx.StatusIsError = true;
+			return false;
+		}
+		if (_creatingSave && !session.BindCreatedSave(entryResult.Slot))
+		{
+			ctx.StatusLine = "入场来源未由本任务建立；停止自动化，请手动退本。";
+			ctx.StatusIsError = true;
+			return false;
+		}
+		Func<string> confirmResume = session.ConfirmResume;
+		if (confirmResume != null)
+		{
+			string text = confirmResume();
+			if (text != null)
+			{
+				ctx.StatusLine = text;
+				ctx.StatusIsError = true;
+				return false;
+			}
+			session.MarkResumed();
+		}
+		BeginDuty(ctx, entryResult.Floor);
+		return true;
+	}
+
+	private void BeginDuty(RunContext ctx, int entryFloor)
+	{
+		_entryFloor = entryFloor;
+		_entered = true;
+		ctx.TerminalRewardsRequired = (_entryFloor == 91 && ResultAltarPolicy.TryGet(_dungeon.DungeonId, 100, out var _)) || (_entryFloor == 191 && Potd200RewardPolicy.IsTerminal(_dungeon.DungeonId, 200));
+		ctx.EntryReadyForDuty = true;
+	}
+
+	private void ObserveDutyCompletion(RunContext ctx)
+	{
+		if (!ctx.DutyCompletionObserved && !ctx.DutyFailureObserved && ctx.Duty.IsInDuty && ctx.Duty.DungeonId == _dungeon.DutyDungeonId && ctx.Duty.Floor >= _entryFloor && ctx.Duty.Floor < _entryFloor + 10 && ctx.Duty.IsBossFloor && ctx.Duty.PassageOpen && !Service.DutyState.IsDutyStarted && !Service.Condition[ConditionFlag.InCombat])
+		{
+			IPlayerCharacter localPlayer = Service.LocalPlayer;
+			if (localPlayer != null && !localPlayer.IsDead)
+			{
+				ctx.MarkDutyCompleted();
+				ctx.RecordDiagnostic?.Invoke("observed-completed-duty", new
+				{
+					floor = ctx.Duty.Floor,
+					passageOpen = ctx.Duty.PassageOpen,
+					ownedSlot = session.OwnedSlot
+				});
+			}
+		}
+	}
+
+	private static string DungeonShortLabel(uint dungeonId)
+	{
+		return dungeonId switch
+		{
+			1u => "死宫", 
+			2u => "天宫", 
+			_ => "PT", 
+		};
+	}
+
+	private string? ValidateOwnedSave(IReadOnlyList<SaveSlotSnapshot> slots)
+	{
+		return OwnedSavePolicy.ValidateForDeletion(slots, session.OwnedSlot, _entryFloor, session.Source.Pinned);
+	}
+
+	private void RequestLeave()
+	{
+		_context?.RunOptions.Update((RunOptions o) =>
+		{
+			o.LeaveMode = LeaveMode.Immediate;
+		});
+	}
+
+	public void Dispose()
+	{
+		_entry?.Dispose();
+		_verification?.Dispose();
+		_exit?.Dispose();
+		_context = null;
+	}
+}

@@ -1,0 +1,111 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+using System;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using static DeepDungeon.Fsd.Dalamud.GuideTheme;
+
+namespace DeepDungeon.Fsd.Dalamud;
+
+internal partial class FsdEngine
+{
+	private enum Page { Explore, Map, Treasure, Assist, Settings, Help, Combined }
+	private static readonly string[] Pages = { "探索", "地图", "寻宝", "辅助", "设置", "说明" };
+	private Page _guidePage;
+
+	internal void DrawGuide(Action<Action<uint>> drawHeight)
+	{
+		using var theme = new GuideTheme.Scope();
+		var p = ImGui.GetCursorScreenPos();
+		var end = p + ImGui.GetContentRegionAvail();
+		var dl = ImGui.GetWindowDrawList();
+		dl.AddRectFilledMultiColor(p - new Vector2(9, 5), end + new Vector2(9, 4),
+			0xba472f29, 0xc0442e28, 0xbb392020, 0xbb422925);
+		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), 0xff17121b, 6);
+		GuideWordmark.Draw();
+		Ornament("深层迷宫探索助手", true);
+		float width = (ImGui.GetContentRegionAvail().X - 5) / 6;
+		for (int i = 0; i < Pages.Length; i++)
+		{
+			if (i > 0) ImGui.SameLine(0, 1);
+			if (Bevel("##guide" + i, Pages[i], width, _guidePage == (Page)i, true)) _guidePage = (Page)i;
+		}
+
+		float height = Math.Max(Em * 3, ImGui.GetContentRegionAvail().Y - Em * 1.75f);
+		bool visible = ImGui.BeginChild("##guideBody" + (int)_guidePage, new Vector2(0, height));
+		try
+		{
+			if (visible)
+			{
+				ImGui.Indent(Em * .8f);
+				try
+				{
+					if (_guidePage == Page.Help) DrawGuideHelp();
+					else
+					{
+						DrawGuidePanel(_guidePage);
+						if (_guidePage == Page.Settings)
+						{
+							drawHeight(DrawIcon);
+							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
+						}
+						if (_guidePage == Page.Assist) DrawAssistant(false);
+					}
+				}
+				finally
+				{
+					ImGui.Unindent(Em * .8f);
+				}
+			}
+		}
+		finally { ImGui.EndChild(); }
+		Ornament("愿你此行满载而归。", false);
+	}
+
+	private void DrawIcon(uint icon)
+	{
+		var size = new Vector2(ImGui.GetFrameHeight());
+		var image = GetIconTexture(icon);
+		if (image != null && image.TryGetWrap(out var texture, out _) && texture != null)
+		{
+			var p = ImGui.GetCursorScreenPos();
+			ImGui.GetWindowDrawList().AddImage(texture.Handle, p, p + size, Vector2.Zero, Vector2.One, ImGui.GetColorU32(Vector4.One));
+		}
+		ImGui.Dummy(size);
+		ImGui.SameLine();
+	}
+
+	private void DrawField(string name, uint icon)
+	{
+		float start = ImGui.GetCursorPosX();
+		ImGui.AlignTextToFramePadding();
+		ImGui.TextUnformatted(name);
+		ImGui.SameLine(start + Em * 6.6f);
+		DrawIcon(icon);
+		ImGui.SetNextItemWidth(-Em);
+	}
+
+	private void DrawGuideHelp()
+	{
+		Section("深宫引路人");
+		DrawIcon(21);
+		ImGui.TextWrapped("深层迷宫之中，机遇与危险往往只有一步之遥。无论是寻找埋藏的宝藏、强化聚魔装备，还是挑战「死灵术士」，深宫引路人都将为你的探索之旅提供帮助。");
+		Section("出发前请确认");
+		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
+		ImGui.BulletText("请在自动输出插件中开启非战斗时主动攻击。");
+		ImGui.BulletText("请关闭其他插件的自动选取目标功能。");
+		ImGui.BulletText("请关闭其他插件的移动速度修正。");
+		ImGui.BulletText("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。");
+		ImGui.PopTextWrapPos();
+		Section("探索配套");
+		DrawCompanions(false);
+		Section("开源与协议");
+		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
+		ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud；最近修改日期：2026-12-22。");
+		ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
+		ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
+		ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");
+		ImGui.PopTextWrapPos();
+	}
+}

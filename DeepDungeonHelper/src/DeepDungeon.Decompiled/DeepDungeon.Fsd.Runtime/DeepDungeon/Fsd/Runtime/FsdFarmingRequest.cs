@@ -1,0 +1,5 @@
+using DeepDungeon.Fsd.Core;
+
+namespace DeepDungeon.Fsd.Runtime;
+
+public sealed record FsdFarmingRequest(FarmingMode Mode, SaveUse SaveUse, int StartFloor, int Cycles, bool Infinite, FarmingTargets Targets, FsdStartRequest? Checkpoint = null, uint DungeonId = 4u);

@@ -1,0 +1,292 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+using System;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.Map;
+using DeepDungeon.Fsd.Dalamud.Runtime;
+using DeepDungeon.Fsd.Runtime;
+using static DeepDungeon.Fsd.Dalamud.GuideTheme;
+
+namespace DeepDungeon.Fsd.Dalamud;
+
+internal partial class FsdEngine
+{
+	private void DrawFarmingSelection(bool running)
+	{
+		FarmingSettings farming = _configuration.Farming;
+		int currentItem = farming.DungeonId switch
+		{
+			1u => 1,
+			2u => 2,
+			_ => 0,
+		};
+		ImGui.BeginDisabled(running);
+		DrawField("探索地宫", 7);
+		if (ImGui.Combo("##fsdDungeon", ref currentItem, FarmingDungeonLabels, FarmingDungeonLabels.Length))
+		{
+			FarmingSettings farmingSettings = farming;
+			farmingSettings.DungeonId = currentItem switch
+			{
+				1 => 1u,
+				2 => 2u,
+				_ => 4u,
+			};
+			if (farming.DungeonId != 4)
+			{
+				_fsfScenarioIndex = 1;
+				_configuration.NecromancerFsdScenarioIndex = 1;
+			}
+			_configuration.Save();
+			_farmingError = null;
+		}
+		ImGui.EndDisabled();
+		bool flag = farming.DungeonId == 4;
+		FarmingMode farmingMode = (flag ? farming.Mode : FarmingMode.DeepProgression);
+		int currentItem2 = (int)farmingMode;
+		ImGui.BeginDisabled(running || !flag);
+		DrawField("探索模式", 7);
+		if (ImGui.Combo("##fsdMode", ref currentItem2, FarmingModeLabels, FarmingModeLabels.Length) & flag)
+		{
+			farming.Mode = (FarmingMode)currentItem2;
+			_configuration.Save();
+			_farmingError = null;
+		}
+		ImGui.EndDisabled();
+		ImGui.BeginDisabled(running);
+		switch (farmingMode)
+		{
+			case FarmingMode.Hoard:
+				{
+					int currentItem3 = _fsfScenarioIndex;
+					DrawField("起始层段", 102);
+					if (ImGui.Combo("##fsdFloorset", ref currentItem3, HoardFloorsetLabels, HoardFloorsetLabels.Length))
+					{
+						_fsfScenarioIndex = currentItem3;
+						_configuration.NecromancerFsdScenarioIndex = currentItem3;
+						_configuration.Save();
+					}
+					if (_fsfScenarioIndex == 2)
+					{
+						ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.65f, 0.15f, 1f));
+						ImGui.TextWrapped("提示：71–80 层效率很差，非满强化翻车机率高，慎选。");
+						ImGui.PopStyleColor();
+					}
+					break;
+				}
+			case FarmingMode.Aetherpool:
+				ImGui.TextWrapped("请准备一份备有较多跳层松杜香的存档，起始层段不限。");
+				break;
+			case FarmingMode.HoardDiscovery:
+				ImGui.TextWrapped("请准备一份至少持有一个「感知宝藏」的存档，起始层段不限。");
+				break;
+		}
+		ImGui.EndDisabled();
+	}
+
+	private void DrawCycleOptions(FarmingPreferences preferences)
+	{
+		Section("循环探索");
+		RunHost? ddHost = _ddHost;
+		bool v = ((ddHost != null && ddHost.FsdActive) ? _ddHost.Infinite : preferences.Infinite);
+		RunHost? ddHost2 = _ddHost;
+		int data = ((ddHost2 != null && ddHost2.FsdActive) ? _ddHost.TargetLoops : preferences.Cycles);
+		bool flag = ImGui.Checkbox("无限循环##fsf_inf", ref v);
+		if (ImGui.GetContentRegionAvail().X >= 27 * Em) ImGui.SameLine(ImGui.GetCursorPosX() + Em * 10f);
+		ImGui.BeginDisabled(v);
+		ImGui.SetNextItemWidth(Em * 10f);
+		bool num = flag | ImGui.InputInt("循环次数##fsf_loops", ref data);
+		ImGui.EndDisabled();
+		if (num)
+		{
+			data = (preferences.Cycles = Math.Max(1, data));
+			preferences.Infinite = v;
+			_configuration.Save();
+			_ddHost?.SetCycleTargets(data, v);
+		}
+	}
+
+	private void DrawExplore(bool running, bool inDungeon, ILiveFloorMaps live)
+	{
+		Section("探索计划");
+		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
+		DrawFarmingSelection(running || ProgressionPauseLocked);
+
+		FarmingMode farmingMode = ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
+		ImGui.BeginDisabled(ProgressionPauseLocked);
+		DrawCycleOptions(preferences);
+		ImGui.EndDisabled();
+		ImGui.Spacing();
+		ImGui.Separator();
+		ImGui.Spacing();
+		float w = (ImGui.GetContentRegionAvail().X - Em * 2) / 3f;
+		bool active = _ddHost?.FsdActive ?? false;
+		ImGui.Spacing();
+		ImGui.BeginDisabled((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null);
+		if (Bevel("##fsf_start_top", ProgressionPauseLocked ? "继续探索" : "开始探索", w, true))
+		{
+			try
+			{
+				FsdControlResult fsdControlResult = (ProgressionPauseLocked ? ResumeProgression() : StartSelectedFarming(new FsdStartRequest()));
+				_farmingError = (fsdControlResult.Ok ? null : fsdControlResult.Error);
+				if (!fsdControlResult.Ok)
+				{
+					Service.Log.Warning("[Necromancer] FSD start rejected: " + fsdControlResult.Error);
+				}
+			}
+			catch (Exception value)
+			{
+				Service.Log.Error($"[Necromancer] FSF start failed: {value}");
+			}
+		}
+		ImGui.EndDisabled();
+		ImGui.SameLine();
+		ImGui.BeginDisabled(!active);
+		if (Bevel("##fsf_stop_top", "停止探索", w))
+		{
+			StopFullSelfDelving();
+		}
+		ImGui.EndDisabled();
+		ImGui.SameLine();
+		if (Bevel("##fsf_export_logs_top", "导出日志", w))
+		{
+			try
+			{
+				string text = DeepDungeonRunLogExporter.ExportRecentToDesktop(_hostIdentity);
+				_runLogExportNotice = "日志置于 " + text.Replace('\\', '/');
+				_runLogExportFailed = false;
+			}
+			catch (Exception value2)
+			{
+				_runLogExportNotice = "最近三天没有可导出的运行日志";
+				_runLogExportFailed = true;
+				Service.Log.Error($"[FsdEngine] Run-log export failed: {value2}");
+			}
+		}
+		if (CanRequestProgressionPause)
+		{
+			if (ImGui.Button("本组出本后暂停"))
+			{
+				RequestProgressionPause();
+			}
+		}
+		if (live != null)
+		{
+			if (CanRequestProgressionPause) ImGui.SameLine();
+			live.UpdateExportStatus();
+			ImGui.BeginDisabled(live.Exporting);
+			if (ImGui.Button("导出地图##fsf_export_maps_top"))
+			{
+				live.Export();
+			}
+			ImGui.EndDisabled();
+		}
+		if (live != null)
+		{
+			string exportStatus = live.ExportStatus;
+			if (exportStatus != null && exportStatus.Length > 0)
+			{
+				ImGui.TextWrapped(live.ExportStatus);
+			}
+		}
+		if (!string.IsNullOrEmpty(_runLogExportNotice))
+		{
+			if (_runLogExportFailed)
+			{
+				ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), _runLogExportNotice);
+			}
+			else
+			{
+				ImGui.TextDisabled(_runLogExportNotice);
+			}
+		}
+		if (_fsdStartDenialNoticeProvider != null)
+		{
+			string text2 = _fsdStartDenialNoticeProvider();
+			if (!string.IsNullOrEmpty(text2))
+			{
+				ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), text2);
+			}
+		}
+		ProgressionCheckpoint checkpoint = _checkpoint;
+		if ((object)checkpoint != null)
+		{
+			string value3 = checkpoint.Plan.DungeonId switch
+			{
+				1u => "死者宫殿",
+				2u => "天之御柱",
+				_ => "朝圣交错路",
+			};
+			ImU8String text3 = new ImU8String(24, 3);
+			text3.AppendLiteral("死灵术士暂停纪录 · ");
+			text3.AppendFormatted(value3);
+			text3.AppendLiteral(" · 存档 ");
+			text3.AppendFormatted(checkpoint.Slot.Index + 1);
+			text3.AppendLiteral(" · 第 ");
+			text3.AppendFormatted(checkpoint.Slot.StartFloor);
+			text3.AppendLiteral(" 层");
+			ImGui.TextWrapped(text3);
+		}
+		else if (_ddHost?.ActiveFarming?.Session.PersistPause != null)
+		{
+			ImGui.TextWrapped("本组通关并回到入口后暂停。");
+		}
+		(string, bool)? checkpointIssue = _checkpointIssue;
+		if (checkpointIssue.HasValue)
+		{
+			ImGui.TextWrapped(checkpointIssue.GetValueOrDefault().Item1);
+		}
+		if (_ddHost?.FsdActive == true)
+		{
+			if (ProgressionPauseLocked)
+			{
+				RunHost ddHost = _ddHost;
+				if (ddHost != null && !string.IsNullOrEmpty(ddHost.CurrentStatus))
+				{
+					ImGui.TextWrapped(ddHost.CurrentStatus);
+				}
+			}
+			ImU8String text = new ImU8String(6, 2);
+			text.AppendLiteral("完成循环：");
+			text.AppendFormatted(_ddHost.CompletedLoops);
+			text.AppendLiteral("/");
+			text.AppendFormatted(_ddHost.Infinite ? "∞" : ((object)_ddHost.TargetLoops));
+			ImGui.TextDisabled(text);
+			if (farmingMode == FarmingMode.DeepProgression)
+			{
+				ImU8String text2 = new ImU8String(5, 1);
+				text2.AppendLiteral("失败重试：");
+				text2.AppendFormatted(_ddHost.FarmingFailures);
+				ImGui.TextDisabled(text2);
+			}
+			if (farmingMode == FarmingMode.HoardDiscovery)
+			{
+				ImU8String text3 = new ImU8String(5, 1);
+				text3.AppendLiteral("宝藏发现：");
+				text3.AppendFormatted(_ddHost.HoardDiscoveries);
+				ImGui.TextDisabled(text3);
+			}
+			RunContext? context = _ddHost.Context;
+			if (context != null && context.FarmingPlan?.SaveUse == SaveUse.Prepared)
+			{
+				ImGui.TextDisabled(_ddHost.PreparedSaveDescription);
+			}
+		}
+		object obj2 = _farmingError;
+		if (obj2 == null)
+		{
+			RunHost ddHost2 = _ddHost;
+			obj2 = ((ddHost2 != null && !ddHost2.FsdActive && ddHost2.LastStatusIsError) ? _ddHost.LastStatus : null);
+		}
+		string text4 = (string)obj2;
+		if (!string.IsNullOrEmpty(text4))
+		{
+			ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.55f, 0.55f, 1f));
+			ImGui.TextWrapped(text4);
+			ImGui.PopStyleColor();
+		}
+	}
+}

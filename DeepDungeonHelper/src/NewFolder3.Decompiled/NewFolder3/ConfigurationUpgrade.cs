@@ -1,0 +1,63 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace NewFolder3;
+
+internal static class ConfigurationUpgrade
+{
+	internal static Configuration Load(IDalamudPluginInterface plugin, IPluginLog log)
+	{
+		var file = plugin.ConfigFile;
+		if (File.Exists(file.FullName))
+		{
+			var current = plugin.GetPluginConfig() as Configuration
+				?? throw new InvalidDataException("无法读取深宫引路人配置，已保留原文件。");
+			current.Initialize(plugin);
+			return current;
+		}
+
+		string previous = Path.Combine(file.DirectoryName!, "NewFolder3.json");
+		bool migrate = File.Exists(previous);
+		var config = migrate ? ReadLegacy(File.ReadAllText(previous)) : new Configuration();
+		config.Initialize(plugin);
+		if (migrate)
+		{
+			plugin.SavePluginConfig(config);
+			log.Information("深宫引路人已导入旧版设置，原配置文件已保留。");
+		}
+		return config;
+	}
+
+	// Never resolve old CLR type names from JSON. Only bind the current settings model.
+	internal static Configuration ReadLegacy(string json)
+	{
+		var root = JsonNode.Parse(json) as JsonObject;
+		if (root?["Fsd"] is not JsonObject settings)
+			throw new InvalidDataException("旧配置缺少探索设置，已保留原文件。");
+
+		if (settings["AutoSprintCustomSkipStatusIds"] is JsonObject list && list["$values"] is JsonArray ids)
+			settings["AutoSprintCustomSkipStatusIds"] = ids.DeepClone();
+
+		RemoveTypeHints(root);
+		var config = root.Deserialize<Configuration>();
+		if (config?.Fsd?.Farming?.Preferences == null || config.Fsd.Rotation == null)
+			throw new InvalidDataException("旧配置的探索计划或输出设置无效，已保留原文件。");
+		return config;
+	}
+
+	private static void RemoveTypeHints(JsonNode node)
+	{
+		if (node is JsonObject obj)
+		{
+			obj.Remove("$type");
+			foreach (var pair in obj) RemoveTypeHints(pair.Value);
+		}
+		else if (node is JsonArray array)
+		{
+			foreach (var element in array) RemoveTypeHints(element);
+		}
+	}
+}
