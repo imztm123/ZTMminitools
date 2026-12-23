@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
@@ -102,7 +102,7 @@ internal partial class FsdEngine
 		DrawCompanions(false);
 		Section("开源与协议");
 		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
-		ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud；最近修改日期：2026-12-22。");
+		ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud；最近修改日期：2026-12-23。");
 		ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
 		ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
 		ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");

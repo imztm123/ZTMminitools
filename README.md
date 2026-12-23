@@ -24,8 +24,8 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.0.5
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.5.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.5.zip)
+- 当前版本：v1.0.0.6
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.6.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.6.zip)
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明

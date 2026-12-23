@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
@@ -15,7 +15,7 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal partial class FsdEngine
 {
 	private static readonly string[] DisplayProviders =
-		{ "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "自定义" };
+		{ "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自定义" };
 
 	private static string ProviderName(FsdRotationProvider provider)
 	{
@@ -34,15 +34,21 @@ internal partial class FsdEngine
 			ImGui.TableSetupColumn("##Provider", ImGuiTableColumnFlags.WidthStretch, 1.4f);
 			ImGui.TableSetupColumn("##Status", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("未安装").X);
 			DrawCompanionRow("Palantir", "", _palantirInstalled);
-			string error = ProviderName(_configuration.Rotation.Provider);
-			DrawCompanionRow("自动输出", error, _configuration.Rotation.Provider switch
+			string provider = ProviderName(_configuration.Rotation.Provider);
+			bool? installed = _configuration.Rotation.Provider switch
 			{
 				FsdRotationProvider.RotationSolverReborn => (bool?)_rsrInstalled,
 				FsdRotationProvider.WrathCombo => _wrathInstalled,
 				FsdRotationProvider.PromeRotation => _promeInstalled,
 				FsdRotationProvider.InsertNameHere3 => _inh3Installed,
+				FsdRotationProvider.AEAssist4 => _aeAssist4Installed,
 				_ => null,
-			});
+			};
+			if (installed == true && _configuration.Rotation.Provider == FsdRotationProvider.AEAssist4 && !string.IsNullOrEmpty(_aeAssist4Version))
+			{
+				provider += " " + _aeAssist4Version;
+			}
+			DrawCompanionRow("自动输出", provider, installed);
 			ImGui.EndTable();
 		}
 		ImGui.Spacing();
@@ -61,13 +67,20 @@ internal partial class FsdEngine
 			_nextCompanionCheck = DateTime.UtcNow.AddSeconds(1.0);
 			_palantirInstalled = false;
 			_wrathInstalled = (_rsrInstalled = (_promeInstalled = (_inh3Installed = false)));
+			_aeAssist4Installed = false;
+			_aeAssist4Version = string.Empty;
 			foreach (IExposedPlugin installedPlugin in Service.PluginInterface.InstalledPlugins)
 			{
 				_palantirInstalled |= Matches(installedPlugin.InternalName, "Palantir");
-				_wrathInstalled |= Matches(installedPlugin.InternalName, "WrathCombo");
-				_rsrInstalled |= Matches(installedPlugin.InternalName, "RotationSolver") || Matches(installedPlugin.InternalName, "RotationSolverReborn");
-				_promeInstalled |= Matches(installedPlugin.InternalName, "PromeRotation");
-				_inh3Installed |= Matches(installedPlugin.InternalName, "InsertNameHere3");
+				_wrathInstalled |= MatchesRotationProvider(FsdRotationProvider.WrathCombo, installedPlugin.InternalName);
+				_rsrInstalled |= MatchesRotationProvider(FsdRotationProvider.RotationSolverReborn, installedPlugin.InternalName);
+				_promeInstalled |= MatchesRotationProvider(FsdRotationProvider.PromeRotation, installedPlugin.InternalName);
+				_inh3Installed |= MatchesRotationProvider(FsdRotationProvider.InsertNameHere3, installedPlugin.InternalName);
+				if (MatchesRotationProvider(FsdRotationProvider.AEAssist4, installedPlugin.InternalName))
+				{
+					_aeAssist4Installed = true;
+					_aeAssist4Version = installedPlugin.Version?.ToString() ?? string.Empty;
+				}
 			}
 			for (int i = 0; i < DungeonCatalog.All.Length; i++)
 			{

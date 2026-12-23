@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -103,16 +103,21 @@ internal partial class FsdEngine : IDisposable
 
 	private bool _inh3Installed;
 
-	private static readonly FsdRotationProvider[] RotationProviderOptions = new FsdRotationProvider[5]
+	private bool _aeAssist4Installed;
+
+	private string _aeAssist4Version = string.Empty;
+
+	internal static readonly FsdRotationProvider[] RotationProviderOptions = new FsdRotationProvider[6]
 	{
 		FsdRotationProvider.RotationSolverReborn,
 		FsdRotationProvider.WrathCombo,
 		FsdRotationProvider.PromeRotation,
 		FsdRotationProvider.InsertNameHere3,
+		FsdRotationProvider.AEAssist4,
 		FsdRotationProvider.Custom
 	};
 
-	private static readonly string[] RotationProviderLabels = new string[5] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "自订" };
+	private static readonly string[] RotationProviderLabels = new string[6] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自订" };
 
 	private readonly string[] _recoveryPotionNames = new string[DungeonCatalog.All.Length];
 
@@ -1165,6 +1170,36 @@ internal partial class FsdEngine : IDisposable
 			return "自订";
 		}
 		return RotationProviderLabels[num];
+	}
+
+	internal static string? GetBuiltInRotationCommand(FsdRotationProvider provider, bool enabled)
+	{
+		return provider switch
+		{
+			FsdRotationProvider.WrathCombo => enabled ? "/wrath auto on" : "/wrath auto off", 
+			FsdRotationProvider.InsertNameHere3 => enabled ? "/inh3 on" : "/inh3 off", 
+			FsdRotationProvider.AEAssist4 => enabled ? "/ae start" : "/ae stop", 
+			_ => null
+		};
+	}
+
+	private static bool ProcessBuiltInRotationCommand(FsdRotationProvider provider, bool enabled)
+	{
+		string? command = GetBuiltInRotationCommand(provider, enabled);
+		return command != null && Service.CommandManager.ProcessCommand(command);
+	}
+
+	internal static bool MatchesRotationProvider(FsdRotationProvider provider, string internalName)
+	{
+		return provider switch
+		{
+			FsdRotationProvider.RotationSolverReborn => Matches(internalName, "RotationSolver") || Matches(internalName, "RotationSolverReborn"), 
+			FsdRotationProvider.WrathCombo => Matches(internalName, "WrathCombo"), 
+			FsdRotationProvider.PromeRotation => Matches(internalName, "PromeRotation"), 
+			FsdRotationProvider.InsertNameHere3 => Matches(internalName, "InsertNameHere3"), 
+			FsdRotationProvider.AEAssist4 => Matches(internalName, "AEAssist4"), 
+			_ => false
+		};
 	}
 
 	private static bool Matches(string value, string expected)
@@ -2993,25 +3028,7 @@ internal partial class FsdEngine : IDisposable
 
 	private void RecordRotationControl(FsdRotationControlEvent control)
 	{
-		IExposedPlugin exposedPlugin = Service.PluginInterface.InstalledPlugins.FirstOrDefault((IExposedPlugin plugin) =>
-		{
-			switch (control.Provider)
-			{
-			case FsdRotationProvider.RotationSolverReborn:
-			{
-				string internalName = plugin.InternalName;
-				return internalName == "RotationSolver" || internalName == "RotationSolverReborn";
-			}
-			case FsdRotationProvider.WrathCombo:
-				return plugin.InternalName == "WrathCombo";
-			case FsdRotationProvider.PromeRotation:
-				return plugin.InternalName == "PromeRotation";
-			case FsdRotationProvider.InsertNameHere3:
-				return plugin.InternalName == "InsertNameHere3";
-			default:
-				return false;
-			}
-		});
+		IExposedPlugin exposedPlugin = Service.PluginInterface.InstalledPlugins.FirstOrDefault((IExposedPlugin plugin) => MatchesRotationProvider(control.Provider, plugin.InternalName));
 		_ddHost?.FloorController.RecordReplayEvent("rotation-control", new
 		{
 			provider = control.Provider.ToString(),
@@ -3096,6 +3113,8 @@ internal partial class FsdEngine : IDisposable
 				break;
 			case FsdRotationProvider.InsertNameHere3:
 				return Service.CommandManager.Commands.ContainsKey("/inh3") ? FsdRotationState.Unknown : FsdRotationState.Unavailable;
+			case FsdRotationProvider.AEAssist4:
+				return Service.CommandManager.Commands.ContainsKey("/ae") ? FsdRotationState.Unknown : FsdRotationState.Unavailable;
 			case FsdRotationProvider.PromeRotation:
 				if (_promeRotationStart == null)
 				{
@@ -3142,10 +3161,9 @@ internal partial class FsdEngine : IDisposable
 				flag2 = true;
 				break;
 			case FsdRotationProvider.WrathCombo:
-				flag = Service.CommandManager.ProcessCommand(enabled ? "/wrath auto on" : "/wrath auto off");
-				goto IL_0106;
 			case FsdRotationProvider.InsertNameHere3:
-				flag = Service.CommandManager.ProcessCommand(enabled ? "/inh3 on" : "/inh3 off");
+			case FsdRotationProvider.AEAssist4:
+				flag = ProcessBuiltInRotationCommand(provider, enabled);
 				goto IL_0106;
 			case FsdRotationProvider.PromeRotation:
 				flag = (enabled ? (_promeRotationStart ?? (_promeRotationStart = Service.PluginInterface.GetIpcSubscriber<bool>("PromeRotation.IPC.Start"))) : (_promeRotationStop ?? (_promeRotationStop = Service.PluginInterface.GetIpcSubscriber<bool>("PromeRotation.IPC.Stop")))).InvokeFunc();
