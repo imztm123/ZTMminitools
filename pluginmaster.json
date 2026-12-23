@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.8.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.8.zip",
-        "LastUpdate": "1798025251",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip",
+        "LastUpdate": "1798037863",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.0.8",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.8.zip",
-        "Changelog": "新增探索页会话级收获统计（有效时长、通过层数、已挖/跳过宝藏、异常记录、均层耗时与每小时宝藏）并支持重置与复制战绩；包含隐藏宝藏空转死锁修复、开箱不可达恢复状态机、临时零偏移微步同步及关键异常精简快照/聊天提示/导出打包。",
+        "AssemblyVersion": "1.0.0.9",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip",
+        "Changelog": "新增一键切换迷你悬浮状态条（/ddh mini）与异常停止、角色死亡、全部循环完成提醒；补齐启动前配套防呆体检、同源快捷指令表、快照目录入口与实时动作状态展示；统一 /ddh 命令并精简收获统计。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

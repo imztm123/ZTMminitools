@@ -24,10 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.0.8
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.8.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.8.zip)
+- 当前版本：v1.0.0.9
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip)
 - 最近修改日期：2026-12-23
-- 1.0.0.8 更新：新增探索页会话级收获统计并支持重置与复制战绩；包含隐藏宝藏空转死锁修复、开箱不可达恢复状态机、临时零偏移微步同步及关键异常精简快照/聊天提示/导出打包。
+- 1.0.0.9 更新：新增一键切换迷你悬浮状态条（`/ddh mini`）与异常停止、角色死亡、全部循环完成提醒；补齐启动前配套防呆体检、同源快捷指令表、快照目录入口与实时动作状态展示；统一 `/ddh` 命令并精简收获统计。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明
