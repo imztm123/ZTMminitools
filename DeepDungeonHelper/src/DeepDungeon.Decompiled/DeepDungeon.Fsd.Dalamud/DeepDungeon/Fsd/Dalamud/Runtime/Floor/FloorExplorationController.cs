@@ -1888,6 +1888,16 @@ internal sealed class FloorExplorationController : IDisposable
 		bool flag = floor?.HoardAcquired ?? false;
 		_ctx.Knowledge.ObserveHoardCount(hoardCount);
 		bool flag2 = _ctx.Knowledge.Floor?.HoardAcquired ?? false;
+		if (flag != flag2 && flag2)
+		{
+			RecordReplayEvent("hoard-acquired", new
+			{
+				floor = dd->Floor,
+				hoardCount,
+				previousHoardCount = num,
+				checkpoint
+			});
+		}
 		if (hoardCount != num || flag != flag2)
 		{
 			FloorChestEvidence? banded = null;

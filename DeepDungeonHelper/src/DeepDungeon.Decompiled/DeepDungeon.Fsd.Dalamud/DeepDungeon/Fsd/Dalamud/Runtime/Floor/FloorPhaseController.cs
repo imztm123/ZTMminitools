@@ -1216,8 +1216,24 @@ public sealed class FloorPhaseController
 		}
 	}
 
+	internal SessionStatsTracker SessionStats { get; } = new SessionStatsTracker();
+
+	internal int CurrentFloor => _floorRuntime?.Floor ?? _ctx?.Duty.Floor ?? 0;
+
 	internal void RecordReplayEvent(string eventType, object data)
 	{
+		if (eventType == "floor-changed")
+		{
+			SessionStats.ObserveFloor(ReadIntProperty(data, "floor") ?? CurrentFloor);
+		}
+		else if (eventType == "hoard-acquired")
+		{
+			SessionStats.RecordHoardAcquired();
+		}
+		else if (eventType == "hoard-abandoned")
+		{
+			SessionStats.RecordHoardAbandoned();
+		}
 		DeepDungeonRunRecorder? runRecorder = _runRecorder;
 		if (runRecorder != null)
 		{
@@ -1267,6 +1283,7 @@ public sealed class FloorPhaseController
 		{
 			return;
 		}
+		SessionStats.RecordIncident();
 		PrintIncidentNotice(floor, summary, stopped);
 	}
 

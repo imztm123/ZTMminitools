@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Runtime.CompilerServices;
@@ -175,10 +175,12 @@ public sealed class RunHost : IDisposable
 		{
 			if (!_isFsdMode)
 			{
+				_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
 				return;
 			}
 			_isFsdMode = false;
 		}
+		_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
 		try
 		{
 			_floorController.CloseRunRecording("fsd-stopped", new
@@ -258,8 +260,10 @@ public sealed class RunHost : IDisposable
 	{
 		if (!_isFsdMode)
 		{
+			_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
 			return;
 		}
+		_floorController?.SessionStats.Observe(DateTime.UtcNow, IsSessionStatsActive());
 		RunContext context = _context;
 		if (context != null)
 		{
@@ -300,6 +304,16 @@ public sealed class RunHost : IDisposable
 		{
 			UpdateFsdMode(framework);
 		}
+	}
+
+	private bool IsSessionStatsActive()
+	{
+		return _isFsdMode
+			&& _attachedScenario != null
+			&& _context != null
+			&& _dutyObservationBlock == null
+			&& !_context.StatusIsError
+			&& !_lastStatusIsError;
 	}
 
 	private void UpdateFsdMode(IFramework framework)

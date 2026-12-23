@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
@@ -288,5 +288,61 @@ internal partial class FsdEngine
 			ImGui.TextWrapped(text4);
 			ImGui.PopStyleColor();
 		}
+		DrawSessionStats();
+	}
+
+	private DateTime _sessionStatsCopiedUntilUtc;
+
+	private void DrawSessionStats()
+	{
+		SessionStatsTracker? stats = _ddHost?.FloorController.SessionStats;
+		if (stats == null)
+		{
+			return;
+		}
+		Section("收获统计");
+		float width = ImGui.GetContentRegionAvail().X;
+		Vector2 start = ImGui.GetCursorScreenPos();
+		float height = Em * 3.45f;
+		Vector2 end = start + new Vector2(width, height);
+		var draw = ImGui.GetWindowDrawList();
+		draw.AddRectFilled(start, end, 0xa92a1010, Em * .35f);
+		draw.AddRect(start, end, 0xff897d77, Em * .35f);
+		(string Label, string Value)[] cells =
+		{
+			("有效时长", stats.EffectiveTimeText),
+			("通过层数", stats.FloorsCleared.ToString()),
+			("已挖宝藏", stats.HoardsAcquired.ToString()),
+			("跳过宝藏", stats.HoardsSkipped.ToString()),
+			("异常记录", stats.Incidents.ToString()),
+			("均层耗时", stats.AverageFloorTimeText),
+			("每小时宝藏", stats.HoardsPerHourText)
+		};
+		float left = start.X + Em * .55f;
+		float top = start.Y + Em * .22f;
+		float cellWidth = (width - Em * 1.1f) / 3f;
+		for (int i = 0; i < cells.Length; i++)
+		{
+			ImGui.SetCursorScreenPos(new Vector2(left + i % 3 * cellWidth, top + i / 3 * Em * .95f));
+			ImGui.AlignTextToFramePadding();
+			ImGui.TextDisabled(cells[i].Label);
+			ImGui.SameLine();
+			ImGui.TextColored(Gold, cells[i].Value);
+		}
+		float buttonY = top + Em * 1.9f;
+		ImGui.SetCursorScreenPos(new Vector2(end.X - Em * 10.4f, buttonY));
+		if (ImGui.SmallButton("重置统计##sessionStatsReset"))
+		{
+			stats.Reset();
+			_sessionStatsCopiedUntilUtc = default(DateTime);
+		}
+		ImGui.SameLine();
+		string copyLabel = DateTime.UtcNow < _sessionStatsCopiedUntilUtc ? "已复制" : "复制战绩";
+		if (ImGui.SmallButton(copyLabel + "##sessionStatsCopy"))
+		{
+			ImGui.SetClipboardText(stats.FormatSummaryText());
+			_sessionStatsCopiedUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+		}
+		ImGui.SetCursorScreenPos(new Vector2(start.X, end.Y + Em * .25f));
 	}
 }
