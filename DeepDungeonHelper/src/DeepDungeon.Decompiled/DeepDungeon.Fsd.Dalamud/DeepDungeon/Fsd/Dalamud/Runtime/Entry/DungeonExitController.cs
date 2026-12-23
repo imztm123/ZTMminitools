@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -10,6 +13,7 @@ using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -43,6 +47,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 	private RunContext? _context;
 
 	private NavigationHelper? _navigation;
+
+	private readonly OutsideApproachController _approach = new OutsideApproachController();
 
 	private EntryDispatchGate _dispatch = new EntryDispatchGate();
 
@@ -97,15 +103,18 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		RunContext context = _context;
 		if (context == null || Outcome == ExitOutcome.Completed)
 		{
+			_approach.Reset();
 			return Outcome;
 		}
 		if (DutyState.IsClientTransitioning || context.Duty.IsTransitioning || context.Duty.StateReadFailed)
 		{
+			_approach.Reset();
 			_guard.Pause();
 			_navigation?.Cancel();
 			SetStatus("等待退本过图完成。");
 			return Outcome;
 		}
+		_approach.RefreshDirectMovement();
 		long tickCount = Environment.TickCount64;
 		if (tickCount < _nextRead)
 		{
@@ -203,11 +212,40 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 			}
 			if (!RestExitRange.HasArrived(localPlayer.Position, gameObject.Position))
 			{
+				if (!context.Duty.IsInDuty)
+				{
+					OutsideApproachDecision approachDecision = _approach.Update(
+						gameObject.Position,
+						localPlayer.Position,
+						RestExitRange.Radius,
+						Service.Condition[ConditionFlag.InCombat],
+						localPlayer.IsDead,
+						DutyState.IsClientTransitioning || context.Duty.IsTransitioning,
+						VNav.NavmeshReady(),
+						DateTime.UtcNow,
+						out string approachStatus);
+					switch (approachDecision)
+					{
+					case OutsideApproachDecision.UseVNav:
+						break;
+					case OutsideApproachDecision.WaitingForVNav:
+						SetStatus("等待休息区出口导航：" + approachStatus);
+						return Outcome;
+					case OutsideApproachDecision.MovingDirect:
+						SetStatus("原生直线前往休息区出口：" + approachStatus);
+						return Outcome;
+					case OutsideApproachDecision.Stopped:
+					case OutsideApproachDecision.Failed:
+						SetStatus(approachStatus);
+						return Outcome;
+					}
+				}
 				NavigationState value = _navigation.Navigate(gameObject.Position, localPlayer.Position, RestExitRange);
 				SetStatus($"前往{(context.Duty.IsInDuty ? "终局" : "休息区")}出口：{value}");
 				return Outcome;
 			}
 		}
+		_approach.Reset();
 		_navigation?.Cancel();
 		ExitUiObservation exitUiObservation2 = ReadUi(context.Duty.IsInDuty);
 		if (exitUiObservation2.Revision != exitUiObservation.Revision || exitUiObservation2.Kind != exitUiObservation.Kind || exitUiObservation2.ConfirmDisabled)
@@ -450,6 +488,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 
 	public void Dispose()
 	{
+		_approach.Dispose();
 		_navigation?.Cancel();
 		_context = null;
 	}

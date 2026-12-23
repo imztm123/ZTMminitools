@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -110,7 +113,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			YAxisAdjustController yAxisController = new YAxisAdjustController(_configuration, objectTable, partyList, pluginLog);
 			yAxis = yAxisController;
 			_yAxis = yAxisController;
-			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice);
+			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset);
 			_application = application;
 			_window = new FsdWindow(_application, _yAxis);
 			_windows.AddWindow(_window);
@@ -251,6 +254,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void OnFrameworkUpdate(IFramework framework)
 	{
+		_yAxis.UpdateTemporaryZeroOffsetSafety(_application.CurrentDeepDungeonState);
 		_application.Update(framework);
 		_yAxis.Update(_application.CurrentDeepDungeonState);
 		_communityEvidenceCollector?.ObserveRunState(_application.IsRunActive, _configuration.Fsd.UseDetailedMap, _application.ActiveDetailedMapReleaseId);

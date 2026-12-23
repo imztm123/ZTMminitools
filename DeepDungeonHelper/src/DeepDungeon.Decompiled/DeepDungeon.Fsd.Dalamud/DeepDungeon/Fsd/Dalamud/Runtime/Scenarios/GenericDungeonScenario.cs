@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Core;
@@ -140,6 +143,8 @@ public sealed class GenericDungeonScenario : IScenario, IDisposable
 		catch
 		{
 		}
+		_deleter?.Dispose();
+		_deleter = null;
 	}
 
 	private void MarkAutoEntryUnsupported()

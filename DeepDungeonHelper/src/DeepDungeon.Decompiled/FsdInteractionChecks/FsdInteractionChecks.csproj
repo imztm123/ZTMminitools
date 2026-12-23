@@ -22,6 +22,7 @@
     <ProjectReference Include="..\DeepDungeon.Fsd.Core\DeepDungeon.Fsd.Core.csproj" />
     <ProjectReference Include="..\DeepDungeon.Fsd.Runtime\DeepDungeon.Fsd.Runtime.csproj" />
     <ProjectReference Include="..\DeepDungeon.Fsd.Dalamud\DeepDungeon.Fsd.Dalamud.csproj" />
+    <ProjectReference Include="..\..\NewFolder3.Decompiled\NewFolder3.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -405,7 +408,7 @@ internal sealed class FloorExplorationController : IDisposable
 		_scopeDd = dd;
 		if (_coordPipeline == null)
 		{
-			_coordPipeline = new CoordPipeline(RecordReplayEvent);
+			_coordPipeline = new CoordPipeline(RecordReplayEvent, () => _ctx?.FarmingPlan?.Mode == FarmingMode.Hoard);
 		}
 		if (_navigation == null)
 		{
@@ -447,7 +450,7 @@ internal sealed class FloorExplorationController : IDisposable
 		IL_02e5:
 		if (_coordReal == null)
 		{
-			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot));
+			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke());
 		}
 		return;
 		IL_00c2:

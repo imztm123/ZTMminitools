@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -449,10 +452,21 @@ internal class FsdChestInteraction
 		Vector3 position = (flag ? chest.Object.Position : attempt.Waypoint.Position);
 		NavigationRange interactionRange = GetInteractionRange();
 		bool inRange = flag && tuple.Item4 && interactionRange.Contains(tuple.Item1, chest.Object.Position);
-		bool sightBlocked = flag && tuple.Item4 && CombatPositionNavigation.Sight(tuple.Item1, chest.Object.Position, out var _) == CombatSight.Blocked;
+		bool sightBlocked = false;
+		CombatSight normalSight = CombatSight.Unknown;
+		CombatSight offsetSight = CombatSight.Unknown;
+		bool hasYOffset = false;
+		if (flag && tuple.Item4)
+		{
+			CombatSightSample sightSample = CombatPositionNavigation.SampleSight(tuple.Item1, chest.Object.Position, 0f, CombatPositionNavigation.CurrentYOffset);
+			sightBlocked = sightSample.Blocked;
+			normalSight = sightSample.Normal;
+			offsetSight = sightSample.Offset;
+			hasYOffset = sightSample.HasOffset;
+		}
 		NativeTreasureCompletionDecision decision = Observe(attempt, evidence).Decision;
 		bool waitingForReply = attempt.EntityId != 0 && !decision.Complete && !decision.RetryInteraction;
-		return new ChestPositionObservation(flag, waitingForReply, inRange, sightBlocked, flag ? chest.Object.GameObjectId : 0, position, interactionRange);
+		return new ChestPositionObservation(flag, waitingForReply, inRange, sightBlocked, flag ? chest.Object.GameObjectId : 0, position, interactionRange, normalSight, offsetSight, hasYOffset);
 	}
 
 	private static IGameObject? ResolveCurrentObject(FloorChestEvidence evidence)

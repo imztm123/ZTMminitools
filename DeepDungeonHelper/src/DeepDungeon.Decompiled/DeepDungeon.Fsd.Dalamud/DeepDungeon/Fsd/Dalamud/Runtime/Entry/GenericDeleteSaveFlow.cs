@@ -1,6 +1,10 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
@@ -54,6 +58,8 @@ public sealed class GenericDeleteSaveFlow
 	private DateTime _lastNpcNotFound = DateTime.MinValue;
 
 	private NavigationHelper? _npcNavHelper;
+
+	private readonly OutsideApproachController _approach = new OutsideApproachController();
 
 	private static readonly TimeSpan StabilityShort = TimeSpan.FromMilliseconds(150L);
 
@@ -110,8 +116,10 @@ public sealed class GenericDeleteSaveFlow
 		}
 		if (DutyState.IsClientTransitioning || _ctx.Duty.IsInDuty)
 		{
+			_approach.Reset();
 			return false;
 		}
+		RefreshCloseNpcApproach();
 		if (DateTime.Now < _nextTry)
 		{
 			return false;
@@ -130,6 +138,7 @@ public sealed class GenericDeleteSaveFlow
 		UpdateNoWindow(flag4);
 		if (flag4)
 		{
+			_approach.Reset();
 			_npcNavHelper?.Cancel();
 		}
 		if (flag)
@@ -249,6 +258,7 @@ public sealed class GenericDeleteSaveFlow
 		}
 		if (_targetSlotObservedEmptyAfterDelete && !flag2 && !flag3 && !flag && DateTime.Now - _lastProgress > TimeSpan.FromMilliseconds(400L))
 		{
+			_approach.Reset();
 			_npcNavHelper?.Cancel();
 			SetStatus(_dungeon.Name + " Del: finished");
 			return true;
@@ -291,6 +301,7 @@ public sealed class GenericDeleteSaveFlow
 		}
 		bool Fail(string s)
 		{
+			_approach.Reset();
 			_npcNavHelper?.Cancel();
 			SetStatus(s);
 			if (_ctx != null)
@@ -310,6 +321,7 @@ public sealed class GenericDeleteSaveFlow
 				IGameObject gameObject = NpcInteractionGuard.FindByBaseId(_dungeon.NpcDataId);
 				if (gameObject == null)
 				{
+					_approach.Reset();
 					_lastNpcNotFound = DateTime.Now;
 					SetStatus(_dungeon.Name + " Del: NPC not found, waiting for load...");
 				}
@@ -318,6 +330,7 @@ public sealed class GenericDeleteSaveFlow
 					IPlayerCharacter localPlayer = Service.LocalPlayer;
 					if (localPlayer == null)
 					{
+						_approach.Reset();
 						SetStatus(_dungeon.Name + " Del: waiting for player");
 					}
 					else
@@ -325,18 +338,42 @@ public sealed class GenericDeleteSaveFlow
 						float value = NpcInteractionGuard.InteractionRange.Distance(localPlayer.Position, gameObject.Position);
 						if (!NpcInteractionGuard.InteractionRange.HasArrived(localPlayer.Position, gameObject.Position))
 						{
-							if (!VNav.NavmeshReady())
+							OutsideApproachDecision approachDecision = _approach.Update(
+								gameObject.Position,
+								localPlayer.Position,
+								NpcInteractionGuard.InteractionRange.Radius,
+								Service.Condition[ConditionFlag.InCombat],
+								localPlayer.IsDead,
+								DutyState.IsClientTransitioning || (_ctx?.Duty.IsTransitioning ?? false),
+								VNav.NavmeshReady(),
+								DateTime.UtcNow,
+								out string approachStatus);
+							switch (approachDecision)
 							{
-								SetStatus(_dungeon.Name + " Del: waiting for navigation mesh");
-							}
-							else
-							{
-								NavigationState navigationState = _npcNavHelper?.Navigate(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange) ?? NavigationState.Failed;
-								SetStatus((navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed) ? $"{_dungeon.Name} Del: NPC navigation failed ({value:F1}m)" : $"{_dungeon.Name} Del: moving to NPC ({value:F1}m)");
+							case OutsideApproachDecision.UseVNav:
+								{
+									NavigationState navigationState = _npcNavHelper?.Navigate(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange) ?? NavigationState.Failed;
+									SetStatus((navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed) ? $"{_dungeon.Name} Del: NPC navigation failed ({value:F1}m)" : $"{_dungeon.Name} Del: moving to NPC ({value:F1}m)");
+									break;
+								}
+							case OutsideApproachDecision.WaitingForVNav:
+								SetStatus(_dungeon.Name + " Del: waiting for navigation fallback (" + approachStatus + ")");
+								break;
+							case OutsideApproachDecision.MovingDirect:
+								SetStatus(_dungeon.Name + " Del: native straight-line move (" + approachStatus + ")");
+								break;
+							case OutsideApproachDecision.Stopped:
+							case OutsideApproachDecision.Failed:
+								SetStatus(_dungeon.Name + " Del: approach stopped (" + approachStatus + ")");
+								break;
+							case OutsideApproachDecision.Arrived:
+								_npcNavHelper?.Cancel();
+								break;
 							}
 						}
 						else
 						{
+							_approach.Reset();
 							_npcNavHelper?.Cancel();
 							if (!NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, _dungeon.Name + " Del", out string status))
 							{
@@ -416,6 +453,29 @@ public sealed class GenericDeleteSaveFlow
 			{
 				_noWindowSince = DateTime.Now;
 			}
+		}
+	}
+
+	public void Dispose()
+	{
+		_approach.Dispose();
+		_npcNavHelper?.Cancel();
+		_npcNavHelper = null;
+		_ctx = null;
+	}
+
+	private void RefreshCloseNpcApproach()
+	{
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		IGameObject? gameObject = _dungeon.NpcDataId == 0 ? null : NpcInteractionGuard.FindByBaseId(_dungeon.NpcDataId);
+		if (localPlayer == null || gameObject == null)
+		{
+			_approach.Reset();
+			return;
+		}
+		if (_approach.RefreshDirectMovement(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange.Radius))
+		{
+			_npcNavHelper?.Cancel();
 		}
 	}
 }

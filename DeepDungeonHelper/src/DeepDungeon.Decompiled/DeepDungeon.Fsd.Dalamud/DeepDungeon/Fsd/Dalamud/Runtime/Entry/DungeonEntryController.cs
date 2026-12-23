@@ -1,6 +1,10 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
@@ -34,6 +38,8 @@ internal sealed class DungeonEntryController : IDisposable
 	private PtEntryText? _text;
 
 	private NavigationHelper? _navigation;
+
+	private readonly OutsideApproachController _approach = new OutsideApproachController();
 
 	private SaveSlotSnapshot? _bound;
 
@@ -110,14 +116,17 @@ internal sealed class DungeonEntryController : IDisposable
 		RunContext context = _context;
 		if (context == null || _text == null || Result.Outcome != EntryOutcome.Pending)
 		{
+			_approach.Reset();
 			return Result;
 		}
 		if (DutyState.IsClientTransitioning || context.Duty.IsTransitioning)
 		{
+			_approach.Reset();
 			_navigation?.Cancel();
 			SetStatus("等待过图与角色载入。");
 			return Result;
 		}
+		_approach.RefreshDirectMovement();
 		long tickCount = Environment.TickCount64;
 		if (tickCount < _nextReadAt)
 		{
@@ -280,6 +289,7 @@ internal sealed class DungeonEntryController : IDisposable
 			ApproachNpc(tickCount);
 			return Result;
 		}
+		_approach.Reset();
 		bool flag2;
 		switch (entryDecision.Action)
 		{
@@ -403,19 +413,43 @@ internal sealed class DungeonEntryController : IDisposable
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		if (gameObject == null || localPlayer == null)
 		{
+			_approach.Reset();
 			SetStatus("等待入口 NPC 与角色。");
 			return;
 		}
 		if (!NpcInteractionGuard.InteractionRange.HasArrived(localPlayer.Position, gameObject.Position))
 		{
-			if (!VNav.NavmeshReady())
+			OutsideApproachDecision approachDecision = _approach.Update(
+				gameObject.Position,
+				localPlayer.Position,
+				NpcInteractionGuard.InteractionRange.Radius,
+				Service.Condition[ConditionFlag.InCombat],
+				localPlayer.IsDead,
+				DutyState.IsClientTransitioning || (_context?.Duty.IsTransitioning ?? false),
+				VNav.NavmeshReady(),
+				DateTime.UtcNow,
+				out string approachStatus);
+			switch (approachDecision)
 			{
-				SetStatus("等待入口导航网格。");
+			case OutsideApproachDecision.UseVNav:
+				{
+					NavigationState value = _navigation.Navigate(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange);
+					SetStatus($"前往入口 NPC：{value}");
+					return;
+				}
+			case OutsideApproachDecision.WaitingForVNav:
+				SetStatus("等待入口 NPC 导航：" + approachStatus);
 				return;
+			case OutsideApproachDecision.MovingDirect:
+				SetStatus("原生直线前往入口 NPC：" + approachStatus);
+				return;
+			case OutsideApproachDecision.Stopped:
+			case OutsideApproachDecision.Failed:
+				SetStatus(approachStatus);
+				return;
+			case OutsideApproachDecision.Arrived:
+				break;
 			}
-			NavigationState value = _navigation.Navigate(gameObject.Position, localPlayer.Position, NpcInteractionGuard.InteractionRange);
-			SetStatus($"前往入口 NPC：{value}");
-			return;
 		}
 		_navigation?.Cancel();
 		if (!_dispatch.CanDispatch(now))
@@ -463,6 +497,7 @@ internal sealed class DungeonEntryController : IDisposable
 
 	public void Dispose()
 	{
+		_approach.Dispose();
 		_navigation?.Cancel();
 		_context = null;
 	}

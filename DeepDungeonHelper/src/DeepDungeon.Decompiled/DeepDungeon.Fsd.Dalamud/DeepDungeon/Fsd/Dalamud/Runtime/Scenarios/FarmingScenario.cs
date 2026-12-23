@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using Dalamud.Game.ClientState.Conditions;
@@ -497,6 +500,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		_entry?.Dispose();
 		_verification?.Dispose();
 		_exit?.Dispose();
+		_delete?.Dispose();
 		_context = null;
 	}
 }

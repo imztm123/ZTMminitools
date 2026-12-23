@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -42,6 +45,10 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 	private readonly FsdEngine _module;
 
 	private readonly Func<float> _playerYOffsetProvider;
+
+	private readonly Action? _beginTemporaryZeroOffset;
+
+	private readonly Action? _endTemporaryZeroOffset;
 
 	private readonly FsdFacadeLifecycle _lifecycle = new FsdFacadeLifecycle();
 
@@ -429,8 +436,10 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		Service.Log.Information("[FSD.Command] operation={Operation:l} data={Result:l}", operation, JsonSerializer.Serialize(result));
 	}
 
-	public FsdApplication(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, IEncounterSource encounterSource, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null)
+	public FsdApplication(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, IEncounterSource encounterSource, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
 	{
+		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
+		_endTemporaryZeroOffset = endTemporaryZeroOffset;
 		ArgumentNullException.ThrowIfNull(encounterSource, "encounterSource");
 		_encounters = encounterSource;
 		ArgumentNullException.ThrowIfNull(pluginInterface, "pluginInterface");
@@ -465,7 +474,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			fsdExecutionLease = (_lease = new FsdExecutionLease(hostIdentity + "/" + hostVersion));
 			_playerYOffsetProvider = playerYOffsetProvider;
 			CombatPositionNavigation.SetYOffsetProvider(playerYOffsetProvider);
-			fsdEngine = (_module = new FsdEngine(_settings, _encounters, _lease, hostIdentity, hostVersion, pluginInterface.GetPluginConfigDirectory(), detailedMapHostOptions, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, () => new SpinBossMovementStrategy(_spin), stateObserver));
+			fsdEngine = (_module = new FsdEngine(_settings, _encounters, _lease, hostIdentity, hostVersion, pluginInterface.GetPluginConfigDirectory(), detailedMapHostOptions, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, () => new SpinBossMovementStrategy(_spin), stateObserver, _beginTemporaryZeroOffset, _endTemporaryZeroOffset));
 			_module.Initialize();
 			Service.Log.Info($"[FSD] Host {hostIdentity}/{hostVersion}; engine {FsdEngineIdentity.InformationalVersion}.");
 			Service.Log.Info($"[FSD] builds engineMvid={typeof(FsdApplication).Assembly.ManifestModule.ModuleVersionId}; coreMvid={typeof(NativeTreasureCompletionPlanner).Assembly.ManifestModule.ModuleVersionId}; runtimeMvid={typeof(FsdRotationController).Assembly.ManifestModule.ModuleVersionId}; mechanicMvid={typeof(EncounterHintPlanner).Assembly.ManifestModule.ModuleVersionId}");
@@ -514,12 +523,12 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		}
 	}
 
-	public static FsdApplication CreateStandalone(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null)
+	public static FsdApplication CreateStandalone(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
 	{
 		EncounterMechanicHost encounterMechanicHost = new EncounterMechanicHost(pluginInterface);
 		try
 		{
-			return new FsdApplication(pluginInterface, settingsStore, hostIdentity, hostVersion, detailedMapHostOptions, encounterMechanicHost, playerYOffsetProvider, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, stateObserver)
+			return new FsdApplication(pluginInterface, settingsStore, hostIdentity, hostVersion, detailedMapHostOptions, encounterMechanicHost, playerYOffsetProvider, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, stateObserver, beginTemporaryZeroOffset, endTemporaryZeroOffset)
 			{
 				_ownedEncounter = encounterMechanicHost
 			};

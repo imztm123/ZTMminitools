@@ -25,6 +25,10 @@ internal sealed class CoordPipeline
 
 	private readonly Action<string, object> _record;
 
+	private readonly Func<bool>? _hoardMode;
+
+	private readonly CoordTickThrottle _coordTickThrottle = new CoordTickThrottle();
+
 	private FloorOperation? _objectiveOp;
 
 	private DateTime _lastTickUtc = DateTime.MinValue;
@@ -67,9 +71,10 @@ internal sealed class CoordPipeline
 
 	internal ulong EncounterId => _encounter.EncounterId;
 
-	internal CoordPipeline(Action<string, object> recordEvent)
+	internal CoordPipeline(Action<string, object> recordEvent, Func<bool>? hoardMode = null)
 	{
 		_record = recordEvent;
+		_hoardMode = hoardMode;
 	}
 
 	internal bool Handles(bool isBossFloor, bool isTerminalFloor)
@@ -104,6 +109,7 @@ internal sealed class CoordPipeline
 			_lastMasked.Clear();
 			_objectiveMaskedSec = 0f;
 			_idleAnchor = null;
+			_coordTickThrottle.Reset();
 			_lastFloor = floor;
 		}
 		FloorFacts facts = (_lastFacts = _obs.Assemble(floor, rawRoomIndex, now, playerPos, inCombat, playerDead, passageOpen, evidence, passageDestination, passageRoomCenter, passageRoomIndex, passageActorPosition));
@@ -178,7 +184,7 @@ internal sealed class CoordPipeline
 		NavigationRegionExhaustion exhaustion = navResult.Exhaustion;
 		if (exhaustion != null && floorOperation is OpenChestOp openChestOp)
 		{
-			if (!openChestOp.OnNavUnreachable(exhaustion, now))
+			if (!openChestOp.OnNavUnreachable(exhaustion, now, native, facts.InCombat, facts.PlayerDead))
 			{
 				RetireObjectiveOp(OpStatus.Failed, native);
 			}
@@ -217,20 +223,34 @@ internal sealed class CoordPipeline
 		head3 = null;
 		goto IL_06d8;
 		IL_06d8:
-		record2("coord-tick", new
+		string headText = head3 as string;
+		string stateKey = CoordTickThrottle.BuildStateKey(
+			floor,
+			facts.RoomIndex,
+			objective,
+			op2,
+			native.LastNavFailure,
+			inCombat,
+			planForHazards,
+			opState,
+			headText);
+		if (_coordTickThrottle.ShouldWrite(now, stateKey, facts.PlayerPosition))
 		{
-			floor = floor,
-			objective = objective,
-			op = op2,
-			opState = opState,
-			pos = pos2,
-			head = (string)head3,
-			navFailure = native.LastNavFailure,
-			mechanicEngaged = planForHazards,
-			maskedSec = _objectiveMaskedSec,
-			room = facts.RoomIndex,
-			inCombat = inCombat
-		});
+			record2("coord-tick", new
+			{
+				floor = floor,
+				objective = objective,
+				op = op2,
+				opState = opState,
+				pos = pos2,
+				head = headText,
+				navFailure = native.LastNavFailure,
+				mechanicEngaged = planForHazards,
+				maskedSec = _objectiveMaskedSec,
+				room = facts.RoomIndex,
+				inCombat = inCombat
+			});
+		}
 		return;
 		IL_048b:
 		record("nav-fail", new
@@ -355,7 +375,7 @@ internal sealed class CoordPipeline
 		{
 			value = head.Value.Kind switch
 			{
-				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value)), 
+				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode), 
 				ObjectiveSiteKind.Passage => new ExitPassageOp(facts.PassageDestination ?? head.Value.Position, facts.Floor, (facts.PassageRoomIndex >= 0) ? facts.PassageRoomIndex : head.Value.RoomIndex, () => _lastFacts.PassageRoomCenter, () => _lastFacts.PassageDestination, () => _lastFacts.PassageActorPosition, head.Value.ActorId), 
 				ObjectiveSiteKind.Quota => new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage), 
 				_ => new SiteWorkOp(head.Value, headToken, () => sb.KnowledgeHoardAcquired), 
@@ -388,6 +408,7 @@ internal sealed class CoordPipeline
 		_lastWinner = null;
 		_lastMasked.Clear();
 		_objectiveMaskedSec = 0f;
+		_coordTickThrottle.Reset();
 		_lastTickUtc = DateTime.MinValue;
 		_encounter.Retire();
 		_lastBoundary?.CancelMovement();

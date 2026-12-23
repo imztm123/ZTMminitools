@@ -152,6 +152,10 @@ internal partial class FsdEngine : IDisposable
 
 	private RunHost? _ddHost;
 
+	private readonly System.Action? _beginTemporaryZeroOffset;
+
+	private readonly System.Action? _endTemporaryZeroOffset;
+
 	private int _fsfScenarioIndex = 1;
 
 	private bool _fsfLoopInfinite;
@@ -1168,10 +1172,12 @@ internal partial class FsdEngine : IDisposable
 		return string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
 	}
 
-	internal FsdEngine(FsdSettings configuration, IEncounterSource encounterSource, FsdExecutionLease executionLease, string hostIdentity, string hostVersion, string pluginConfigDirectory, DetailedMapHostOptions detailedMapHostOptions, IFloorEvidenceObserver? floorEvidenceObserver, IRunTelemetryObserver? runTelemetryObserver, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action<DeepDungeonStateSnapshot>? stateObserver = null)
+	internal FsdEngine(FsdSettings configuration, IEncounterSource encounterSource, FsdExecutionLease executionLease, string hostIdentity, string hostVersion, string pluginConfigDirectory, DetailedMapHostOptions detailedMapHostOptions, IFloorEvidenceObserver? floorEvidenceObserver, IRunTelemetryObserver? runTelemetryObserver, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, System.Action? beginTemporaryZeroOffset = null, System.Action? endTemporaryZeroOffset = null)
 	{
 		_encounters = encounterSource;
 		_configuration = configuration;
+		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
+		_endTemporaryZeroOffset = endTemporaryZeroOffset;
 		_checkpointPath = Path.Combine(pluginConfigDirectory, "FsdProgressionPause.json");
 		LoadProgressionCheckpoint();
 		FloorMapSource.Live?.Initialize(pluginConfigDirectory);
@@ -1299,7 +1305,7 @@ internal partial class FsdEngine : IDisposable
 			if (_ddHost == null)
 			{
 				DutyState dutyState = _dutyState ?? throw new InvalidOperationException("Shared deep-dungeon state was not initialized.");
-				_ddHost = new RunHost(_configuration, _encounters, dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory);
+				_ddHost = new RunHost(_configuration, _encounters, dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion);
 				Service.Log.Info("[FsdEngine] Run host created.");
 			}
 			TryInvokePalantirFetch();
@@ -1985,7 +1991,7 @@ internal partial class FsdEngine : IDisposable
 			_executionLease.Acquire();
 			if (_ddHost == null)
 			{
-				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory);
+				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion);
 			}
 			_ddHost.StartFsd(scenarioFactory, targetLoops, infinite, snapshot, completedLoops);
 		}

@@ -6,6 +6,7 @@ using System.Numerics;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Coord;
@@ -16,11 +17,25 @@ internal sealed class OpenChestOp : FloorOperation
 
 	private const float MissingDistanceLimit = 10f;
 
+	private const float NearChestThreshold = 0.45f;
+
+	private const float NearChestFallbackRadius = 0.35f;
+
+	private const float NearbyStandMinDistance = 0.4f;
+
+	private const float NearbyStandMaxDistance = 0.5f;
+
+	private const float FallbackTimeoutSeconds = 3f;
+
+	private const float FallbackDisplacementThreshold = 0.15f;
+
 	private readonly ChestInteractionTarget _waypoint;
 
 	private readonly ChestInteractionAttempt _attempt;
 
 	private readonly HoardChestRetryEntry? _hoardChest;
+
+	private readonly Func<bool>? _hoardMode;
 
 	private readonly NavigateOp _waypointNav;
 
@@ -33,6 +48,16 @@ internal sealed class OpenChestOp : FloorOperation
 	private float _lastObservedChestRange = 2f;
 
 	private Vector3? _lastObservedChestPosition;
+
+	private ChestPositionObservation _lastChestObservation;
+
+	private Vector3 _lastPlayerPosition;
+
+	private Vector3 _fallbackStartPosition;
+
+	private INativeBoundary? _temporaryZeroOffsetNative;
+
+	private bool _temporaryZeroOffsetRequested;
 
 	private DateTime _missingSince;
 
@@ -82,12 +107,13 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 	}
 
-	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null)
+	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null)
 		: base(FloorObjectiveKind.OpenVisibleBandedChest, 10, maxAttempts)
 	{
 		_waypoint = waypoint;
 		Token = token;
 		_hoardChest = hoardChest;
+		_hoardMode = hoardMode;
 		_hoardChest?.ReopenIfCancelled();
 		_attempt = new ChestInteractionAttempt(waypoint)
 		{
@@ -105,6 +131,7 @@ internal sealed class OpenChestOp : FloorOperation
 	internal override void OnPreempted()
 	{
 		_arrived = null;
+		EndTemporaryZeroOffset();
 		_hoardChest?.MarkInactive();
 	}
 
@@ -113,16 +140,22 @@ internal sealed class OpenChestOp : FloorOperation
 		_unreachableFallbackNav = null;
 		_unreachableFallbackStartedAtUtc = default(DateTime);
 		_lastObservedChestPosition = null;
+		EndTemporaryZeroOffset();
 		_hoardChest?.MarkInactive();
 		base.OnRetired();
 	}
 
 	internal bool OnNavUnreachable(NavigationRegionExhaustion exhaustion)
 	{
-		return OnNavUnreachable(exhaustion, default(DateTime));
+		return OnNavUnreachable(exhaustion, default(DateTime), null, false, false);
 	}
 
 	internal bool OnNavUnreachable(NavigationRegionExhaustion exhaustion, DateTime now)
+	{
+		return OnNavUnreachable(exhaustion, now, null, false, false);
+	}
+
+	internal bool OnNavUnreachable(NavigationRegionExhaustion exhaustion, DateTime now, INativeBoundary? native, bool inCombat, bool playerDead)
 	{
 		Exhaustion = exhaustion;
 		if (_unreachableFallbackUsed)
@@ -131,14 +164,60 @@ internal sealed class OpenChestOp : FloorOperation
 			_unreachableFallbackStartedAtUtc = default(DateTime);
 			Claim = MoveClaim.None;
 			Failure = FailureKind.Unreachable;
+			EndTemporaryZeroOffset();
 			return false;
 		}
+		TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
 		_unreachableFallbackUsed = true;
-		Vector3 fallbackTarget = _lastObservedChestPosition ?? _waypoint.Position;
-		float fallbackRadius = Math.Clamp(_lastObservedChestRange - 0.3f, 0.8f, 1.2f);
+		Vector3 chestPosition = _lastObservedChestPosition ?? _waypoint.Position;
+		Vector3 fallbackTarget;
+		float fallbackRadius;
+		float distanceToChest = Vector3.Distance(_lastPlayerPosition, chestPosition);
+		if (distanceToChest > NearChestThreshold)
+		{
+			fallbackTarget = chestPosition;
+			fallbackRadius = NearChestFallbackRadius;
+		}
+		else if (native != null && native.TryFindNearbyStandPoint(_lastPlayerPosition, chestPosition, NearbyStandMinDistance, NearbyStandMaxDistance, out Vector3 nearbyPoint))
+		{
+			fallbackTarget = nearbyPoint;
+			fallbackRadius = 0.1f;
+		}
+		else
+		{
+			fallbackTarget = chestPosition;
+			fallbackRadius = 0.1f;
+		}
+		_fallbackStartPosition = _lastPlayerPosition;
 		_unreachableFallbackNav = new NavigateOp(fallbackTarget, OpPriority, 1, fallbackRadius);
 		_unreachableFallbackStartedAtUtc = now;
 		return true;
+	}
+
+	private void TryBeginTemporaryZeroOffset(INativeBoundary? native, bool inCombat, bool playerDead)
+	{
+		if (native == null || inCombat || playerDead || _waypoint.Kind != FloorChestKind.Banded || !(_hoardMode?.Invoke() ?? false))
+		{
+			return;
+		}
+		if (!_lastChestObservation.Available || !_lastChestObservation.HasYOffset || _lastChestObservation.NormalSight != CombatSight.Clear || _lastChestObservation.OffsetSight == CombatSight.Clear)
+		{
+			return;
+		}
+		_temporaryZeroOffsetNative = native;
+		_temporaryZeroOffsetRequested = true;
+		native.BeginTemporaryZeroOffset();
+	}
+
+	private void EndTemporaryZeroOffset()
+	{
+		if (!_temporaryZeroOffsetRequested)
+		{
+			return;
+		}
+		_temporaryZeroOffsetRequested = false;
+		_temporaryZeroOffsetNative?.EndTemporaryZeroOffset();
+		_temporaryZeroOffsetNative = null;
 	}
 
 	private void StopUnreachableFallback()
@@ -147,16 +226,19 @@ internal sealed class OpenChestOp : FloorOperation
 		_unreachableFallbackStartedAtUtc = default(DateTime);
 		Claim = MoveClaim.None;
 		Failure = FailureKind.Unreachable;
+		EndTemporaryZeroOffset();
 	}
 
 	internal override void OnPermanentRetire()
 	{
 		base.OnPermanentRetire();
+		EndTemporaryZeroOffset();
 		_hoardChest?.MarkCancelled("pipeline-permanent-retire", DateTime.UtcNow, historical: true);
 	}
 
 	internal override void OnNavFailed(DateTime now)
 	{
+		EndTemporaryZeroOffset();
 		if (_unreachableFallbackNav != null && Claim.Verb is GoToVerb)
 		{
 			_unreachableFallbackNav.OnNavFailed(now);
@@ -199,8 +281,13 @@ internal sealed class OpenChestOp : FloorOperation
 		ChestTargetVerb? arrived = _arrived;
 		_arrived = null;
 		Claim = MoveClaim.None;
+		_lastPlayerPosition = facts.PlayerPosition;
 		bool paused = IsPaused(in facts, in authority);
 		LastInterruptionFlags = BuildInterruptionFlags(in facts, in authority);
+		if (paused || facts.InCombat || facts.PlayerDead)
+		{
+			EndTemporaryZeroOffset();
+		}
 		if (paused)
 		{
 			_pauseStartedAtUtc = ((_pauseStartedAtUtc == default(DateTime)) ? now : _pauseStartedAtUtc);
@@ -216,10 +303,12 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			if (_hoardChest.State == HoardChestLifecycleState.ConfirmedCompleted)
 			{
+				EndTemporaryZeroOffset();
 				return OpStatus.Succeeded;
 			}
 			if (_hoardChest.State == HoardChestLifecycleState.ExternallyCompleted || _hoardChest.State == HoardChestLifecycleState.ExhaustedUnconfirmed)
 			{
+				EndTemporaryZeroOffset();
 				return OpStatus.PolicySkipped;
 			}
 			_hoardChest.MarkActive();
@@ -230,11 +319,13 @@ internal sealed class OpenChestOp : FloorOperation
 			if (!isOpeningBandedTreasure)
 			{
 				Failure = null;
+				EndTemporaryZeroOffset();
 				return OpStatus.Succeeded;
 			}
 		}
 		if (Failure.HasValue)
 		{
+			EndTemporaryZeroOffset();
 			return OpStatus.Failed;
 		}
 		if (paused)
@@ -265,6 +356,7 @@ internal sealed class OpenChestOp : FloorOperation
 			if (!ShouldPauseActiveTime(in facts) && authority.HeldDt > 0f && _hoardChest.AddActiveTime(authority.HeldDt, now))
 			{
 				Failure = FailureKind.Terminal;
+				EndTemporaryZeroOffset();
 				return OpStatus.Failed;
 			}
 		}
@@ -274,7 +366,7 @@ internal sealed class OpenChestOp : FloorOperation
 			{
 				_unreachableFallbackStartedAtUtc = now;
 			}
-			if ((now - _unreachableFallbackStartedAtUtc).TotalSeconds >= 12.0)
+			if ((now - _unreachableFallbackStartedAtUtc).TotalSeconds >= FallbackTimeoutSeconds)
 			{
 				StopUnreachableFallback();
 				return OpStatus.Failed;
@@ -282,9 +374,16 @@ internal sealed class OpenChestOp : FloorOperation
 			OpStatus fallbackStatus = _unreachableFallbackNav.Tick(in facts, native, now, in authority);
 			if (fallbackStatus == OpStatus.Succeeded)
 			{
+				bool moved = Vector3.Distance(facts.PlayerPosition, _fallbackStartPosition) >= FallbackDisplacementThreshold;
 				_unreachableFallbackNav = null;
 				_unreachableFallbackStartedAtUtc = default(DateTime);
 				Claim = MoveClaim.None;
+				if (!moved)
+				{
+					Failure = FailureKind.Unreachable;
+					EndTemporaryZeroOffset();
+					return OpStatus.Failed;
+				}
 				native.ResetChestRegion();
 				return OpStatus.Running;
 			}
@@ -297,6 +396,7 @@ internal sealed class OpenChestOp : FloorOperation
 			return OpStatus.Running;
 		}
 		ChestPositionObservation chestPositionObservation = native.ObserveChestPosition(_attempt, facts.Evidence);
+		_lastChestObservation = chestPositionObservation;
 		if (chestPositionObservation.Available)
 		{
 			_lastObservedChestRange = chestPositionObservation.Range.Radius;
@@ -310,6 +410,7 @@ internal sealed class OpenChestOp : FloorOperation
 				if (TryConfirmBandedChestMissing(in facts, now))
 				{
 					Failure = null;
+					EndTemporaryZeroOffset();
 					return OpStatus.Succeeded;
 				}
 				return OpStatus.Running;
@@ -320,6 +421,7 @@ internal sealed class OpenChestOp : FloorOperation
 			if (nearWaypoint && (_openWaitSince != default(DateTime) || opStatus == OpStatus.Succeeded) && native.IsChestTargetMissing(_attempt, facts.Evidence))
 			{
 				Failure = FailureKind.Blocked;
+				EndTemporaryZeroOffset();
 				return OpStatus.Failed;
 			}
 			Claim = _waypointNav.Claim;
@@ -329,6 +431,7 @@ internal sealed class OpenChestOp : FloorOperation
 			}
 			if (OpenTimedOut(native, now))
 			{
+				EndTemporaryZeroOffset();
 				return OpStatus.Failed;
 			}
 			if (opStatus != OpStatus.Failed)
@@ -345,6 +448,7 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			if (chestPositionObservation.WaitingForReply && OpenTimedOut(native, now))
 			{
+				EndTemporaryZeroOffset();
 				return OpStatus.Failed;
 			}
 			if (!chestPositionObservation.WaitingForReply && _openWaitSince != default(DateTime) && _awaySince == default(DateTime))
@@ -361,6 +465,7 @@ internal sealed class OpenChestOp : FloorOperation
 			{
 				return OpStatus.Running;
 			}
+			EndTemporaryZeroOffset();
 			return OpStatus.Failed;
 		}
 		_approachSeconds = 0f;
@@ -371,6 +476,7 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		if (OpenTimedOut(native, now))
 		{
+			EndTemporaryZeroOffset();
 			return OpStatus.Failed;
 		}
 		if (_openWaitSince == default(DateTime))
@@ -384,6 +490,7 @@ internal sealed class OpenChestOp : FloorOperation
 				if ((now - _preWaitSince).TotalSeconds >= 30.0)
 				{
 					Failure = FailureKind.Terminal;
+					EndTemporaryZeroOffset();
 					return OpStatus.Failed;
 				}
 				return OpStatus.Running;
@@ -394,6 +501,7 @@ internal sealed class OpenChestOp : FloorOperation
 		switch (native.ResolveChestOvercap(_attempt))
 		{
 		case ChestOvercapProgress.PolicySkipped:
+			EndTemporaryZeroOffset();
 			return OpStatus.PolicySkipped;
 		case ChestOvercapProgress.Ready:
 			if (facts.Evidence != null)

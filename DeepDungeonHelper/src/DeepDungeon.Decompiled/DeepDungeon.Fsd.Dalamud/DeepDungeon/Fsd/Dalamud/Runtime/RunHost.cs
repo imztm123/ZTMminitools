@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Runtime.CompilerServices;
 using Dalamud.Game.ClientState.Conditions;
@@ -37,6 +40,12 @@ public sealed class RunHost : IDisposable
 	private readonly FloorPhaseController _floorController;
 
 	private readonly ExitPolicyController _exit;
+
+	private readonly Action? _beginTemporaryZeroOffset;
+
+	private readonly Action? _endTemporaryZeroOffset;
+
+	private readonly string? _hostVersion;
 
 	private bool _inDutyControllersActive;
 
@@ -102,13 +111,16 @@ public sealed class RunHost : IDisposable
 
 	public bool LastStatusIsError => _lastStatusIsError;
 
-	public RunHost(FsdSettings configuration, IEncounterSource encounterSource, DutyState dutyState, NativeDeepDungeonLogMessageSource logMessageSource, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null)
+	public RunHost(FsdSettings configuration, IEncounterSource encounterSource, DutyState dutyState, NativeDeepDungeonLogMessageSource logMessageSource, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string? hostVersion = null)
 	{
 		_configuration = configuration;
 		_encounters = encounterSource ?? throw new ArgumentNullException("encounterSource");
 		_dutyState = dutyState;
+		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
+		_endTemporaryZeroOffset = endTemporaryZeroOffset;
+		_hostVersion = hostVersion;
 		ArgumentNullException.ThrowIfNull(logMessageSource, "logMessageSource");
-		_floorController = new FloorPhaseController(logMessageSource, floorEvidenceObserver, runTelemetryObserver, spinBossMovementFactory);
+		_floorController = new FloorPhaseController(logMessageSource, floorEvidenceObserver, runTelemetryObserver, spinBossMovementFactory, hostVersion);
 		_exit = new ExitPolicyController();
 	}
 
@@ -131,7 +143,7 @@ public sealed class RunHost : IDisposable
 			_lastStatus = string.Empty;
 			_lastStatusIsError = false;
 			DeepDungeonFloorsetTracker.Reset();
-			_context = new RunContext(_encounters, _configuration, _dutyState, _detailedMapRunSnapshot);
+			_context = new RunContext(_encounters, _configuration, _dutyState, _detailedMapRunSnapshot, _beginTemporaryZeroOffset, _endTemporaryZeroOffset);
 			BindDutyAttemptEvents(_context);
 			_floorController.Initialize(_context);
 			_exit.Initialize(_context);
@@ -436,7 +448,7 @@ public sealed class RunHost : IDisposable
 					{
 					}
 					DeepDungeonFloorsetTracker.Reset();
-					_context = new RunContext(_encounters, _configuration, _dutyState, _detailedMapRunSnapshot ?? throw new InvalidOperationException("Detailed-map run snapshot was released before loop recreation."));
+					_context = new RunContext(_encounters, _configuration, _dutyState, _detailedMapRunSnapshot ?? throw new InvalidOperationException("Detailed-map run snapshot was released before loop recreation."), _beginTemporaryZeroOffset, _endTemporaryZeroOffset);
 					BindDutyAttemptEvents(_context);
 					_floorController.Initialize(_context);
 					_exit.Initialize(_context);

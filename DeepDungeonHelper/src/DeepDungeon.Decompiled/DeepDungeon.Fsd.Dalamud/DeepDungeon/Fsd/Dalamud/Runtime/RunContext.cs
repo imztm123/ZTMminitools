@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -42,6 +45,10 @@ public sealed class RunContext : IDisposable
 	internal FarmingPlan? FarmingPlan;
 
 	internal Action<string, object>? RecordDiagnostic;
+
+	internal readonly Action? BeginTemporaryZeroOffset;
+
+	internal readonly Action? EndTemporaryZeroOffset;
 
 	private ulong _preparedCombatTarget;
 
@@ -107,11 +114,13 @@ public sealed class RunContext : IDisposable
 		_rotationWasInCombat = inCombat;
 	}
 
-	internal RunContext(IEncounterSource encounterSource, FsdSettings configuration, DutyState dutyState, DetailedMapRunSnapshot detailedMap)
+	internal RunContext(IEncounterSource encounterSource, FsdSettings configuration, DutyState dutyState, DetailedMapRunSnapshot detailedMap, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
 	{
 		Encounters = encounterSource ?? throw new ArgumentNullException("encounterSource");
 		Configuration = configuration;
 		DetailedMap = detailedMap ?? throw new ArgumentNullException("detailedMap");
+		BeginTemporaryZeroOffset = beginTemporaryZeroOffset;
+		EndTemporaryZeroOffset = endTemporaryZeroOffset;
 		CancellationSource = new CancellationTokenSource();
 		Duty = dutyState;
 		CanSelectNewCombatTarget = IsNewCombatTargetAllowed;

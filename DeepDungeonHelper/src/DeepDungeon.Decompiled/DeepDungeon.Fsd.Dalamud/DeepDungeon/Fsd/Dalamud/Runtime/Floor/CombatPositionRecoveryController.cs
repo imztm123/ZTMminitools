@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -39,6 +42,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private bool _suspended;
 
 	private DateTime _attackWindowStartedAt;
+
+	private readonly CombatAttackNoProgressTracker _attackNoProgress = new CombatAttackNoProgressTracker();
 
 	internal ulong BlockedAggroId { get; private set; }
 
@@ -87,6 +92,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_recovering = (_hadAttackOpportunity = (_wasDriving = false));
 			_lastPosition = player;
 			_attackWindowStartedAt = default;
+			_attackNoProgress.Reset(gameObjectId);
 		}
 		if (_suspended)
 		{
@@ -103,7 +109,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		NavigationRegionGoal attackRegion = surface.AttackRegion;
 		TimeSpan timeSpan = TimeSpan.FromSeconds(Math.Clamp((now - _lastUpdate).TotalSeconds, 0.0, 0.5));
 		_lastUpdate = now;
-		if (target.CurrentHp < _hp)
+		bool targetHpDropped = target.CurrentHp < _hp;
+		bool inCombat = Service.Condition[ConditionFlag.InCombat];
+		if (targetHpDropped)
 		{
 			if (BlockedAggroId == gameObjectId)
 			{
@@ -111,6 +119,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			}
 			_attackTime = default;
 			_attackWindowStartedAt = default;
+			_attackNoProgress.Reset(gameObjectId);
 			if (_recovering)
 			{
 				record("sight-recovery-completed", new
@@ -152,6 +161,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			}
 		}
 		_hadAttackOpportunity = flag;
+		if (inCombat)
+		{
+			_attackNoProgress.Reset(gameObjectId);
+		}
 		TimeSpan timeSpan2 = (_recovering ? TimeSpan.FromSeconds(6L) : CombatPositionPolicy.UnknownNoProgressLimit);
 		if (flag && _attackTime >= timeSpan2)
 		{
@@ -162,6 +175,18 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 					targetId = gameObjectId,
 					reason = "attack-no-progress"
 				});
+				if (_attackNoProgress.RecordRejection(gameObjectId, inCombat, targetHpDropped, targetChanged: false))
+				{
+					int rejectCount = _attackNoProgress.Rejections;
+					record("combat-attack-no-progress-exhausted", new
+					{
+						targetId = gameObjectId,
+						rejectCount,
+						reason = "attack-no-progress-exhausted"
+					});
+					_attackNoProgress.Reset(gameObjectId);
+					return FailTarget(surface, "attack-no-progress-exhausted", _hp);
+				}
 			}
 			else
 			{
@@ -281,6 +306,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		surface.CancelAttack(id);
 		_id = 0uL;
 		_attackWindowStartedAt = default;
+		_attackNoProgress.Reset(id);
 		setStatus("Switching target after combat position recovery failed");
 		return NavOutcome.Pending;
 	}

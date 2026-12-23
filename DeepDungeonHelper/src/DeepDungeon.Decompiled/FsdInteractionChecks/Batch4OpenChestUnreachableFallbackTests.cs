@@ -41,8 +41,8 @@ public sealed class Batch4OpenChestUnreachableFallbackTests
 		Assert.True(op.Claim.Verb is GoToVerb);
 		GoToVerb goTo = (GoToVerb)op.Claim.Verb;
 		Assert.Equal(observedPosition, goTo.Dest);
-		Assert.InRange(goTo.Radius, 0.8f, 1.2f);
-		Assert.Equal(1.2f, goTo.Radius, 3);
+		Assert.InRange(goTo.Radius, 0.3f, 0.4f);
+		Assert.Equal(0.35f, goTo.Radius, 3);
 		Assert.Null(op.Failure);
 		Assert.Equal(0, entry.ObservationFailures);
 	}
@@ -58,7 +58,8 @@ public sealed class Batch4OpenChestUnreachableFallbackTests
 			CanStart = true
 		};
 
-		Assert.True(op.OnNavUnreachable(CreateExhaustion(waypoint), T0));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(5f, 0f, 0f)), boundary, T0, new OpAuthority(true, 0.1f, 0f)));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(waypoint), T0.AddSeconds(0.1)));
 		Assert.Equal(OpStatus.Running, op.Tick(Facts(waypoint), boundary, T0.AddSeconds(1), new OpAuthority(true, 0.1f, 0f)));
 		Assert.Equal(1, boundary.ResetChestRegionCalls);
 		Assert.Null(op.Failure);
@@ -76,10 +77,10 @@ public sealed class Batch4OpenChestUnreachableFallbackTests
 		FakeNativeBoundary boundary = new FakeNativeBoundary();
 
 		Assert.True(op.OnNavUnreachable(CreateExhaustion(waypoint), T0));
-		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(5f, 0f, 0f), inCombat: true), boundary, T0.AddSeconds(5), new OpAuthority(true, 0.1f, 0f)));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(5f, 0f, 0f), inCombat: true), boundary, T0.AddSeconds(1), new OpAuthority(true, 0.1f, 0f)));
 		Assert.Null(op.Claim.Verb);
 
-		// 55 seconds of combat pause must shift the fallback start rather than time it out.
+		// 59 seconds of combat pause must shift the fallback start rather than time it out.
 		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(5f, 0f, 0f)), boundary, T0.AddSeconds(60), new OpAuthority(true, 0.1f, 0f)));
 		Assert.True(op.Claim.Verb is GoToVerb);
 		Assert.Null(op.Failure);
@@ -92,9 +93,6 @@ public sealed class Batch4OpenChestUnreachableFallbackTests
 		OpenChestOp op = CreateOp(waypoint, null);
 
 		Assert.True(op.OnNavUnreachable(CreateExhaustion(waypoint), T0));
-		Assert.Equal(OpStatus.Running, op.Tick(Facts(waypoint), new FakeNativeBoundary(), T0.AddSeconds(1), new OpAuthority(true, 0.1f, 0f)));
-		Assert.Null(op.Failure);
-
 		Assert.False(op.OnNavUnreachable(CreateExhaustion(waypoint), T0.AddSeconds(2)));
 		Assert.Equal(FailureKind.Unreachable, op.Failure);
 	}

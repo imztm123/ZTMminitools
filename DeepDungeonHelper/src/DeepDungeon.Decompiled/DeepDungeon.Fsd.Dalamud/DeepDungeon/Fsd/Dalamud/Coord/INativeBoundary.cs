@@ -25,6 +25,20 @@ internal interface INativeBoundary
 	{
 	}
 
+	void BeginTemporaryZeroOffset()
+	{
+	}
+
+	void EndTemporaryZeroOffset()
+	{
+	}
+
+	bool TryFindNearbyStandPoint(Vector3 playerPosition, Vector3 chestPosition, float minDistance, float maxDistance, out Vector3 point)
+	{
+		point = default(Vector3);
+		return false;
+	}
+
 	float? RemainingDistance(Vector3 destination, float arrivalRadius)
 	{
 		return null;

@@ -187,6 +187,51 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	internal NavBitmap? CurrentBitmap => _mapProvider();
 
+	internal bool TryFindNearbyFallbackPoint(Vector3 playerPosition, Vector3 chestPosition, float minDistance, float maxDistance, out Vector3 point)
+	{
+		point = default;
+		NavBitmap? map = _mapProvider();
+		if (map == null || maxDistance <= minDistance)
+		{
+			return false;
+		}
+
+		float radius = Math.Clamp((minDistance + maxDistance) * 0.5f, minDistance, maxDistance);
+		float minSquared = minDistance * minDistance;
+		float maxSquared = maxDistance * maxDistance;
+		for (int i = 0; i < 16; i++)
+		{
+			float angle = (float)(Math.PI * 2.0 * i / 16.0);
+			Vector3 seed = new Vector3(
+				playerPosition.X + MathF.Cos(angle) * radius,
+				playerPosition.Y,
+				playerPosition.Z + MathF.Sin(angle) * radius);
+			Vector3? ground = CombatPositionNavigation.BitmapGroundPoint(map, seed);
+			if (!ground.HasValue)
+			{
+				continue;
+			}
+
+			Vector3 candidate = ground.Value;
+			float dx = candidate.X - playerPosition.X;
+			float dz = candidate.Z - playerPosition.Z;
+			float distanceSquared = dx * dx + dz * dz;
+			if (distanceSquared < minSquared || distanceSquared > maxSquared)
+			{
+				continue;
+			}
+			if (!map.CanTraverse(playerPosition, candidate))
+			{
+				continue;
+			}
+
+			point = candidate;
+			return true;
+		}
+
+		return false;
+	}
+
 	internal INavigationGrid? CurrentTerrain => _currentTerrain;
 
 	internal IReadOnlyList<Vector3> RawPath => _rawPath;

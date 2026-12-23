@@ -1,6 +1,10 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
@@ -25,6 +29,12 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private Hook<ZoneClient.Delegates.SendPacket>? _hook;
 
+	private const double TemporaryZeroOffsetTimeoutSeconds = 7.0;
+
+	private bool _temporaryZeroOffsetActive;
+
+	private DateTime _temporaryZeroOffsetStartedAtUtc;
+
 	private long _lastPolicyRevision = -1L;
 
 	private bool _unavailable;
@@ -37,10 +47,16 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private string _overlayLabel = string.Empty;
 
+	internal bool TemporaryZeroOffsetActive => _temporaryZeroOffsetActive;
+
 	internal float ActualYOffset
 	{
 		get
 		{
+			if (_temporaryZeroOffsetActive)
+			{
+				return 0f;
+			}
 			float movementYSubtract = _configuration.MovementYSubtract;
 			Hook<ZoneClient.Delegates.SendPacket> hook = _hook;
 			if (hook == null || !hook.IsEnabled || !float.IsFinite(movementYSubtract))
@@ -62,6 +78,11 @@ internal sealed class YAxisAdjustController : IDisposable
 	public void Update(in DeepDungeonStateSnapshot state)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
+		ExpireTemporaryZeroOffsetIfNeeded(DateTime.UtcNow);
+		if (_temporaryZeroOffsetActive)
+		{
+			return;
+		}
 		if (state.IsValid && !state.IsTransitioning && state.Revision != _lastPolicyRevision)
 		{
 			_lastPolicyRevision = state.Revision;
@@ -83,6 +104,62 @@ internal sealed class YAxisAdjustController : IDisposable
 			}
 		}
 		UpdateHookState();
+	}
+
+	internal void BeginTemporaryZeroOffset()
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		if (!_temporaryZeroOffsetActive)
+		{
+			_temporaryZeroOffsetActive = true;
+			_temporaryZeroOffsetStartedAtUtc = DateTime.UtcNow;
+		}
+	}
+
+	internal void EndTemporaryZeroOffset()
+	{
+		if (_temporaryZeroOffsetActive)
+		{
+			_temporaryZeroOffsetActive = false;
+			_temporaryZeroOffsetStartedAtUtc = default(DateTime);
+		}
+	}
+
+	internal void UpdateTemporaryZeroOffsetSafety(in DeepDungeonStateSnapshot state)
+	{
+		if (!_temporaryZeroOffsetActive)
+		{
+			return;
+		}
+
+		bool inCombat = false;
+		try
+		{
+			inCombat = DService.Instance().Condition[ConditionFlag.InCombat];
+		}
+		catch
+		{
+		}
+
+		bool playerUnavailableOrDead = _objects?.LocalPlayer == null || _objects.LocalPlayer.IsDead;
+		if (inCombat
+			|| playerUnavailableOrDead
+			|| !state.IsValid
+			|| !state.IsInDeepDungeonTerritory
+			|| !state.IsInDuty
+			|| state.IsTransitioning)
+		{
+			EndTemporaryZeroOffset();
+		}
+	}
+
+	private void ExpireTemporaryZeroOffsetIfNeeded(DateTime utcNow)
+	{
+		if (_temporaryZeroOffsetActive
+			&& (utcNow - _temporaryZeroOffsetStartedAtUtc).TotalSeconds >= TemporaryZeroOffsetTimeoutSeconds)
+		{
+			EndTemporaryZeroOffset();
+		}
 	}
 
 	private unsafe void UpdateHookState()
@@ -127,7 +204,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		try
 		{
-			if (packet != 0)
+			if (!_temporaryZeroOffsetActive && packet != 0)
 			{
 				int num = *(ushort*)packet;
 				if (num == UpstreamOpcode.PositionUpdateOpcode || num == UpstreamOpcode.PositionUpdateInstanceOpcode)
@@ -154,6 +231,10 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private void SetOffset(float offset)
 	{
+		if (_temporaryZeroOffsetActive)
+		{
+			return;
+		}
 		_configuration.MovementYSubtract = Math.Clamp(offset, -15f, 15f);
 		_configuration.Save(_configuration.Fsd);
 	}
@@ -246,6 +327,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		if (!_disposed)
 		{
+			EndTemporaryZeroOffset();
 			_hook?.Dispose();
 			_hook = null;
 			_disposed = true;

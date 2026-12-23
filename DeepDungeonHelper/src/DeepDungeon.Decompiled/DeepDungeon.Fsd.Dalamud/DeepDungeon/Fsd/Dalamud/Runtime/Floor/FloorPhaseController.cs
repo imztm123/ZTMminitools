@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,6 +37,8 @@ public sealed class FloorPhaseController
 	private readonly IRunTelemetryObserver? _runTelemetryObserver;
 
 	private readonly Func<IBossMovementStrategy>? _spinBossMovementFactory;
+
+	private readonly string _hostVersion;
 
 	private readonly NativeDeepDungeonLogMessageSource _logMessageSource;
 
@@ -322,12 +327,13 @@ public sealed class FloorPhaseController
 		CancelActiveMovement();
 	}
 
-	public FloorPhaseController(NativeDeepDungeonLogMessageSource logMessageSource, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null)
+	public FloorPhaseController(NativeDeepDungeonLogMessageSource logMessageSource, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, string? hostVersion = null)
 	{
 		_logMessageSource = logMessageSource ?? throw new ArgumentNullException("logMessageSource");
 		_floorEvidenceObserver = floorEvidenceObserver;
 		_runTelemetryObserver = runTelemetryObserver;
 		_spinBossMovementFactory = spinBossMovementFactory;
+		_hostVersion = hostVersion ?? typeof(FloorPhaseController).Assembly.GetName().Version?.ToString() ?? "unknown";
 	}
 
 	public void Initialize(RunContext context)
@@ -379,6 +385,7 @@ public sealed class FloorPhaseController
 		RecordReplayEvent("controller-initialized", new
 		{
 			mode = ((ctx != null && ctx.Duty.IsInDuty) ? "in-duty" : "unknown"),
+			hostVersion = _hostVersion,
 			recorderFile = Path.GetFileName(_runRecorder.FilePath)
 		});
 		Service.Log.Info("[FloorPhase] Controller initialized");
