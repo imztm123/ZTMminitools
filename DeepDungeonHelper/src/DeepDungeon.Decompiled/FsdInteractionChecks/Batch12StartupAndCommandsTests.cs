@@ -20,6 +20,7 @@ public sealed class Batch12StartupAndCommandsTests
 	{
 		string help = FsdCommandCatalog.BuildHelpText();
 		Assert.Contains("/ddh start", help);
+		Assert.Contains("/ddh mini", help);
 		Assert.Contains("/ddh status", help);
 		Assert.Contains("/ddh help", help);
 		Assert.Contains("confirm=start-pt-ddh", help);
@@ -132,6 +133,7 @@ public sealed class Batch12StartupAndCommandsTests
 		using JsonDocument document = JsonDocument.Parse(File.ReadAllText(manifestPath));
 		string description = document.RootElement.GetProperty("Description").GetString() ?? string.Empty;
 		Assert.Contains("/ddh", description);
+		Assert.Contains("/ddh mini", description);
 		Assert.Contains("/ddh start", description);
 		Assert.Contains("/ddh stop", description);
 		Assert.Contains("/ddh status", description);

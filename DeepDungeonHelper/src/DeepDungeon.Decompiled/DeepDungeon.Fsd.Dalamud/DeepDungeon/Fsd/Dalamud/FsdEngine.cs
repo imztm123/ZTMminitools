@@ -1360,7 +1360,7 @@ internal partial class FsdEngine : IDisposable
 		return string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
 	}
 
-	internal FsdEngine(FsdSettings configuration, IEncounterSource encounterSource, FsdExecutionLease executionLease, string hostIdentity, string hostVersion, string pluginConfigDirectory, DetailedMapHostOptions detailedMapHostOptions, IFloorEvidenceObserver? floorEvidenceObserver, IRunTelemetryObserver? runTelemetryObserver, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, System.Action? beginTemporaryZeroOffset = null, System.Action? endTemporaryZeroOffset = null, string hostReleaseDate = null)
+	internal FsdEngine(FsdSettings configuration, IEncounterSource encounterSource, FsdExecutionLease executionLease, string hostIdentity, string hostVersion, string pluginConfigDirectory, DetailedMapHostOptions detailedMapHostOptions, IFloorEvidenceObserver? floorEvidenceObserver, IRunTelemetryObserver? runTelemetryObserver, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, System.Action? beginTemporaryZeroOffset = null, System.Action? endTemporaryZeroOffset = null, string hostReleaseDate = null, FsdNotificationSettings notificationSettings = null, System.Action saveNotificationSettings = null)
 	{
 		_encounters = encounterSource;
 		_configuration = configuration;
@@ -1375,6 +1375,7 @@ internal partial class FsdEngine : IDisposable
 		_hostIdentity = hostIdentity;
 		_hostVersion = hostVersion;
 		_hostReleaseDate = ResolveHostReleaseDate(hostReleaseDate);
+		InitializeNotifications(notificationSettings, saveNotificationSettings);
 		_detailedMapHostOptions = detailedMapHostOptions;
 		_detailedMapCatalogManager = new DetailedMapCatalogManager(pluginConfigDirectory, detailedMapHostOptions);
 		_floorEvidenceObserver = floorEvidenceObserver;
@@ -1494,7 +1495,7 @@ internal partial class FsdEngine : IDisposable
 			if (_ddHost == null)
 			{
 				DutyState dutyState = _dutyState ?? throw new InvalidOperationException("Shared deep-dungeon state was not initialized.");
-				_ddHost = new RunHost(_configuration, _encounters, dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion);
+				_ddHost = new RunHost(_configuration, _encounters, dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
 				Service.Log.Info("[FsdEngine] Run host created.");
 			}
 			TryInvokePalantirFetch();
@@ -1618,6 +1619,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		_stateObserver?.Invoke(_currentDeepDungeonState);
 		UpdateCompanionControls();
+		UpdateNotificationDeathEdge();
 		_ddHost?.Update(framework);
 		_camera.Update(_ddHost?.FsdActive ?? false, _ddHost?.FloorController.CameraChestPosition, DateTime.UtcNow, _ddHost?.FloorController.BossRequestsNorthCamera ?? false);
 		UpdateCompanionControls();
@@ -1653,6 +1655,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		NavDebug.Tick();
 		PublishActivitySnapshot();
+		UpdateNotificationCountdown();
 		if (!flag || !_currentInDeepDungeon)
 		{
 			return;
@@ -1823,6 +1826,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
+		DisposeNotifications();
 		FloorMapSource.Live?.Dispose();
 		_rotationControl.Reset();
 		Service.ClientState.TerritoryChanged -= OnTerritoryChanged;
@@ -2196,8 +2200,9 @@ internal partial class FsdEngine : IDisposable
 			_executionLease.Acquire();
 			if (_ddHost == null)
 			{
-				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion);
+				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
 			}
+			_activitySessionGeneration++;
 			_ddHost.StartFsd(scenarioFactory, targetLoops, infinite, snapshot, completedLoops);
 		}
 		catch (Exception ex)
@@ -2217,7 +2222,6 @@ internal partial class FsdEngine : IDisposable
 			_bridgeLeaveDutyStatusIsError = false;
 			_bridgeDeleteSaveStatusIsError = false;
 			_lastRunCompleted = false;
-			_activitySessionGeneration++;
 			UpdateCompanionControls();
 			PublishActivitySnapshot();
 		}

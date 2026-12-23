@@ -50,6 +50,7 @@ internal partial class FsdEngine
 							drawHeight(DrawIcon);
 							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
 							DrawQuickCommands();
+							DrawNotificationSettings();
 						}
 						if (_guidePage == Page.Assist) DrawAssistant(false);
 					}

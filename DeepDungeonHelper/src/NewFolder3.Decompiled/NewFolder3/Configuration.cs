@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Security.Cryptography;
 using Dalamud.Configuration;
@@ -15,6 +18,8 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 	public int Version { get; set; } = 1;
 
 	public FsdSettings Fsd { get; set; } = new FsdSettings();
+
+	public FsdNotificationSettings Notifications { get; set; } = new FsdNotificationSettings();
 
 	public float MovementYSubtract { get; set; }
 
@@ -48,6 +53,11 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 		{
 			throw new InvalidOperationException("Standalone FSD settings store received an unknown settings instance.");
 		}
+		(_pluginInterface ?? throw new InvalidOperationException("Standalone configuration is not initialized.")).SavePluginConfig(this);
+	}
+
+	public void SaveNotifications()
+	{
 		(_pluginInterface ?? throw new InvalidOperationException("Standalone configuration is not initialized.")).SavePluginConfig(this);
 	}
 

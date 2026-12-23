@@ -47,6 +47,8 @@ public sealed class RunHost : IDisposable
 
 	private readonly string? _hostVersion;
 
+	private readonly Action<FsdRunStopEvent> _stopEventCallback;
+
 	private bool _inDutyControllersActive;
 
 	private string _lastStatus = string.Empty;
@@ -115,9 +117,10 @@ public sealed class RunHost : IDisposable
 
 	public bool LastStatusIsError => _lastStatusIsError;
 
-	public RunHost(FsdSettings configuration, IEncounterSource encounterSource, DutyState dutyState, NativeDeepDungeonLogMessageSource logMessageSource, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string? hostVersion = null)
+	public RunHost(FsdSettings configuration, IEncounterSource encounterSource, DutyState dutyState, NativeDeepDungeonLogMessageSource logMessageSource, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string? hostVersion = null, Action<FsdRunStopEvent> stopEventCallback = null)
 	{
 		_configuration = configuration;
+		_stopEventCallback = stopEventCallback;
 		_encounters = encounterSource ?? throw new ArgumentNullException("encounterSource");
 		_dutyState = dutyState;
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
@@ -186,6 +189,18 @@ public sealed class RunHost : IDisposable
 			}
 			LastRunCompleted = IsCompletedStop(reason, _multiLoopDriver);
 			_isFsdMode = false;
+		}
+		FsdRunStopEvent stopEvent = CreateStopEvent(reason, caller);
+		if (stopEvent.Kind != RunNotificationKind.None)
+		{
+			try
+			{
+				_stopEventCallback?.Invoke(stopEvent);
+			}
+			catch (Exception ex)
+			{
+				Service.Log.Warning("[RunHost] Stop notification callback failed: " + ex.Message);
+			}
 		}
 		_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
 		try
@@ -267,7 +282,25 @@ public sealed class RunHost : IDisposable
 	{
 		return (reason == "terminal-reward-confirmed" || reason == "fsd-final-loop-complete")
 			&& driver != null
+			&& !driver.InfiniteLoop
 			&& !driver.LastStopWasError;
+	}
+
+	private FsdRunStopEvent CreateStopEvent(string reason, string caller)
+	{
+		RunNotificationKind kind = RunNotificationPolicy.ClassifyStop(
+			reason,
+			caller,
+			_statusIsError(),
+			_lastStatusIsError,
+			_multiLoopDriver?.InfiniteLoop ?? false,
+			_multiLoopDriver?.LastStopWasError ?? false);
+		return new FsdRunStopEvent(kind, kind == RunNotificationKind.None ? string.Empty : reason);
+	}
+
+	private bool _statusIsError()
+	{
+		return _context?.StatusIsError ?? false;
 	}
 
 	public void Update(IFramework framework)

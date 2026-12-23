@@ -1,8 +1,12 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using DeepDungeon.Fsd.Runtime;
 
 namespace NewFolder3;
 
@@ -16,12 +20,14 @@ internal static class ConfigurationUpgrade
 			var current = plugin.GetPluginConfig() as Configuration
 				?? throw new InvalidDataException("无法读取深宫引路人配置，已保留原文件。");
 			current.Initialize(plugin);
+			current.Notifications ??= new FsdNotificationSettings();
 			return current;
 		}
 
 		string previous = Path.Combine(file.DirectoryName!, "NewFolder3.json");
 		bool migrate = File.Exists(previous);
 		var config = migrate ? ReadLegacy(File.ReadAllText(previous)) : new Configuration();
+		config.Notifications ??= new FsdNotificationSettings();
 		config.Initialize(plugin);
 		if (migrate)
 		{
@@ -45,6 +51,7 @@ internal static class ConfigurationUpgrade
 		var config = root.Deserialize<Configuration>();
 		if (config?.Fsd?.Farming?.Preferences == null || config.Fsd.Rotation == null)
 			throw new InvalidDataException("旧配置的探索计划或输出设置无效，已保留原文件。");
+		config.Notifications ??= new FsdNotificationSettings();
 		return config;
 	}
 

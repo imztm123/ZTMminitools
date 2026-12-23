@@ -14,6 +14,7 @@ internal static class FsdCommandCatalog
 	internal static readonly FsdCommandEntry[] Common =
 	{
 		new FsdCommandEntry("/ddh", "打开或关闭主窗口。", Advanced: false),
+		new FsdCommandEntry("/ddh mini", "切换主窗口与迷你状态条。", Advanced: false),
 		new FsdCommandEntry("/ddh start", "使用首页当前选择开始探索。", Advanced: false),
 		new FsdCommandEntry("/ddh stop", "停止当前探索。", Advanced: false),
 		new FsdCommandEntry("/ddh status", "查看当前探索状态。", Advanced: false),
@@ -37,7 +38,7 @@ internal static class FsdCommandCatalog
 
 	internal static readonly string[] KnownOperations =
 	{
-		"help", "status", "start", "stop", "los", "terrain-capture", "terrain-export",
+		"help", "status", "start", "stop", "mini", "los", "terrain-capture", "terrain-export",
 		"nav-debug", "preflight", "close-entry", "leave", "delete-save", "start-pt"
 	};
 
@@ -109,7 +110,7 @@ internal static class FsdCommandCatalog
 	}
 }
 
-internal readonly record struct FsdCommandInvocation(bool ToggleWindow, string Operation, string[] Arguments);
+internal readonly record struct FsdCommandInvocation(bool ToggleWindow, bool ToggleMini, string Operation, string[] Arguments);
 
 internal static class FsdCommandParser
 {
@@ -118,7 +119,7 @@ internal static class FsdCommandParser
 		string[] args = (arguments ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 		if (args.Length == 0)
 		{
-			invocation = new FsdCommandInvocation(ToggleWindow: true, string.Empty, Array.Empty<string>());
+			invocation = new FsdCommandInvocation(ToggleWindow: true, ToggleMini: false, string.Empty, Array.Empty<string>());
 			error = string.Empty;
 			return true;
 		}
@@ -138,7 +139,7 @@ internal static class FsdCommandParser
 			invocation = default;
 			return false;
 		}
-		invocation = new FsdCommandInvocation(ToggleWindow: false, operation, normalizedArgs);
+		invocation = new FsdCommandInvocation(ToggleWindow: false, ToggleMini: operation == "mini", operation, normalizedArgs);
 		error = string.Empty;
 		return true;
 	}
@@ -152,6 +153,7 @@ internal static class FsdCommandParser
 			case "help":
 			case "status":
 			case "stop":
+			case "mini":
 			case "terrain-export":
 			case "close-entry":
 				allowed = Array.Empty<string>();
@@ -290,12 +292,14 @@ public sealed class FsdCommandDispatcher
 	private readonly Action _toggleWindow;
 	private readonly Action<string[]> _execute;
 	private readonly Action<string> _printChat;
+	private readonly Action? _toggleMini;
 
-	public FsdCommandDispatcher(Action toggleWindow, Action<string[]> execute, Action<string> printChat)
+	public FsdCommandDispatcher(Action toggleWindow, Action<string[]> execute, Action<string> printChat, Action? toggleMini = null)
 	{
 		_toggleWindow = toggleWindow;
 		_execute = execute;
 		_printChat = printChat;
+		_toggleMini = toggleMini;
 	}
 
 	public bool Dispatch(string arguments)
@@ -304,6 +308,11 @@ public sealed class FsdCommandDispatcher
 		{
 			_printChat(error);
 			return false;
+		}
+		if (invocation.ToggleMini)
+		{
+			_toggleMini?.Invoke();
+			return true;
 		}
 		if (invocation.ToggleWindow)
 		{

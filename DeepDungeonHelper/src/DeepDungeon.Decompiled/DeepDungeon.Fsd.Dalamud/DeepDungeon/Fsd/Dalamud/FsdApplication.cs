@@ -517,7 +517,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		return false;
 	}
 
-	public FsdApplication(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, IEncounterSource encounterSource, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string hostReleaseDate = null)
+	public FsdApplication(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, IEncounterSource encounterSource, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string hostReleaseDate = null, FsdNotificationSettings? notificationSettings = null, Action? saveNotificationSettings = null)
 	{
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
@@ -555,7 +555,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			fsdExecutionLease = (_lease = new FsdExecutionLease(hostIdentity + "/" + hostVersion));
 			_playerYOffsetProvider = playerYOffsetProvider;
 			CombatPositionNavigation.SetYOffsetProvider(playerYOffsetProvider);
-			fsdEngine = (_module = new FsdEngine(_settings, _encounters, _lease, hostIdentity, hostVersion, pluginInterface.GetPluginConfigDirectory(), detailedMapHostOptions, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, () => new SpinBossMovementStrategy(_spin), stateObserver, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, hostReleaseDate));
+			fsdEngine = (_module = new FsdEngine(_settings, _encounters, _lease, hostIdentity, hostVersion, pluginInterface.GetPluginConfigDirectory(), detailedMapHostOptions, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, () => new SpinBossMovementStrategy(_spin), stateObserver, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, hostReleaseDate, notificationSettings, saveNotificationSettings));
 			_module.Initialize();
 			Service.Log.Info($"[FSD] Host {hostIdentity}/{hostVersion}; engine {FsdEngineIdentity.InformationalVersion}.");
 			Service.Log.Info($"[FSD] builds engineMvid={typeof(FsdApplication).Assembly.ManifestModule.ModuleVersionId}; coreMvid={typeof(NativeTreasureCompletionPlanner).Assembly.ManifestModule.ModuleVersionId}; runtimeMvid={typeof(FsdRotationController).Assembly.ManifestModule.ModuleVersionId}; mechanicMvid={typeof(EncounterHintPlanner).Assembly.ManifestModule.ModuleVersionId}");
@@ -604,12 +604,12 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		}
 	}
 
-	public static FsdApplication CreateStandalone(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string hostReleaseDate = null)
+	public static FsdApplication CreateStandalone(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string hostReleaseDate = null, FsdNotificationSettings? notificationSettings = null, Action? saveNotificationSettings = null)
 	{
 		EncounterMechanicHost encounterMechanicHost = new EncounterMechanicHost(pluginInterface);
 		try
 		{
-			return new FsdApplication(pluginInterface, settingsStore, hostIdentity, hostVersion, detailedMapHostOptions, encounterMechanicHost, playerYOffsetProvider, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, stateObserver, beginTemporaryZeroOffset, endTemporaryZeroOffset, hostReleaseDate)
+			return new FsdApplication(pluginInterface, settingsStore, hostIdentity, hostVersion, detailedMapHostOptions, encounterMechanicHost, playerYOffsetProvider, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, stateObserver, beginTemporaryZeroOffset, endTemporaryZeroOffset, hostReleaseDate, notificationSettings, saveNotificationSettings)
 			{
 				_ownedEncounter = encounterMechanicHost
 			};
@@ -705,6 +705,13 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 	{
 		ThrowIfDisposed();
 		_module.DrawGuide(drawHeight);
+	}
+
+	public void DrawMiniStatus(Action expandToMain)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(expandToMain, "expandToMain");
+		_module.DrawMiniStatus(expandToMain, () => Stop());
 	}
 
 	public void DrawDeepDungeonFormalPanel()

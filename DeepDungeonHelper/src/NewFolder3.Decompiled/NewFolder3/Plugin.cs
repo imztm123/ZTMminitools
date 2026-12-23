@@ -42,6 +42,10 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private readonly FsdWindow _window;
 
+	private readonly FsdMiniWindow _miniWindow;
+
+	private readonly FsdWindowModeCoordinator _windowCoordinator;
+
 	private FsdCommandDispatcher? _commandDispatcher;
 
 	private bool _primaryRegistered;
@@ -114,11 +118,14 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			YAxisAdjustController yAxisController = new YAxisAdjustController(_configuration, objectTable, partyList, pluginLog);
 			yAxis = yAxisController;
 			_yAxis = yAxisController;
-			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset, ProductIdentity.ReleaseDate);
+			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset, ProductIdentity.ReleaseDate, _configuration.Notifications, () => _configuration.SaveNotifications());
 			_application = application;
-			_window = new FsdWindow(_application, _yAxis);
+			_window = new FsdWindow(_application, _yAxis, () => _windowCoordinator?.ToggleFromMain());
+			_miniWindow = new FsdMiniWindow(_application, () => _windowCoordinator?.ToggleFromMini());
+			_windowCoordinator = new FsdWindowModeCoordinator(new WindowOpenState(_window), new WindowOpenState(_miniWindow));
 			_windows.AddWindow(_window);
-			_commandDispatcher = new FsdCommandDispatcher(() => _window.Toggle(), _application.HandleCommand, _application.PrintCommandMessage);
+			_windows.AddWindow(_miniWindow);
+			_commandDispatcher = new FsdCommandDispatcher(() => _windowCoordinator.ToggleMain(), _application.HandleCommand, _application.PrintCommandMessage, _windowCoordinator.ToggleMini);
 			_primaryRegistered = _commandManager.AddHandler(ProductIdentity.Command, new CommandInfo(OnCommand)
 			{
 				HelpMessage = "深宫引路人：/ddh 打开窗口；/ddh help 查看命令。"
@@ -278,7 +285,14 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void OpenWindow()
 	{
-		_window.IsOpen = true;
+		if (_windowCoordinator != null)
+		{
+			_windowCoordinator.OpenMain();
+		}
+		else
+		{
+			_window.IsOpen = true;
+		}
 	}
 
 	public void Dispose()
