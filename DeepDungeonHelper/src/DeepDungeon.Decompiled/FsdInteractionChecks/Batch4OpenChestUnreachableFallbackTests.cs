@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections;
@@ -48,7 +48,7 @@ public sealed class Batch4OpenChestUnreachableFallbackTests
 	}
 
 	[Fact]
-	public void Fallback_arrival_returns_to_chest_target_and_resets_region()
+	public void Fallback_arrival_enters_post_fallback_verify_and_resets_region()
 	{
 		Vector3 waypoint = Vector3.Zero;
 		OpenChestOp op = CreateOp(waypoint, null);
@@ -66,7 +66,8 @@ public sealed class Batch4OpenChestUnreachableFallbackTests
 		Assert.Null(op.Claim.Verb);
 
 		Assert.Equal(OpStatus.Running, op.Tick(Facts(waypoint), boundary, T0.AddSeconds(1.1), new OpAuthority(true, 0.1f, 0f)));
-		Assert.True(op.Claim.Verb is ChestTargetVerb);
+		Assert.Null(op.Failure);
+		Assert.Null(op.Claim.Verb);
 	}
 
 	[Fact]

@@ -24,8 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.0.6
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.6.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.6.zip)
+- 当前版本：v1.0.0.7
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.7.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.7.zip)
+- 最近修改日期：2026-12-23
+- 1.0.0.7 更新：修复隐藏宝藏重试耗尽后的楼层空转死锁并新增纯发呆看门狗；重构开箱不可达恢复状态机、解除贴脸后对区域到达回执的强绑定并补齐临时零偏移微步同步；新增关键异常自动异步保存精简快照、聊天栏提示与导出日志打包。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明

@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -32,7 +35,13 @@ internal static class DeepDungeonRunLogExporter
 		string[] array = (from path3 in Directory.EnumerateFiles(logDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
 			where File.GetLastWriteTimeUtc(path3) >= cutoffUtc
 			select path3).OrderBy((string path3) => Path.GetFileName(path3), StringComparer.Ordinal).ToArray();
-		if (array.Length == 0)
+		string incidentDirectory = Path.Combine(logDirectory, "Incidents");
+		string[] incidentFiles = (Directory.Exists(incidentDirectory)
+			? (from path3 in Directory.EnumerateFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
+				where File.GetLastWriteTimeUtc(path3) >= cutoffUtc
+				select path3).OrderBy((string path3) => Path.GetFileName(path3), StringComparer.Ordinal).ToArray()
+			: Array.Empty<string>());
+		if (array.Length == 0 && incidentFiles.Length == 0)
 		{
 			throw new InvalidOperationException("No Deep Dungeon run logs from the last three days were found.");
 		}
@@ -49,6 +58,13 @@ internal static class DeepDungeonRunLogExporter
 				using Stream destination = zipArchive.CreateEntry(Path.GetFileName(path2), CompressionLevel.Optimal).Open();
 				using FileStream fileStream = new FileStream(path2, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 				fileStream.CopyTo(destination);
+			}
+			string[] array3 = incidentFiles;
+			foreach (string path4 in array3)
+			{
+				using Stream destination2 = zipArchive.CreateEntry("Incidents/" + Path.GetFileName(path4), CompressionLevel.Optimal).Open();
+				using FileStream fileStream2 = new FileStream(path4, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+				fileStream2.CopyTo(destination2);
 			}
 			return text;
 		}

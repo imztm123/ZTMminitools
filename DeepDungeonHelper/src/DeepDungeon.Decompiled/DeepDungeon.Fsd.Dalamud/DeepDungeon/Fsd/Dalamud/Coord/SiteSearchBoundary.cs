@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -109,6 +112,16 @@ internal sealed class SiteSearchBoundary
 	internal void SetActivity(in FloorActivity activity)
 	{
 		_driver.SetActivity(in activity);
+	}
+
+	internal void SetHoardAbandonContext(bool hoardMode, bool normalMonsterFloor, bool playerAlive, bool inCombat, bool transitioning, bool evidenceValid, bool noActiveChestOperation)
+	{
+		_driver.SetHoardAbandonContext(hoardMode, normalMonsterFloor, playerAlive, inCombat, transitioning, evidenceValid, noActiveChestOperation);
+	}
+
+	internal void MarkRouteDirty()
+	{
+		_driver.MarkRouteDirty();
 	}
 
 	internal unsafe void Tick()

@@ -1,8 +1,12 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
@@ -10,7 +14,17 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 {
 	internal const int MaxRetainedRunLogFiles = 10;
 
+	internal const int IncidentSnapshotCapacity = 280;
+
+	internal const int MaxRetainedIncidentSnapshots = 20;
+
+	internal const int MaxIncidentSnapshotsPerSession = 5;
+
 	private readonly string _filePath;
+
+	private readonly string _incidentDirectory;
+
+	private readonly string _hostVersion;
 
 	private readonly StreamWriter _writer;
 
@@ -19,30 +33,45 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		WriteIndented = false
 	};
 
+	private readonly object _incidentLock = new object();
+
+	private readonly Queue<string> _incidentBuffer = new Queue<string>(IncidentSnapshotCapacity);
+
+	private readonly HashSet<string> _incidentKeys = new HashSet<string>(StringComparer.Ordinal);
+
+	private int _incidentSnapshotCount;
+
 	private bool _disposed;
 
 	public string FilePath => _filePath;
 
 	public DateTime StartedAtUtc { get; }
 
-	public DeepDungeonRunRecorder(string sessionName)
+	public DeepDungeonRunRecorder(string sessionName, string? hostVersion = null, string? logDirectory = null)
 	{
-		string logDirectory = GetLogDirectory();
-		Directory.CreateDirectory(logDirectory);
+		string text = logDirectory ?? GetLogDirectory();
+		Directory.CreateDirectory(text);
+		_hostVersion = string.IsNullOrWhiteSpace(hostVersion) ? "unknown" : hostVersion;
+		_incidentDirectory = Path.Combine(text, "Incidents");
 		StartedAtUtc = DateTime.UtcNow;
-		string text = StartedAtUtc.ToString("yyyyMMdd-HHmmss");
-		string text2 = SanitizeFileSegment(sessionName);
-		_filePath = Path.Combine(logDirectory, text + "-" + text2 + ".jsonl");
+		string text2 = StartedAtUtc.ToString("yyyyMMdd-HHmmss");
+		string text3 = SanitizeFileSegment(sessionName);
+		_filePath = Path.Combine(text, text2 + "-" + text3 + ".jsonl");
 		_writer = new StreamWriter(_filePath, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
 		{
 			AutoFlush = true
 		};
-		RetainApplicableRunLogFiles(logDirectory, _filePath);
+		RetainApplicableRunLogFiles(text, _filePath);
 	}
 
 	public static string GetLogDirectory()
 	{
 		return Path.Combine(Service.PluginInterface.GetPluginConfigDirectory(), "DeepDungeonRuns");
+	}
+
+	public static string GetIncidentDirectory()
+	{
+		return Path.Combine(GetLogDirectory(), "Incidents");
 	}
 
 	internal static void RetainApplicableRunLogFiles(string logDirectory, string activeFilePath, string searchPattern = "*.jsonl")
@@ -89,17 +118,135 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 
 	public void Record(string eventType, object? data)
 	{
-		if (!_disposed)
+		if (_disposed)
 		{
-			string value = JsonSerializer.Serialize(new
+			return;
+		}
+		string value = JsonSerializer.Serialize(new
+		{
+			timestampUtc = DateTime.UtcNow,
+			eventType = eventType,
+			data = data
+		}, _jsonOptions);
+		_writer.WriteLine(value);
+		lock (_incidentLock)
+		{
+			if (_incidentBuffer.Count >= IncidentSnapshotCapacity)
 			{
-				timestampUtc = DateTime.UtcNow,
-				eventType = eventType,
-				data = data
-			}, _jsonOptions);
-			_writer.WriteLine(value);
+				_incidentBuffer.Dequeue();
+			}
+			_incidentBuffer.Enqueue(value);
 		}
 	}
+
+	public bool TryCaptureIncidentSnapshot(string incidentKind, int floor, string summary, object? metadata)
+	{
+		if (_disposed || string.IsNullOrWhiteSpace(incidentKind))
+		{
+			return false;
+		}
+		string key = floor.ToString() + "|" + incidentKind;
+		string[] snapshot;
+		DateTime timestampUtc;
+		lock (_incidentLock)
+		{
+			if (_incidentSnapshotCount >= MaxIncidentSnapshotsPerSession || !_incidentKeys.Add(key))
+			{
+				return false;
+			}
+			_incidentSnapshotCount++;
+			snapshot = _incidentBuffer.ToArray();
+			timestampUtc = DateTime.UtcNow;
+		}
+		string fileName = timestampUtc.ToString("yyyyMMdd-HHmmss") + "-" + SanitizeFileSegment(incidentKind) + "-f" + floor + ".jsonl";
+		string filePath = Path.Combine(_incidentDirectory, fileName);
+		IncidentSnapshotHeader header = new IncidentSnapshotHeader(timestampUtc, _hostVersion, incidentKind, floor, summary, metadata);
+		try
+		{
+			ThreadPool.QueueUserWorkItem(_ => WriteIncidentSnapshot(_incidentDirectory, filePath, header, snapshot));
+			return true;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	private static void WriteIncidentSnapshot(string incidentDirectory, string filePath, IncidentSnapshotHeader header, string[] snapshot)
+	{
+		try
+		{
+			Directory.CreateDirectory(incidentDirectory);
+			using StreamWriter writer = new StreamWriter(filePath, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+			{
+				AutoFlush = true
+			};
+			writer.WriteLine(JsonSerializer.Serialize(new
+			{
+				timestampUtc = header.TimestampUtc,
+				eventType = "incident-snapshot",
+				hostVersion = header.HostVersion,
+				incidentKind = header.IncidentKind,
+				floor = header.Floor,
+				summary = header.Summary,
+				metadata = header.Metadata,
+				data = new
+				{
+					hostVersion = header.HostVersion,
+					incidentKind = header.IncidentKind,
+					floor = header.Floor,
+					summary = header.Summary,
+					metadata = header.Metadata
+				}
+			}, new JsonSerializerOptions { WriteIndented = false }));
+			foreach (string line in snapshot)
+			{
+				writer.WriteLine(line);
+			}
+			writer.Flush();
+		}
+		catch
+		{
+		}
+		try
+		{
+			RetainIncidentSnapshots(incidentDirectory, MaxRetainedIncidentSnapshots);
+		}
+		catch
+		{
+		}
+	}
+
+	internal static void RetainIncidentSnapshots(string incidentDirectory, int maxFiles = MaxRetainedIncidentSnapshots)
+	{
+		if (string.IsNullOrWhiteSpace(incidentDirectory) || maxFiles < 1 || !Directory.Exists(incidentDirectory))
+		{
+			return;
+		}
+		string[] files = Directory.GetFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly);
+		if (files.Length <= maxFiles)
+		{
+			return;
+		}
+		FileInfo[] array = new FileInfo[files.Length];
+		for (int i = 0; i < files.Length; i++)
+		{
+			array[i] = new FileInfo(files[i]);
+		}
+		Array.Sort(array, CompareNewestFirst);
+		for (int j = maxFiles; j < array.Length; j++)
+		{
+			try
+			{
+				array[j].Delete();
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	private sealed record IncidentSnapshotHeader(DateTime TimestampUtc, string HostVersion, string IncidentKind, int Floor, string Summary, object? Metadata);
 
 	public void Dispose()
 	{

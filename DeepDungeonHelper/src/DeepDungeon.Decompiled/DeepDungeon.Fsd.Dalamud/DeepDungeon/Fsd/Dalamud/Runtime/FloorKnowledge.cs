@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -95,6 +98,8 @@ internal sealed class FloorKnowledge
 	internal bool NativeIntuitionActive { get; private set; }
 
 	internal bool HoardAcquired { get; private set; }
+
+	internal HoardWorkDisposition HoardDisposition { get; private set; } = HoardWorkDisposition.Unknown;
 
 	internal int LatestHoardCount { get; private set; }
 
@@ -263,6 +268,10 @@ internal sealed class FloorKnowledge
 		}
 		ChatSaysHoard = hasHoard;
 		ChatSaysNoHoard = !hasHoard;
+		if (!hasHoard && !HoardAcquired && HoardDisposition == HoardWorkDisposition.Unknown)
+		{
+			HoardDisposition = HoardWorkDisposition.NoHoard;
+		}
 		Bump();
 		return true;
 	}
@@ -281,8 +290,26 @@ internal sealed class FloorKnowledge
 		if (!_inheritedWindowElapsed)
 		{
 			_inheritedWindowElapsed = true;
+			if (!HoardAcquired && HoardDisposition == HoardWorkDisposition.Unknown)
+			{
+				HoardDisposition = HoardWorkDisposition.NoHoard;
+			}
 			Bump();
 		}
+	}
+
+	internal bool MarkHoardAbandonedUnreachable()
+	{
+		if (HoardAcquired
+			|| HoardDisposition == HoardWorkDisposition.Acquired
+			|| HoardDisposition == HoardWorkDisposition.NoHoard
+			|| HoardDisposition == HoardWorkDisposition.AbandonedUnreachable)
+		{
+			return false;
+		}
+		HoardDisposition = HoardWorkDisposition.AbandonedUnreachable;
+		Bump();
+		return true;
 	}
 
 	internal bool ObserveHoardCount(int count)
@@ -308,6 +335,7 @@ internal sealed class FloorKnowledge
 		if (hoardIndicatorLifecycleDecision.MarkHoardOpened)
 		{
 			HoardAcquired = true;
+			HoardDisposition = HoardWorkDisposition.Acquired;
 			ExactHoardPosition = null;
 			ExactHoardRoomIndex = null;
 		}

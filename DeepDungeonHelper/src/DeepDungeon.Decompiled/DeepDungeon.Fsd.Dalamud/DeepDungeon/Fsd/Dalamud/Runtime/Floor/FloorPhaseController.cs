@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -369,7 +369,7 @@ public sealed class FloorPhaseController
 		_lastObjectEvidenceUnavailableAt = DateTime.MinValue;
 		_floorRuntime?.ResetPermissionBlocks();
 		_floorRuntime?.ResetEngagedTargetProgress();
-		_runRecorder = new DeepDungeonRunRecorder(BuildRecorderSessionName());
+		_runRecorder = new DeepDungeonRunRecorder(BuildRecorderSessionName(), _hostVersion);
 		try
 		{
 			_floorEvidenceJournal = new FloorEvidenceJournal(_floorEvidenceObserver);
@@ -1218,9 +1218,102 @@ public sealed class FloorPhaseController
 
 	internal void RecordReplayEvent(string eventType, object data)
 	{
-		if (_runRecorder != null)
+		DeepDungeonRunRecorder? runRecorder = _runRecorder;
+		if (runRecorder != null)
 		{
-			_runRecorder.Record(eventType, data);
+			runRecorder.Record(eventType, data);
+			HandleIncidentEvent(runRecorder, eventType, data);
+		}
+	}
+
+	private void HandleIncidentEvent(DeepDungeonRunRecorder runRecorder, string eventType, object data)
+	{
+		string? incidentKind = null;
+		string? summary = null;
+		bool stopped = false;
+		switch (eventType)
+		{
+		case "combat-attack-no-progress-exhausted":
+			incidentKind = "combat-attack-no-progress-exhausted";
+			summary = "目标长时间无伤害进度";
+			break;
+		case "hoard-abandoned":
+			incidentKind = "hoard-abandoned";
+			summary = "隐藏宝藏多次不可达";
+			break;
+		case "floor-no-progress":
+		{
+			string? action = ReadStringProperty(data, "action");
+			if (action == "Recalculate")
+			{
+				incidentKind = "floor-no-progress-recalculate";
+				summary = "短暂无有效目标，已重新规划路线";
+			}
+			else if (action == "Stop")
+			{
+				incidentKind = "floor-no-progress-stop";
+				summary = "长时间无有效目标";
+				stopped = true;
+			}
+			break;
+		}
+		}
+		if (incidentKind == null || summary == null)
+		{
+			return;
+		}
+		int floor = ReadIntProperty(data, "floor") ?? _floorRuntime?.Floor ?? _ctx?.Duty.Floor ?? 0;
+		if (!runRecorder.TryCaptureIncidentSnapshot(incidentKind, floor, summary, data))
+		{
+			return;
+		}
+		PrintIncidentNotice(floor, summary, stopped);
+	}
+
+	private static string? ReadStringProperty(object? value, string propertyName)
+	{
+		if (value == null)
+		{
+			return null;
+		}
+		try
+		{
+			return value.GetType().GetProperty(propertyName)?.GetValue(value) as string;
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static int? ReadIntProperty(object? value, string propertyName)
+	{
+		if (value == null)
+		{
+			return null;
+		}
+		try
+		{
+			object? propertyValue = value.GetType().GetProperty(propertyName)?.GetValue(value);
+			return propertyValue == null ? (int?)null : Convert.ToInt32(propertyValue);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static void PrintIncidentNotice(int floor, string summary, bool stopped)
+	{
+		string text = (stopped
+			? $"[深宫引路人] 第{floor}层检测到长时间无有效目标，已自动停止。现场精简日志已保存至 DeepDungeonRuns\\Incidents（也可点击插件内「导出日志」一键打包），方便的话欢迎发给作者排查。"
+			: $"[深宫引路人] 第{floor}层检测到{summary}，已自动处理并继续运行。现场精简日志已保存至 DeepDungeonRuns\\Incidents（也可点击插件内「导出日志」一键打包），方便的话欢迎发给作者排查。");
+		try
+		{
+			Service.Chat?.Print(text);
+		}
+		catch
+		{
 		}
 	}
 

@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -58,6 +58,8 @@ internal sealed class CoordPipeline
 	internal bool ChestInteractionProtected => _objectiveOp is OpenChestOp openChest && openChest.ProtectsCommit;
 
 	internal FloorObjectiveKind CurrentObjective => _objectiveOp?.Objective ?? FloorObjectiveKind.None;
+
+	internal bool HasObjectiveOperation => _objectiveOp != null;
 
 	internal FloorObjectiveKind SelectedObjective => _selectedObjective;
 
@@ -375,7 +377,7 @@ internal sealed class CoordPipeline
 		{
 			value = head.Value.Kind switch
 			{
-				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode), 
+				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode, _record), 
 				ObjectiveSiteKind.Passage => new ExitPassageOp(facts.PassageDestination ?? head.Value.Position, facts.Floor, (facts.PassageRoomIndex >= 0) ? facts.PassageRoomIndex : head.Value.RoomIndex, () => _lastFacts.PassageRoomCenter, () => _lastFacts.PassageDestination, () => _lastFacts.PassageActorPosition, head.Value.ActorId), 
 				ObjectiveSiteKind.Quota => new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage), 
 				_ => new SiteWorkOp(head.Value, headToken, () => sb.KnowledgeHoardAcquired), 

@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -115,6 +118,24 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	private string? _hoardObservationResult;
 
+	private readonly HoardAbandonPolicy _hoardAbandonPolicy = new HoardAbandonPolicy();
+
+	private bool _hoardAbandonMode;
+
+	private bool _hoardAbandonNormalMonsterFloor;
+
+	private bool _hoardAbandonPlayerAlive;
+
+	private bool _hoardAbandonInCombat;
+
+	private bool _hoardAbandonTransitioning;
+
+	private bool _hoardAbandonEvidenceValid;
+
+	private bool _hoardAbandonNoActiveChestOperation;
+
+	private string _lastHoardAbandonDecisionKey = string.Empty;
+
 	private PassageGoal? _selectedPassage;
 
 	internal bool CommitProtected { get; set; }
@@ -144,6 +165,17 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	internal string? BlockedWorkReason { get; private set; }
 
 	internal bool PassageSearchExhausted { get; private set; }
+
+	internal void SetHoardAbandonContext(bool hoardMode, bool normalMonsterFloor, bool playerAlive, bool inCombat, bool transitioning, bool evidenceValid, bool noActiveChestOperation)
+	{
+		_hoardAbandonMode = hoardMode;
+		_hoardAbandonNormalMonsterFloor = normalMonsterFloor;
+		_hoardAbandonPlayerAlive = playerAlive;
+		_hoardAbandonInCombat = inCombat;
+		_hoardAbandonTransitioning = transitioning;
+		_hoardAbandonEvidenceValid = evidenceValid;
+		_hoardAbandonNoActiveChestOperation = noActiveChestOperation;
+	}
 
 	internal static ObjectiveSiteDriver? Active { get; private set; }
 
@@ -267,6 +299,16 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		_dist = new RoomSitePlanner.RoomDistanceEstimator(_anchors, (int a, int b) => (!_roomPaths.TryGetValue((a, b), out List<int> value)) ? null : value);
+	}
+
+	internal static bool PassageSearchAllowedAfterHoardAbandon(bool passageOpen, bool inCombat, bool searchObligationsResolved, bool noOtherTreasureWork)
+	{
+		return ((passageOpen && !inCombat) & searchObligationsResolved) && noOtherTreasureWork;
+	}
+
+	internal static bool QuotaFallbackAllowedAfterHoardAbandon(bool passageOpen, bool inCombat, bool noOtherTreasureWork, bool huntMobs, bool quotaFailed)
+	{
+		return noOtherTreasureWork && (!passageOpen | inCombat) && huntMobs && !quotaFailed;
 	}
 
 	internal static string SiteKey(in ObjectiveSite s)
@@ -918,14 +960,95 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			flag2 = flag3;
 		}
 		bool flag9 = (flag2 | flag7) || (hoardEvidenceState == HoardEvidenceState.BlindSearch && num15 == 0);
-		fk.SearchObligationsResolved = flag9;
 		int num16 = list3.Count + list6.Count + num13;
-		if (num16 == 0 && (!passageOpen | inCombat) && _filter.HuntMobs && !_failedWorkKeys.ContainsKey("quota"))
+		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, _filter.HuntMobs, _failedWorkKeys.ContainsKey("quota")))
 		{
 			list2.Add(new ObjectiveSite(-1, ObjectiveSiteKind.Quota, -1, (ChasePositionProvider?.Invoke()).GetValueOrDefault(playerPos), ObjectiveSiteSource.RewardOf(ObjectiveSiteKind.Quota, FloorChestKind.Bronze), 10f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, "quota", 0uL));
 		}
+		bool hoardWorkAbandoned = fk.HoardDisposition == HoardWorkDisposition.AbandonedUnreachable;
+		HoardChestRetryEntry? abandonTarget = null;
+		bool targetExhaustedWithoutOtherChests = exactHoardPosition.HasValue
+			&& fk.HoardChestRetry.IsExhaustedTargetWithNoOtherTryableChests(exactHoardPosition.Value, out abandonTarget);
+		bool hoardDiscoveryConfirmed = exactHoardPosition.HasValue
+			&& hoardEvidenceState != HoardEvidenceState.BlindSearch
+			&& hoardEvidenceState != HoardEvidenceState.IntuitionPending;
+		bool noOtherTreasureWork = num16 == 0 && list4.Count == 0;
+		string targetKey = exactHoardPosition.HasValue
+			? FormattableString.Invariant($"hoard:{exactHoardPosition.Value.X:0.###}:{exactHoardPosition.Value.Y:0.###}:{exactHoardPosition.Value.Z:0.###}")
+			: string.Empty;
+		HoardAbandonConditions abandonConditions = new HoardAbandonConditions(
+			TargetKey: targetKey,
+			HoardMode: _hoardAbandonMode,
+			NormalMonsterFloor: _hoardAbandonNormalMonsterFloor,
+			HoardDiscoveryConfirmed: hoardDiscoveryConfirmed,
+			WaitingForIntuition: hoardEvidenceState == HoardEvidenceState.IntuitionPending || hoardEvidenceState == HoardEvidenceState.IntuitionWaitingForIndicator,
+			TargetExhaustedWithoutOtherChests: targetExhaustedWithoutOtherChests,
+			NoOtherTreasureWork: noOtherTreasureWork,
+			NoActiveChestOperation: _hoardAbandonNoActiveChestOperation,
+			PlayerAlive: _hoardAbandonPlayerAlive,
+			InCombat: _hoardAbandonInCombat,
+			Transitioning: _hoardAbandonTransitioning,
+			EvidenceValid: _hoardAbandonEvidenceValid);
+		HoardAbandonDecision abandonDecision = _hoardAbandonPolicy.Observe(in abandonConditions, DateTime.UtcNow);
+		if (abandonDecision == HoardAbandonDecision.Abandoned && !hoardWorkAbandoned && !fk.HoardAcquired && fk.MarkHoardAbandonedUnreachable())
+		{
+			hoardWorkAbandoned = true;
+			_record?.Invoke("hoard-abandoned", new
+			{
+				floor = dd->Floor,
+				entityId = abandonTarget?.EntityId ?? 0uL,
+				position = abandonTarget != null ? new { abandonTarget.Position.X, abandonTarget.Position.Y, abandonTarget.Position.Z } : null,
+				observationFailures = abandonTarget?.ObservationFailures ?? 0,
+				interactionFailures = abandonTarget?.InteractionFailures ?? 0,
+				failureReason = abandonTarget?.LastFailureReason ?? string.Empty,
+				reason = "hoard-target-retry-exhausted",
+				disposition = fk.HoardDisposition.ToString()
+			});
+		}
+		if (hoardWorkAbandoned)
+		{
+			flag9 = true;
+		}
+		fk.SearchObligationsResolved = flag9;
+		string decisionKey = string.Join("|",
+			abandonDecision,
+			abandonConditions.TargetKey,
+			abandonConditions.HoardMode,
+			abandonConditions.NormalMonsterFloor,
+			abandonConditions.HoardDiscoveryConfirmed,
+			abandonConditions.WaitingForIntuition,
+			abandonConditions.TargetExhaustedWithoutOtherChests,
+			abandonConditions.NoOtherTreasureWork,
+			abandonConditions.NoActiveChestOperation,
+			abandonConditions.PlayerAlive,
+			abandonConditions.InCombat,
+			abandonConditions.Transitioning,
+			abandonConditions.EvidenceValid,
+			hoardWorkAbandoned);
+		if (!string.Equals(decisionKey, _lastHoardAbandonDecisionKey, StringComparison.Ordinal))
+		{
+			_lastHoardAbandonDecisionKey = decisionKey;
+			_record?.Invoke("hoard-abandon-decision", new
+			{
+				floor = dd->Floor,
+				decision = abandonDecision.ToString(),
+				target = abandonConditions.TargetKey,
+				hoardMode = abandonConditions.HoardMode,
+				normalMonsterFloor = abandonConditions.NormalMonsterFloor,
+				hoardDiscovered = abandonConditions.HoardDiscoveryConfirmed,
+				waitingForIntuition = abandonConditions.WaitingForIntuition,
+				targetExhaustedWithoutOtherChests = abandonConditions.TargetExhaustedWithoutOtherChests,
+				noOtherTreasureWork = abandonConditions.NoOtherTreasureWork,
+				noActiveChestOperation = abandonConditions.NoActiveChestOperation,
+				playerAlive = abandonConditions.PlayerAlive,
+				inCombat = abandonConditions.InCombat,
+				transitioning = abandonConditions.Transitioning,
+				evidenceValid = abandonConditions.EvidenceValid,
+				abandoned = hoardWorkAbandoned
+			});
+		}
 		ObjectiveSite? objectiveSite = null;
-		bool flag10 = ((passageOpen && !inCombat) & flag9) && list3.Count == 0 && list6.Count == 0;
+		bool flag10 = PassageSearchAllowedAfterHoardAbandon(passageOpen, inCombat, flag9, list3.Count == 0 && list6.Count == 0);
 		PassageSearchExhausted = (flag10 && num16 == 0) & exhausted;
 		string text2;
 		if (flag10 && num16 == 0 && !passageGoal.HasValue)

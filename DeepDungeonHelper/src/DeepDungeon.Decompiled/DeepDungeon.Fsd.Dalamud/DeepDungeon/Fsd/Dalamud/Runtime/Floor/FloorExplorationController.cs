@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -97,6 +97,8 @@ internal sealed class FloorExplorationController : IDisposable
 	private static readonly TimeSpan ImmediateIntuitionSkipLogInterval = TimeSpan.FromSeconds(5.0);
 
 	private CoordPipeline? _coordPipeline;
+
+	private readonly FloorNoProgressWatchdog _floorNoProgressWatchdog = new FloorNoProgressWatchdog();
 
 	private RealNativeBoundary? _coordReal;
 
@@ -355,6 +357,7 @@ internal sealed class FloorExplorationController : IDisposable
 			Boss?.Dispose();
 			Items.Dispose();
 			ObjectEvidence.Dispose();
+			_floorNoProgressWatchdog.Reset();
 			_coordPipeline?.Reset();
 			_navigation?.Cancel();
 			_navigation?.Dispose();
@@ -724,6 +727,24 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		_normalActivity = new FloorActivity(_ctx?.Duty.PassageOpen ?? false, Service.Condition[ConditionFlag.InCombat]);
 		_siteSearch?.SetActivity(in _normalActivity);
+		RunContext abandonContext = _ctx;
+		if (abandonContext != null && _siteSearch != null)
+		{
+			bool noActiveChestOperation = !(_coordPipeline?.ChestInteractionProtected == true
+				|| _coordPipeline?.ActiveChestAttempt != null
+				|| _coordPipeline?.CurrentObjective == FloorObjectiveKind.OpenVisibleBandedChest);
+			_siteSearch.SetHoardAbandonContext(
+				hoardMode: abandonContext.FarmingPlan?.Mode == FarmingMode.Hoard,
+				normalMonsterFloor: Kind == FloorRuntimeKind.Normal
+					&& _phase == FloorPhase.FloorActive
+					&& abandonContext.Duty.CurrentFloorKind == DeepDungeonFloorKind.Mob
+					&& !abandonContext.Duty.IsBossFloor,
+				playerAlive: localPlayer != null && !localPlayer.IsDead,
+				inCombat: _normalActivity.InCombat,
+				transitioning: abandonContext.Duty.IsTransitioning || DutyState.IsClientTransitioning,
+				evidenceValid: ObjectEvidence.Current?.Available == true,
+				noActiveChestOperation: noActiveChestOperation);
+		}
 		_siteSearch?.Tick();
 		RunContext ctx = _ctx;
 		if (ctx != null && ctx.Knowledge.Floor?.WorkDecisionInitialized == true)
@@ -864,6 +885,72 @@ internal sealed class FloorExplorationController : IDisposable
 				bitmap = BitmapWindow(_navigation.CurrentBitmap, localPlayer.Position, 10f)
 			});
 		}
+		UpdateFloorNoProgressWatchdog(dd, localPlayer);
+	}
+
+	private unsafe void UpdateFloorNoProgressWatchdog(InstanceContentDeepDungeon* dd, IPlayerCharacter localPlayer)
+	{
+		RunContext context = _ctx;
+		if (context == null)
+		{
+			_floorNoProgressWatchdog.Reset();
+			return;
+		}
+		FloorKnowledge? floor = context.Knowledge.Floor;
+		bool floorActive = Kind == FloorRuntimeKind.Normal && _phase == FloorPhase.FloorActive;
+		bool objectiveNone = _coordPipeline?.CurrentObjective == FloorObjectiveKind.None;
+		bool operationAbsent = _coordPipeline?.HasObjectiveOperation != true
+			&& _coordPipeline?.CurrentEncounterOp == null;
+		bool navigating = _navigation?.InputEnabled == true
+			|| _navigation?.PlanningPending == true
+			|| _navigation?.NeedsSafetyPlan == true;
+		bool activeChestOperation = _coordPipeline?.ChestInteractionProtected == true
+			|| _coordPipeline?.ActiveChestAttempt != null;
+		bool waitingForIntuition = floor?.EvidenceState is HoardEvidenceState.IntuitionPending or HoardEvidenceState.IntuitionWaitingForIndicator;
+		bool evidenceValid = ObjectEvidence.Current?.Available == true;
+		int roomIndex = RoomGraph.GetLocalPlayerRoomIndex(dd);
+		FloorNoProgressConditions conditions = new FloorNoProgressConditions(
+			FloorActive: floorActive,
+			ObjectiveNone: objectiveNone,
+			OperationAbsent: operationAbsent,
+			InCombat: _normalActivity.InCombat,
+			PlayerAlive: localPlayer != null && !localPlayer.IsDead,
+			Transitioning: context.Duty.IsTransitioning || DutyState.IsClientTransitioning,
+			WaitingForIntuition: waitingForIntuition,
+			Navigating: navigating,
+			ActiveChestOperation: activeChestOperation,
+			EvidenceValid: evidenceValid,
+			RoomIndex: roomIndex);
+		FloorNoProgressAction action = _floorNoProgressWatchdog.Observe(in conditions, DateTime.UtcNow);
+		if (action == FloorNoProgressAction.None)
+		{
+			return;
+		}
+		double idleSeconds = _floorNoProgressWatchdog.IdleSeconds(DateTime.UtcNow);
+		RecordReplayEvent("floor-no-progress", new
+		{
+			floor = Floor,
+			action = action.ToString(),
+			idleSeconds,
+			room = roomIndex,
+			objective = _coordPipeline?.CurrentObjective.ToString(),
+			op = _coordPipeline?.HasObjectiveOperation,
+			inCombat = _normalActivity.InCombat,
+			navigating,
+			activeChestOperation,
+			waitingForIntuition,
+			evidenceValid
+		});
+		if (action == FloorNoProgressAction.Recalculate)
+		{
+			_siteSearch?.MarkRouteDirty();
+			return;
+		}
+		string text2 = "检测到连续 60 秒无目标、无操作、非战斗且非过图，已停止，等待人工接管。";
+		context.StatusLine = text2;
+		context.StatusIsError = true;
+		_setStatus(text2);
+		CancelActiveMovement();
 	}
 
 	internal void CancelCoordMovement()

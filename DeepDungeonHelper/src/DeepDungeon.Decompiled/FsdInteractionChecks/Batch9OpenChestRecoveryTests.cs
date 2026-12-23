@@ -1,0 +1,347 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Reflection;
+using System.Text.Json;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud;
+using DeepDungeon.Fsd.Dalamud.Coord;
+using DeepDungeon.Fsd.Dalamud.Runtime;
+using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using MasterPlayer.MechanicRuntime;
+using Xunit;
+
+namespace FsdInteractionChecks;
+
+public sealed class Batch9OpenChestRecoveryTests
+{
+	private static readonly DateTime T0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+	private static readonly Vector3 Chest = Vector3.Zero;
+
+	[Fact]
+	public void Fallback_direct_interaction_does_not_require_navigation_arrival()
+	{
+		List<(string Event, object Data)> events = new List<(string, object)>();
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Clear, CombatSight.Clear, hasYOffset: false),
+			AcceptOnInteract = true
+		};
+		OpenChestOp op = CreateOp(events);
+
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Clear, hasYOffset: false);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+
+		Assert.Equal(1, boundary.TryChestInteractCalls);
+		Assert.Null(op.Failure);
+		Assert.Null(op.Claim.Verb);
+		Assert.Equal(OpStatus.Succeeded, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.4), Authority()));
+		Assert.Contains(events, e => e.Event == "chest-interaction-gate");
+	}
+
+	[Fact]
+	public void Second_navigation_unreachable_after_real_displacement_enters_verify_instead_of_failing()
+	{
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Clear, CombatSight.Clear, hasYOffset: false),
+			AcceptOnInteract = true
+		};
+		OpenChestOp op = CreateOp();
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.5f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.25), boundary, inCombat: false, playerDead: false));
+		Assert.Null(op.Failure);
+
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Clear, hasYOffset: false);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+		Assert.Equal(1, boundary.TryChestInteractCalls);
+		Assert.Null(op.Failure);
+	}
+
+	[Fact]
+	public void Far_blocked_sight_triggers_temporary_zero_after_fallback_resample()
+	{
+		List<(string Event, object Data)> events = new List<(string, object)>();
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Blocked, CombatSight.Clear, hasYOffset: true, sightBlocked: true)
+		};
+		OpenChestOp op = CreateOp(events);
+
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		Assert.Equal(0, boundary.BeginTemporaryZeroOffsetCalls);
+
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Blocked, hasYOffset: true, sightBlocked: true);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+
+		Assert.Equal(1, boundary.BeginTemporaryZeroOffsetCalls);
+		Assert.Contains(events, e => e.Event == "chest-fallback-state");
+	}
+
+	[Fact]
+	public void Post_fallback_temp_zero_sync_step_then_direct_interact()
+	{
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Blocked, CombatSight.Clear, hasYOffset: true, sightBlocked: true),
+			NearbyPoint = new Vector3(0.45f, 0f, 0f),
+			AcceptOnInteract = true
+		};
+		OpenChestOp op = CreateOp();
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Blocked, hasYOffset: true, sightBlocked: true);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+
+		Assert.Equal(1, boundary.BeginTemporaryZeroOffsetCalls);
+		Assert.Equal(1, boundary.TryFindNearbyStandPointCalls);
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Clear, hasYOffset: false);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.45f, 0f, 0f)), boundary, T0.AddSeconds(0.4), Authority()));
+		Assert.Equal(1, boundary.TryChestInteractCalls);
+		Assert.Null(op.Failure);
+	}
+
+	[Fact]
+	public void Post_fallback_unknown_sight_waits_then_fails_without_hanging()
+	{
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Clear, CombatSight.Clear, hasYOffset: false)
+		};
+		OpenChestOp op = CreateOp();
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Unknown, CombatSight.Unknown, hasYOffset: false);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.7), Authority()));
+		Assert.Equal(OpStatus.Failed, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(1.1), Authority()));
+		Assert.Equal(FailureKind.Unreachable, op.Failure);
+	}
+
+	[Fact]
+	public void Post_fallback_blocked_sight_fails_and_releases_temporary_zero()
+	{
+		List<(string Event, object Data)> events = new List<(string, object)>();
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Clear, CombatSight.Blocked, hasYOffset: true)
+		};
+		OpenChestOp op = CreateOp(events);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		Assert.Equal(1, boundary.BeginTemporaryZeroOffsetCalls);
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Blocked, CombatSight.Blocked, hasYOffset: true, sightBlocked: true);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+
+		Assert.Equal(OpStatus.Failed, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(1.1), Authority()));
+		Assert.Equal(FailureKind.Unreachable, op.Failure);
+		Assert.Equal(1, boundary.EndTemporaryZeroOffsetCalls);
+		Assert.Contains(events, e => e.Event == "chest-interaction-gate");
+	}
+
+	[Fact]
+	public void Direct_interaction_wait_timeout_fails_unreachable_and_releases_temporary_zero()
+	{
+		List<(string Event, object Data)> events = new List<(string, object)>();
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Clear, CombatSight.Blocked, hasYOffset: true),
+			TimeoutSeconds = 0.2f,
+			AcceptOnInteract = false
+		};
+		OpenChestOp op = CreateOp(events);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(10.5f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Clear, hasYOffset: false);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.2), Authority()));
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(0.3), Authority()));
+		Assert.Equal(1, boundary.TryChestInteractCalls);
+
+		Assert.Equal(OpStatus.Failed, op.Tick(Facts(new Vector3(0.14f, 0f, 0f)), boundary, T0.AddSeconds(1.1), Authority()));
+		Assert.Equal(FailureKind.Unreachable, op.Failure);
+		Assert.Equal(1, boundary.EndTemporaryZeroOffsetCalls);
+		Assert.Contains(events, e => e.Event == "chest-interaction-gate"
+			&& JsonSerializer.Serialize(e.Data).Contains("direct-interact-timeout", StringComparison.Ordinal));
+	}
+
+	private static OpenChestOp CreateOp(List<(string Event, object Data)>? events = null)
+	{
+		return new OpenChestOp(
+			new ChestInteractionTarget(Chest, FloorChestKind.Banded),
+			default(SiteWorkToken),
+			1,
+			null,
+			null,
+			() => true,
+			record: events == null ? null : ((name, data) => events.Add((name, data))));
+	}
+
+	private static ChestPositionObservation Observation(Vector3 position, bool inRange, CombatSight normal, CombatSight offset, bool hasYOffset, bool sightBlocked = false)
+	{
+		return new ChestPositionObservation(
+			true,
+			false,
+			inRange,
+			sightBlocked || normal == CombatSight.Blocked || (hasYOffset && offset == CombatSight.Blocked),
+			1073751202uL,
+			position,
+			new NavigationRange(2f),
+			normal,
+			offset,
+			hasYOffset);
+	}
+
+	private static FloorFacts Facts(Vector3 playerPosition, bool inCombat = false, bool dead = false)
+	{
+		FloorObjectEvidenceSnapshot evidence = new FloorObjectEvidenceSnapshot(
+			Available: true,
+			Version: 1L,
+			RefreshSequence: 1L,
+			CapturedAtUtc: T0,
+			PlayerPosition: playerPosition,
+			ScannedObjectCount: 0,
+			Chests: Array.Empty<FloorChestEvidence>(),
+			HoardIndicators: Array.Empty<FloorHoardIndicatorEvidence>(),
+			SightTrapIndicators: Array.Empty<FloorObjectEvidence>(),
+			PassageActors: Array.Empty<FloorObjectEvidence>());
+		return new FloorFacts(1, 0, new Observation<int>(0, T0, 1L), playerPosition, ActorPose.Ordinary(playerPosition, dead, inCombat), inCombat, dead, false, evidence);
+	}
+
+	private static OpAuthority Authority()
+	{
+		return new OpAuthority(true, 0.1f, 0f);
+	}
+
+	private static NavigationRegionExhaustion CreateExhaustion(Vector3 target)
+	{
+		Type navigationGridType = typeof(NavigationRegionExhaustion).Assembly.GetType("MasterPlayer.MechanicRuntime.INavigationGrid", throwOnError: true)!;
+		ConstructorInfo constructor = typeof(NavigationRegionExhaustion).GetConstructor(
+			BindingFlags.Instance | BindingFlags.NonPublic,
+			null,
+			new[] { navigationGridType, typeof(Vector3), typeof(float), typeof(BitArray) },
+			null) ?? throw new InvalidOperationException("NavigationRegionExhaustion constructor unavailable.");
+		return (NavigationRegionExhaustion)constructor.Invoke(new object?[] { null, target, 0f, new BitArray(1) });
+	}
+
+	private sealed class FakeNativeBoundary : INativeBoundary
+	{
+		internal ChestPositionObservation Observation { get; set; }
+
+		internal bool AcceptOnInteract { get; set; }
+
+		internal float TimeoutSeconds { get; set; } = 30f;
+
+		internal Vector3? NearbyPoint { get; set; }
+
+		internal bool Accepted { get; private set; }
+
+		internal int BeginTemporaryZeroOffsetCalls { get; private set; }
+
+		internal int EndTemporaryZeroOffsetCalls { get; private set; }
+
+		internal int TryChestInteractCalls { get; private set; }
+
+		internal int ResetChestRegionCalls { get; private set; }
+
+		internal int TryFindNearbyStandPointCalls { get; private set; }
+
+		public SiteSearchBoundary? Search => null;
+
+		public NavResult Execute(IClaimVerb? verb)
+		{
+			return new NavResult(NavOutcome.Pending);
+		}
+
+		public NavOutcome Navigate(Vector3 dest, float arrivalRadius)
+		{
+			return NavOutcome.Pending;
+		}
+
+		public void CancelMovement()
+		{
+		}
+
+		public void ResetChestRegion()
+		{
+			ResetChestRegionCalls++;
+		}
+
+		public void BeginTemporaryZeroOffset()
+		{
+			BeginTemporaryZeroOffsetCalls++;
+		}
+
+		public void EndTemporaryZeroOffset()
+		{
+			EndTemporaryZeroOffsetCalls++;
+		}
+
+		public bool TryFindNearbyStandPoint(Vector3 playerPosition, Vector3 chestPosition, float minDistance, float maxDistance, out Vector3 point)
+		{
+			TryFindNearbyStandPointCalls++;
+			if (NearbyPoint.HasValue)
+			{
+				point = NearbyPoint.Value;
+				return true;
+			}
+			point = default;
+			return false;
+		}
+
+		public bool IsChestAccepted(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence, out ChestLifecycleSnapshot snapshot)
+		{
+			snapshot = default;
+			return Accepted;
+		}
+
+		public bool IsChestTargetMissing(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence)
+		{
+			return false;
+		}
+
+		public bool TryChestInteract(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot evidence, out ChestLifecycleSnapshot snapshot, out bool retry)
+		{
+			TryChestInteractCalls++;
+			Accepted = AcceptOnInteract;
+			snapshot = default;
+			retry = false;
+			return true;
+		}
+
+		public float ChestOpenTimeoutSeconds(ChestInteractionTarget waypoint)
+		{
+			return TimeoutSeconds;
+		}
+
+		public bool CanStartChest(ChestInteractionAttempt attempt)
+		{
+			return true;
+		}
+
+		public ChestPositionObservation ObserveChestPosition(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence)
+		{
+			return Observation;
+		}
+
+		public EnemyChaseTarget? ChaseTarget(Vector3 playerPos, bool allowNewTargets)
+		{
+			return null;
+		}
+	}
+}

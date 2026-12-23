@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -515,6 +518,27 @@ internal sealed class HoardChestRetryTracker
 			return false;
 		}
 		entry.MarkCancelled(reason, now, historical);
+		return true;
+	}
+
+	internal bool IsExhaustedTargetWithNoOtherTryableChests(Vector3 targetPosition, out HoardChestRetryEntry? target)
+	{
+		target = Find(targetPosition);
+		if (target == null || !target.IsExhausted)
+		{
+			return false;
+		}
+		foreach (HoardChestRetryEntry entry in _entries)
+		{
+			if (ReferenceEquals(entry, target))
+			{
+				continue;
+			}
+			if (!entry.IsResolvedOrExhausted && !entry.IsHistoricalCancelled)
+			{
+				return false;
+			}
+		}
 		return true;
 	}
 

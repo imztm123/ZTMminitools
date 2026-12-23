@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
@@ -29,6 +29,17 @@ internal sealed class OpenChestOp : FloorOperation
 
 	private const float FallbackDisplacementThreshold = 0.15f;
 
+	private const float PostFallbackVerifyTimeoutSeconds = 0.8f;
+
+	private enum RecoveryPhase
+	{
+		Normal,
+		FallbackMoving,
+		PostFallbackVerify,
+		DirectInteract,
+		Exhausted
+	}
+
 	private readonly ChestInteractionTarget _waypoint;
 
 	private readonly ChestInteractionAttempt _attempt;
@@ -37,13 +48,31 @@ internal sealed class OpenChestOp : FloorOperation
 
 	private readonly Func<bool>? _hoardMode;
 
+	private readonly Action<string, object>? _record;
+
 	private readonly NavigateOp _waypointNav;
 
 	private NavigateOp? _unreachableFallbackNav;
 
 	private DateTime _unreachableFallbackStartedAtUtc;
 
-	private bool _unreachableFallbackUsed;
+	private RecoveryPhase _recoveryPhase;
+
+	private DateTime _postFallbackVerifyStartedAtUtc;
+
+	private bool _postFallbackTemporaryZeroAttempted;
+
+	private bool _postVerifyZeroOffsetSyncStepUsed;
+
+	private NavigateOp? _postVerifyMicroStepNav;
+
+	private DateTime _postVerifyMicroStepStartedAtUtc;
+
+	private string _lastTemporaryZeroOffsetReason = "not-evaluated";
+
+	private string _lastInteractionGateKey = string.Empty;
+
+	private string _lastFallbackStateKey = string.Empty;
 
 	private float _lastObservedChestRange = 2f;
 
@@ -107,13 +136,14 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 	}
 
-	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null)
+	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null, Action<string, object>? record = null)
 		: base(FloorObjectiveKind.OpenVisibleBandedChest, 10, maxAttempts)
 	{
 		_waypoint = waypoint;
 		Token = token;
 		_hoardChest = hoardChest;
 		_hoardMode = hoardMode;
+		_record = record;
 		_hoardChest?.ReopenIfCancelled();
 		_attempt = new ChestInteractionAttempt(waypoint)
 		{
@@ -139,6 +169,14 @@ internal sealed class OpenChestOp : FloorOperation
 	{
 		_unreachableFallbackNav = null;
 		_unreachableFallbackStartedAtUtc = default(DateTime);
+		_recoveryPhase = RecoveryPhase.Normal;
+		_postFallbackVerifyStartedAtUtc = default(DateTime);
+		_postFallbackTemporaryZeroAttempted = false;
+		_postVerifyZeroOffsetSyncStepUsed = false;
+		_postVerifyMicroStepNav = null;
+		_postVerifyMicroStepStartedAtUtc = default(DateTime);
+		_lastInteractionGateKey = string.Empty;
+		_lastFallbackStateKey = string.Empty;
 		_lastObservedChestPosition = null;
 		EndTemporaryZeroOffset();
 		_hoardChest?.MarkInactive();
@@ -158,55 +196,122 @@ internal sealed class OpenChestOp : FloorOperation
 	internal bool OnNavUnreachable(NavigationRegionExhaustion exhaustion, DateTime now, INativeBoundary? native, bool inCombat, bool playerDead)
 	{
 		Exhaustion = exhaustion;
-		if (_unreachableFallbackUsed)
+		GetChestPosition(out Vector3 chestPosition, out Vector3 playerPosition);
+		if (_recoveryPhase == RecoveryPhase.Normal)
 		{
+			TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
+			_recoveryPhase = RecoveryPhase.FallbackMoving;
+			_postFallbackVerifyStartedAtUtc = default(DateTime);
+			_postFallbackTemporaryZeroAttempted = false;
+			Vector3 fallbackTarget;
+			float fallbackRadius;
+			float distanceToChest = Vector3.Distance(playerPosition, chestPosition);
+			if (distanceToChest > NearChestThreshold)
+			{
+				fallbackTarget = chestPosition;
+				fallbackRadius = NearChestFallbackRadius;
+			}
+			else if (native != null && native.TryFindNearbyStandPoint(playerPosition, chestPosition, NearbyStandMinDistance, NearbyStandMaxDistance, out Vector3 nearbyPoint))
+			{
+				fallbackTarget = nearbyPoint;
+				fallbackRadius = 0.1f;
+			}
+			else
+			{
+				fallbackTarget = chestPosition;
+				fallbackRadius = 0.1f;
+			}
+			_fallbackStartPosition = playerPosition;
+			_unreachableFallbackNav = new NavigateOp(fallbackTarget, OpPriority, 1, fallbackRadius);
+			_unreachableFallbackStartedAtUtc = now;
+			RecordFallbackState("nav-unreachable-start", playerPosition, chestPosition);
+			return true;
+		}
+		if (_recoveryPhase == RecoveryPhase.FallbackMoving)
+		{
+			bool moved = Vector3.Distance(playerPosition, _fallbackStartPosition) >= FallbackDisplacementThreshold;
 			_unreachableFallbackNav = null;
 			_unreachableFallbackStartedAtUtc = default(DateTime);
 			Claim = MoveClaim.None;
-			Failure = FailureKind.Unreachable;
-			EndTemporaryZeroOffset();
-			return false;
+			if (!moved)
+			{
+				Failure = FailureKind.Unreachable;
+				_recoveryPhase = RecoveryPhase.Exhausted;
+				EndTemporaryZeroOffset();
+				RecordFallbackState("fallback-unreachable-without-displacement", playerPosition, chestPosition);
+				return false;
+			}
+			_recoveryPhase = RecoveryPhase.PostFallbackVerify;
+			_postFallbackVerifyStartedAtUtc = now;
+			_postFallbackTemporaryZeroAttempted = false;
+			native?.ResetChestRegion();
+			RecordFallbackState("fallback-unreachable-verify", playerPosition, chestPosition);
+			return true;
 		}
-		TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
-		_unreachableFallbackUsed = true;
-		Vector3 chestPosition = _lastObservedChestPosition ?? _waypoint.Position;
-		Vector3 fallbackTarget;
-		float fallbackRadius;
-		float distanceToChest = Vector3.Distance(_lastPlayerPosition, chestPosition);
-		if (distanceToChest > NearChestThreshold)
+		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify || _recoveryPhase == RecoveryPhase.DirectInteract)
 		{
-			fallbackTarget = chestPosition;
-			fallbackRadius = NearChestFallbackRadius;
+			return true;
 		}
-		else if (native != null && native.TryFindNearbyStandPoint(_lastPlayerPosition, chestPosition, NearbyStandMinDistance, NearbyStandMaxDistance, out Vector3 nearbyPoint))
-		{
-			fallbackTarget = nearbyPoint;
-			fallbackRadius = 0.1f;
-		}
-		else
-		{
-			fallbackTarget = chestPosition;
-			fallbackRadius = 0.1f;
-		}
-		_fallbackStartPosition = _lastPlayerPosition;
-		_unreachableFallbackNav = new NavigateOp(fallbackTarget, OpPriority, 1, fallbackRadius);
-		_unreachableFallbackStartedAtUtc = now;
-		return true;
+		return false;
 	}
 
-	private void TryBeginTemporaryZeroOffset(INativeBoundary? native, bool inCombat, bool playerDead)
+	private bool TryBeginTemporaryZeroOffset(INativeBoundary? native, bool inCombat, bool playerDead)
 	{
-		if (native == null || inCombat || playerDead || _waypoint.Kind != FloorChestKind.Banded || !(_hoardMode?.Invoke() ?? false))
+		if (native == null)
 		{
-			return;
+			_lastTemporaryZeroOffsetReason = "native-unavailable";
+			return false;
 		}
-		if (!_lastChestObservation.Available || !_lastChestObservation.HasYOffset || _lastChestObservation.NormalSight != CombatSight.Clear || _lastChestObservation.OffsetSight == CombatSight.Clear)
+		if (inCombat)
 		{
-			return;
+			_lastTemporaryZeroOffsetReason = "in-combat";
+			return false;
+		}
+		if (playerDead)
+		{
+			_lastTemporaryZeroOffsetReason = "player-dead";
+			return false;
+		}
+		if (_waypoint.Kind != FloorChestKind.Banded)
+		{
+			_lastTemporaryZeroOffsetReason = "not-banded";
+			return false;
+		}
+		if (!(_hoardMode?.Invoke() ?? false))
+		{
+			_lastTemporaryZeroOffsetReason = "not-hoard-mode";
+			return false;
+		}
+		if (_temporaryZeroOffsetRequested)
+		{
+			_lastTemporaryZeroOffsetReason = "already-active";
+			return false;
+		}
+		if (!_lastChestObservation.Available)
+		{
+			_lastTemporaryZeroOffsetReason = "observation-unavailable";
+			return false;
+		}
+		if (!_lastChestObservation.HasYOffset)
+		{
+			_lastTemporaryZeroOffsetReason = "no-y-offset";
+			return false;
+		}
+		if (_lastChestObservation.NormalSight != CombatSight.Clear)
+		{
+			_lastTemporaryZeroOffsetReason = "normal-sight-" + _lastChestObservation.NormalSight;
+			return false;
+		}
+		if (_lastChestObservation.OffsetSight == CombatSight.Clear)
+		{
+			_lastTemporaryZeroOffsetReason = "offset-sight-clear";
+			return false;
 		}
 		_temporaryZeroOffsetNative = native;
 		_temporaryZeroOffsetRequested = true;
+		_lastTemporaryZeroOffsetReason = "activated";
 		native.BeginTemporaryZeroOffset();
+		return true;
 	}
 
 	private void EndTemporaryZeroOffset()
@@ -218,12 +323,15 @@ internal sealed class OpenChestOp : FloorOperation
 		_temporaryZeroOffsetRequested = false;
 		_temporaryZeroOffsetNative?.EndTemporaryZeroOffset();
 		_temporaryZeroOffsetNative = null;
+		_lastTemporaryZeroOffsetReason = "ended";
 	}
 
 	private void StopUnreachableFallback()
 	{
 		_unreachableFallbackNav = null;
 		_unreachableFallbackStartedAtUtc = default(DateTime);
+		_recoveryPhase = RecoveryPhase.Exhausted;
+		_postFallbackVerifyStartedAtUtc = default(DateTime);
 		Claim = MoveClaim.None;
 		Failure = FailureKind.Unreachable;
 		EndTemporaryZeroOffset();
@@ -238,6 +346,10 @@ internal sealed class OpenChestOp : FloorOperation
 
 	internal override void OnNavFailed(DateTime now)
 	{
+		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify || _recoveryPhase == RecoveryPhase.DirectInteract)
+		{
+			return;
+		}
 		EndTemporaryZeroOffset();
 		if (_unreachableFallbackNav != null && Claim.Verb is GoToVerb)
 		{
@@ -325,6 +437,7 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		if (Failure.HasValue)
 		{
+			_recoveryPhase = RecoveryPhase.Exhausted;
 			EndTemporaryZeroOffset();
 			return OpStatus.Failed;
 		}
@@ -368,7 +481,9 @@ internal sealed class OpenChestOp : FloorOperation
 			}
 			if ((now - _unreachableFallbackStartedAtUtc).TotalSeconds >= FallbackTimeoutSeconds)
 			{
+				Vector3 chestPosition = _lastObservedChestPosition ?? _waypoint.Position;
 				StopUnreachableFallback();
+				RecordFallbackState("fallback-timeout", facts.PlayerPosition, chestPosition);
 				return OpStatus.Failed;
 			}
 			OpStatus fallbackStatus = _unreachableFallbackNav.Tick(in facts, native, now, in authority);
@@ -381,15 +496,23 @@ internal sealed class OpenChestOp : FloorOperation
 				if (!moved)
 				{
 					Failure = FailureKind.Unreachable;
+					_recoveryPhase = RecoveryPhase.Exhausted;
 					EndTemporaryZeroOffset();
+					RecordFallbackState("fallback-no-displacement", facts.PlayerPosition, _lastObservedChestPosition ?? _waypoint.Position);
 					return OpStatus.Failed;
 				}
+				_recoveryPhase = RecoveryPhase.PostFallbackVerify;
+				_postFallbackVerifyStartedAtUtc = now;
+				_postFallbackTemporaryZeroAttempted = false;
 				native.ResetChestRegion();
+				RecordFallbackState("fallback-arrived-verify", facts.PlayerPosition, _lastObservedChestPosition ?? _waypoint.Position);
 				return OpStatus.Running;
 			}
 			if (fallbackStatus == OpStatus.Failed || _unreachableFallbackNav.Failure.HasValue)
 			{
+				Vector3 chestPosition = _lastObservedChestPosition ?? _waypoint.Position;
 				StopUnreachableFallback();
+				RecordFallbackState("fallback-failed", facts.PlayerPosition, chestPosition);
 				return OpStatus.Failed;
 			}
 			Claim = _unreachableFallbackNav.Claim;
@@ -397,6 +520,30 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		ChestPositionObservation chestPositionObservation = native.ObserveChestPosition(_attempt, facts.Evidence);
 		_lastChestObservation = chestPositionObservation;
+		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify)
+		{
+			OpStatus? microStepStatus = TickPostVerifyMicroStep(in facts, native, now, in authority);
+			if (microStepStatus.HasValue)
+			{
+				return microStepStatus.Value;
+			}
+			OpStatus? verifyStatus = VerifyPostFallback(facts, native, chestPositionObservation, arrived, now);
+			if (verifyStatus.HasValue)
+			{
+				return verifyStatus.Value;
+			}
+		}
+		if (_recoveryPhase == RecoveryPhase.DirectInteract
+			&& (!chestPositionObservation.Available
+				|| !chestPositionObservation.InRange
+				|| !IsDirectInteractionSightSafe(chestPositionObservation)))
+		{
+			Failure = FailureKind.Unreachable;
+			_recoveryPhase = RecoveryPhase.Exhausted;
+			EndTemporaryZeroOffset();
+			RecordInteractionGate(facts, chestPositionObservation, arrivedMatched: false, "reject", "direct-phase-invalid");
+			return OpStatus.Failed;
+		}
 		if (chestPositionObservation.Available)
 		{
 			_lastObservedChestRange = chestPositionObservation.Range.Radius;
@@ -441,12 +588,23 @@ internal sealed class OpenChestOp : FloorOperation
 			return opStatus;
 		}
 		ChestTargetVerb chestTargetVerb = new ChestTargetVerb(chestPositionObservation.GameObjectId, chestPositionObservation.Position, chestPositionObservation.Range);
-		Claim = new MoveClaim(Priority, chestTargetVerb, -1L);
+		bool directInteract = _recoveryPhase == RecoveryPhase.DirectInteract
+			&& IsDirectInteractionSightSafe(chestPositionObservation);
+		Claim = directInteract ? MoveClaim.None : new MoveClaim(Priority, chestTargetVerb, -1L);
 		ChestTargetVerb? chestTargetVerb2 = arrived;
 		ChestTargetVerb chestTargetVerb3 = chestTargetVerb;
-		if (!chestTargetVerb2.HasValue || chestTargetVerb2.GetValueOrDefault() != chestTargetVerb3 || !chestPositionObservation.InRange || chestPositionObservation.SightBlocked)
+		bool arrivedMatched = chestTargetVerb2.HasValue && chestTargetVerb2.GetValueOrDefault() == chestTargetVerb3;
+		bool interactionGateOpen = (arrivedMatched || directInteract)
+			&& chestPositionObservation.InRange
+			&& !chestPositionObservation.SightBlocked
+			&& (!directInteract || IsDirectInteractionSightSafe(chestPositionObservation));
+		if (directInteract)
 		{
-			if (chestPositionObservation.WaitingForReply && OpenTimedOut(native, now))
+			RecordInteractionGate(facts, chestPositionObservation, arrivedMatched, "allow", "direct-interact-verified");
+		}
+		if (!interactionGateOpen)
+		{
+			if (chestPositionObservation.WaitingForReply && OpenTimedOutForDirect(native, facts, chestPositionObservation, arrivedMatched, now))
 			{
 				EndTemporaryZeroOffset();
 				return OpStatus.Failed;
@@ -474,7 +632,7 @@ internal sealed class OpenChestOp : FloorOperation
 			_openWaitSince += now - _awaySince;
 			_awaySince = default;
 		}
-		if (OpenTimedOut(native, now))
+		if (OpenTimedOutForDirect(native, facts, chestPositionObservation, arrivedMatched, now))
 		{
 			EndTemporaryZeroOffset();
 			return OpStatus.Failed;
@@ -511,6 +669,202 @@ internal sealed class OpenChestOp : FloorOperation
 			break;
 		}
 		return OpStatus.Running;
+	}
+
+	private OpStatus? TickPostVerifyMicroStep(in FloorFacts facts, INativeBoundary native, DateTime now, in OpAuthority authority)
+	{
+		NavigateOp? microStep = _postVerifyMicroStepNav;
+		if (microStep == null)
+		{
+			return null;
+		}
+		if ((now - _postVerifyMicroStepStartedAtUtc).TotalSeconds >= PostFallbackVerifyTimeoutSeconds)
+		{
+			_postVerifyMicroStepNav = null;
+			_postVerifyMicroStepStartedAtUtc = default(DateTime);
+			Claim = MoveClaim.None;
+			RecordFallbackState("post-fallback-sync-step-timeout", facts.PlayerPosition, _lastObservedChestPosition ?? _waypoint.Position);
+			return null;
+		}
+		OpStatus status = microStep.Tick(in facts, native, now, in authority);
+		if (status == OpStatus.Succeeded)
+		{
+			_postVerifyMicroStepNav = null;
+			_postVerifyMicroStepStartedAtUtc = default(DateTime);
+			Claim = MoveClaim.None;
+			RecordFallbackState("post-fallback-sync-step-arrived", facts.PlayerPosition, _lastObservedChestPosition ?? _waypoint.Position);
+			return null;
+		}
+		if (status == OpStatus.Failed || microStep.Failure.HasValue)
+		{
+			_postVerifyMicroStepNav = null;
+			_postVerifyMicroStepStartedAtUtc = default(DateTime);
+			Claim = MoveClaim.None;
+			RecordFallbackState("post-fallback-sync-step-failed", facts.PlayerPosition, _lastObservedChestPosition ?? _waypoint.Position);
+			return null;
+		}
+		Claim = microStep.Claim;
+		return OpStatus.Running;
+	}
+
+	private OpStatus? VerifyPostFallback(in FloorFacts facts, INativeBoundary native, in ChestPositionObservation observation, ChestTargetVerb? arrived, DateTime now)
+	{
+		Vector3 chestPosition = observation.Available ? observation.Position : (_lastObservedChestPosition ?? _waypoint.Position);
+		if (_postFallbackVerifyStartedAtUtc == default(DateTime))
+		{
+			_postFallbackVerifyStartedAtUtc = now;
+		}
+		bool arrivedMatched = arrived.HasValue
+			&& observation.Available
+			&& arrived.Value.TargetId == observation.GameObjectId;
+		bool inRange = observation.Available && observation.InRange;
+		bool sightBlocked = observation.Available
+			&& (observation.SightBlocked || observation.NormalSight == CombatSight.Blocked);
+		bool sightUnknown = observation.Available
+			&& (observation.NormalSight == CombatSight.Unknown
+				|| (observation.HasYOffset && observation.OffsetSight == CombatSight.Unknown));
+		bool directSafe = observation.Available
+			&& inRange
+			&& !sightBlocked
+			&& !sightUnknown
+			&& IsDirectInteractionSightSafe(observation);
+		if (directSafe)
+		{
+			_recoveryPhase = RecoveryPhase.DirectInteract;
+			RecordInteractionGate(facts, observation, arrivedMatched, "allow", "post-fallback-verified");
+			RecordFallbackState("post-fallback-direct-interact", facts.PlayerPosition, chestPosition);
+			return null;
+		}
+		if (!_temporaryZeroOffsetRequested && !_postFallbackTemporaryZeroAttempted
+			&& TryBeginTemporaryZeroOffset(native, facts.InCombat, facts.PlayerDead))
+		{
+			_postFallbackTemporaryZeroAttempted = true;
+			native.ResetChestRegion();
+			RecordFallbackState("post-fallback-temp-zero", facts.PlayerPosition, chestPosition);
+			RecordInteractionGate(facts, observation, arrivedMatched, "wait", "post-fallback-temp-zero-activated");
+			if (!_postVerifyZeroOffsetSyncStepUsed
+				&& native.TryFindNearbyStandPoint(facts.PlayerPosition, chestPosition, NearbyStandMinDistance, NearbyStandMaxDistance, out Vector3 nearbyPoint))
+			{
+				_postVerifyZeroOffsetSyncStepUsed = true;
+				_postVerifyMicroStepNav = new NavigateOp(nearbyPoint, OpPriority, 1, 0.1f);
+				_postVerifyMicroStepStartedAtUtc = now;
+				Claim = MoveClaim.None;
+				RecordFallbackState("post-fallback-zero-offset-sync-step", facts.PlayerPosition, chestPosition);
+			}
+			return OpStatus.Running;
+		}
+		double elapsed = (now - _postFallbackVerifyStartedAtUtc).TotalSeconds;
+		if (sightBlocked && !_temporaryZeroOffsetRequested)
+		{
+			Failure = FailureKind.Unreachable;
+			_recoveryPhase = RecoveryPhase.Exhausted;
+			EndTemporaryZeroOffset();
+			RecordInteractionGate(facts, observation, arrivedMatched, "reject", "post-fallback-sight-blocked");
+			RecordFallbackState("post-fallback-rejected-blocked", facts.PlayerPosition, chestPosition);
+			return OpStatus.Failed;
+		}
+		if (elapsed >= PostFallbackVerifyTimeoutSeconds)
+		{
+			Failure = FailureKind.Unreachable;
+			_recoveryPhase = RecoveryPhase.Exhausted;
+			EndTemporaryZeroOffset();
+			string reason = sightBlocked ? "post-fallback-timeout-blocked"
+				: (sightUnknown ? "post-fallback-timeout-sight-unknown"
+					: (inRange ? "post-fallback-timeout-sight" : "post-fallback-timeout-out-of-range"));
+			RecordInteractionGate(facts, observation, arrivedMatched, "reject", reason);
+			RecordFallbackState("post-fallback-rejected-timeout", facts.PlayerPosition, chestPosition);
+			return OpStatus.Failed;
+		}
+		string waitReason = sightBlocked ? "post-fallback-blocked-wait"
+			: (sightUnknown ? "post-fallback-sight-unknown"
+				: (inRange ? "post-fallback-sight-wait" : "post-fallback-out-of-range"));
+		RecordInteractionGate(facts, observation, arrivedMatched, "wait", waitReason);
+		RecordFallbackState("post-fallback-wait", facts.PlayerPosition, chestPosition);
+		return OpStatus.Running;
+	}
+
+	private static bool IsDirectInteractionSightSafe(in ChestPositionObservation observation)
+	{
+		if (!observation.Available || observation.SightBlocked)
+		{
+			return false;
+		}
+		if (observation.NormalSight != CombatSight.Clear)
+		{
+			return false;
+		}
+		if (observation.HasYOffset && observation.OffsetSight != CombatSight.Clear)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	private void GetChestPosition(out Vector3 chestPosition, out Vector3 playerPosition)
+	{
+		chestPosition = _lastObservedChestPosition ?? _waypoint.Position;
+		playerPosition = _lastPlayerPosition;
+	}
+
+	private void RecordFallbackState(string reason, Vector3 playerPosition, Vector3 chestPosition)
+	{
+		if (_record == null)
+		{
+			return;
+		}
+		string key = $"{_recoveryPhase}|{reason}|{_temporaryZeroOffsetRequested}";
+		if (string.Equals(key, _lastFallbackStateKey, StringComparison.Ordinal))
+		{
+			return;
+		}
+		_lastFallbackStateKey = key;
+		_record("chest-fallback-state", new
+		{
+			chestId = _lastChestObservation.Available ? _lastChestObservation.GameObjectId : _attempt.EntityId,
+			phase = _recoveryPhase.ToString(),
+			reason,
+			temporaryZeroOffset = _temporaryZeroOffsetRequested,
+			temporaryZeroOffsetReason = _lastTemporaryZeroOffsetReason,
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			normalSight = _lastChestObservation.NormalSight.ToString(),
+			offsetSight = _lastChestObservation.OffsetSight.ToString(),
+			startDistance = Vector3.Distance(_fallbackStartPosition, chestPosition),
+			endDistance = Vector3.Distance(playerPosition, chestPosition),
+			displacement = Vector3.Distance(playerPosition, _fallbackStartPosition)
+		});
+	}
+
+	private void RecordInteractionGate(in FloorFacts facts, in ChestPositionObservation observation, bool arrivedMatched, string decision, string reason)
+	{
+		if (_record == null)
+		{
+			return;
+		}
+		string key = string.Join("|",
+			decision,
+			reason,
+			observation.InRange,
+			observation.SightBlocked,
+			observation.NormalSight,
+			observation.OffsetSight,
+			arrivedMatched);
+		if (string.Equals(key, _lastInteractionGateKey, StringComparison.Ordinal))
+		{
+			return;
+		}
+		_lastInteractionGateKey = key;
+		_record("chest-interaction-gate", new
+		{
+			chestId = observation.Available ? observation.GameObjectId : _attempt.EntityId,
+			distance = Vector3.Distance(facts.PlayerPosition, observation.Position),
+			inRange = observation.InRange,
+			sightBlocked = observation.SightBlocked,
+			normalSight = observation.NormalSight.ToString(),
+			offsetSight = observation.OffsetSight.ToString(),
+			arrivedMatched,
+			decision,
+			reason
+		});
 	}
 
 	private static HoardInterruptionFlags BuildInterruptionFlags(in FloorFacts facts, in OpAuthority authority)
@@ -574,6 +928,14 @@ internal sealed class OpenChestOp : FloorOperation
 			{
 				_unreachableFallbackStartedAtUtc += timeSpan;
 			}
+			if (_postFallbackVerifyStartedAtUtc != default(DateTime))
+			{
+				_postFallbackVerifyStartedAtUtc += timeSpan;
+			}
+			if (_postVerifyMicroStepStartedAtUtc != default(DateTime))
+			{
+				_postVerifyMicroStepStartedAtUtc += timeSpan;
+			}
 		}
 	}
 
@@ -628,6 +990,21 @@ internal sealed class OpenChestOp : FloorOperation
 		return true;
 	}
 
+	private bool OpenTimedOutForDirect(INativeBoundary native, in FloorFacts facts, in ChestPositionObservation observation, bool arrivedMatched, DateTime now)
+	{
+		bool wasDirect = _recoveryPhase == RecoveryPhase.DirectInteract;
+		if (!OpenTimedOut(native, now))
+		{
+			return false;
+		}
+		if (wasDirect)
+		{
+			RecordInteractionGate(facts, observation, arrivedMatched, "reject", "direct-interact-timeout");
+			RecordFallbackState("direct-interact-timeout", facts.PlayerPosition, observation.Available ? observation.Position : (_lastObservedChestPosition ?? _waypoint.Position));
+		}
+		return true;
+	}
+
 	private bool OpenTimedOut(INativeBoundary native, DateTime now)
 	{
 		if (_pauseStartedAtUtc != default(DateTime))
@@ -638,7 +1015,11 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			return false;
 		}
-		Failure = FailureKind.Terminal;
+		Failure = _recoveryPhase == RecoveryPhase.DirectInteract ? FailureKind.Unreachable : FailureKind.Terminal;
+		if (_recoveryPhase == RecoveryPhase.DirectInteract)
+		{
+			_recoveryPhase = RecoveryPhase.Exhausted;
+		}
 		return true;
 	}
 }
