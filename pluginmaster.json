@@ -5,12 +5,12 @@
         "InternalName": "vnavmesh",
         "Punchline": "中文导航、智能脱困和双 IPC 兼容。",
         "Description": "基于 vnavmesh 的中文增强版，支持智能脱困、混合寻路及 Navex IPC 兼容。只启用一个导航插件。兼容功能会修改 OmenTools 运行时代码，切换版本需重启游戏。来源及许可见随包说明。",
-        "AssemblyVersion": "1.2.3.19",
+        "AssemblyVersion": "1.2.3.20",
         "ApplicableVersion": "any",
         "DalamudApiLevel": 15,
         "RepoUrl": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN",
-        "DownloadLinkInstall": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.19/vnavmesh-1.2.3.19.zip",
-        "DownloadLinkUpdate": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.19/vnavmesh-1.2.3.19.zip",
+        "DownloadLinkInstall": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.20/vnavmesh-1.2.3.20.zip",
+        "DownloadLinkUpdate": "https://github.com/imztm123/ffxiv_vnavmesh-unstuck-CN/releases/download/v1.2.3.20/vnavmesh-1.2.3.20.zip",
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ffxiv_vnavmesh-unstuck-CN/main/icon.png",
         "Tags": [
             "navmesh",
@@ -21,9 +21,9 @@
             "utility"
         ],
         "LoadPriority": 0,
-        "LastUpdate": "1797998058",
+        "LastUpdate": "1798001226",
         "DownloadCount": 0,
-        "Changelog": "智能脱困：地面判断障碍和落点，飞行检查爬升与侧绕，潜水同深度绕行。合并重复重算，保留双 IPC、配置和缓存。兼容模式修改 OmenTools 运行时代码，切换版本需重启。"
+        "Changelog": "修复地图加载超过 100% 后未就绪。异常地块自动重新分区，防止旧任务污染下一次进度。保留智能脱困和双 IPC，兼容模式修改 OmenTools 运行时代码，升级后请重启游戏。"
     },
     {
         "Author": "LeftEarbud",
