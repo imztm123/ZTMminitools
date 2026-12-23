@@ -41,6 +41,8 @@ internal sealed class SiteSearchBoundary
 
 	internal ObjectiveSite? Head => _driver.Head;
 
+	internal bool IsHoardTarget(ObjectiveSite site) => _driver.IsHoardTarget(site);
+
 	public unsafe QuotaSearchResult NextQuotaSearchRoom(Vector3 playerPosition)
 	{
 		InstanceContentDeepDungeon* ptr = _dd();

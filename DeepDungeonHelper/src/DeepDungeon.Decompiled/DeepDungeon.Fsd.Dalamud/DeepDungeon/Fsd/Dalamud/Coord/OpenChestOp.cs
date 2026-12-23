@@ -48,6 +48,8 @@ internal sealed class OpenChestOp : FloorOperation
 
 	private readonly Func<bool>? _hoardMode;
 
+	private readonly Func<bool>? _hoardTarget;
+
 	private readonly Action<string, object>? _record;
 
 	private readonly NavigateOp _waypointNav;
@@ -136,13 +138,14 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 	}
 
-	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null, Action<string, object>? record = null)
+	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null, Action<string, object>? record = null, Func<bool>? hoardTarget = null)
 		: base(FloorObjectiveKind.OpenVisibleBandedChest, 10, maxAttempts)
 	{
 		_waypoint = waypoint;
 		Token = token;
 		_hoardChest = hoardChest;
 		_hoardMode = hoardMode;
+		_hoardTarget = hoardTarget;
 		_record = record;
 		_hoardChest?.ReopenIfCancelled();
 		_attempt = new ChestInteractionAttempt(waypoint)
@@ -151,6 +154,38 @@ internal sealed class OpenChestOp : FloorOperation
 			PendingSilverOvercapStoneRowId = overcap?.PendingSilverOvercapStoneRowId
 		};
 		_waypointNav = new NavigateOp(waypoint.Position, 10, maxAttempts);
+	}
+
+	internal OpenChestActivityProjection GetActivityProjection()
+	{
+		OpenChestActivityPhase phase;
+		if (_postVerifyMicroStepNav != null || _recoveryPhase == RecoveryPhase.FallbackMoving)
+		{
+			phase = OpenChestActivityPhase.AdjustingPosition;
+		}
+		else if (_recoveryPhase == RecoveryPhase.PostFallbackVerify)
+		{
+			phase = OpenChestActivityPhase.ConfirmingConditions;
+		}
+		else if (_recoveryPhase == RecoveryPhase.DirectInteract)
+		{
+			phase = _openWaitSince != default(DateTime) ? OpenChestActivityPhase.WaitingResult : OpenChestActivityPhase.ConfirmingConditions;
+		}
+		else if (_recoveryPhase == RecoveryPhase.Exhausted)
+		{
+			phase = OpenChestActivityPhase.Exhausted;
+		}
+		else
+		{
+			phase = _openWaitSince != default(DateTime) ? OpenChestActivityPhase.WaitingResult : OpenChestActivityPhase.Opening;
+		}
+		float? distance = null;
+		if (_lastObservedChestPosition.HasValue && _lastPlayerPosition != Vector3.Zero)
+		{
+			distance = Vector3.Distance(_lastPlayerPosition, _lastObservedChestPosition.Value);
+		}
+		int attempts = _attempt.NativeDispatchCount > 0 ? _attempt.NativeDispatchCount : _attempt.InteractionCallCount;
+		return new OpenChestActivityProjection(phase, _hoardTarget?.Invoke() ?? false, attempts > 0 ? attempts : null, distance);
 	}
 
 	internal override void OnNavArrived()

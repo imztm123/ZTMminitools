@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -72,7 +72,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			{
 				if (string.IsNullOrWhiteSpace(args[0]))
 				{
-					throw new ArgumentException("FSD operation is empty. Use /cc fsd help.");
+					throw new ArgumentException("命令操作不能为空。请使用 /ddh help 查看帮助。");
 				}
 				text = args[0].ToLowerInvariant();
 			}
@@ -85,12 +85,8 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 				result = new
 				{
 					ok = true,
-					commands = new string[13]
-					{
-						"/cc fsd help", "/cc fsd status", "/cc fsd los [y=<absolute world Y> | yOffset=<offset from normal ray origin>] (current target)", "/cc fsd los hover=true|false (live sight and player cast-start log)", "/cc fsd start [stopAfterFloor=10..200] [startFloor=1..191] [resumeSlot=0|1] [holdOnFailure=true|false] [holdAfterClear=true|false]", "/cc fsd terrain-capture output=<directory> | enabled=false", "/cc fsd terrain-export", "/cc fsd stop", "/cc fsd preflight [startFloor=21|31|71] (default: 21)", "/cc fsd close-entry",
-						"/cc fsd leave confirm=leave-deep-dungeon", "/cc fsd delete-save slotNumber=1|2 confirm=delete-pt-save-slot", "/cc fsd start-pt startFloor=21|31|71 confirm=start-pt-fsd [targetLoops=1..] [infinite=true|false] [leaveMode=default|finish|hoard|immediate|boss|minutes]"
-					},
-					diagnosticFloors = "stopAfterFloor must be a ten-floor boundary; startFloor must begin a ten-floor group. Existing start/save guards apply."
+					commands = FsdCommandCatalog.CommandLines,
+					diagnosticFloors = "stopAfterFloor 必须为十层边界；startFloor 必须为十层组起点。现有启动与存档校验继续生效。"
 				};
 				break;
 			case "status":
@@ -230,9 +226,10 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 				break;
 			}
 			default:
-				throw new ArgumentException("Unknown FSD operation '" + text + "'. Use /cc fsd help.");
+				throw new ArgumentException("未知命令 '" + text + "'。使用 /ddh help 查看帮助。");
 			}
 			LogCommandResult(text, result);
+			PrintCommandFeedback(text, result);
 		}
 		catch (Exception ex)
 		{
@@ -242,11 +239,16 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 				error = ex.Message,
 				exception = ((ex is ArgumentException) ? null : ex.ToString())
 			});
+			PrintChat("命令执行失败：" + ex.Message);
 		}
 	}
 
 	private object HandleStartCommand(string[] args)
 	{
+		if (args.Length == 1)
+		{
+			return _module.StartDefault();
+		}
 		Dictionary<string, string> options = ReadCommandOptions(args, null, "stopAfterFloor", "startFloor", "resumeSlot", "holdOnFailure", "holdAfterClear");
 		int? stopAfterFloor = ReadOptionalCommandInt(options, "stopAfterFloor", 10, 200);
 		if (stopAfterFloor.HasValue && stopAfterFloor.Value % 10 != 0)
@@ -274,7 +276,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			string text = args[i];
 			if (string.IsNullOrWhiteSpace(text))
 			{
-				throw new ArgumentException("Empty FSD command argument.");
+				throw new ArgumentException("命令参数不能为空。");
 			}
 			int num = text.IndexOf('=');
 			string name;
@@ -288,18 +290,18 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			{
 				if (num <= 0 || num == text.Length - 1 || text.IndexOf('=', num + 1) >= 0)
 				{
-					throw new ArgumentException("Expected name=value, received '" + text + "'.");
+					throw new ArgumentException("参数格式应为 name=value，收到 '" + text + "'。");
 				}
 				name = text.Substring(0, num);
 				value = text.Substring(num + 1);
 			}
 			if (!Array.Exists(allowedNames, (string allowed) => string.Equals(allowed, name, StringComparison.OrdinalIgnoreCase)))
 			{
-				throw new ArgumentException("Unknown FSD option '" + name + "'.");
+				throw new ArgumentException("未知参数 '" + name + "'。");
 			}
 			if (!dictionary.TryAdd(name, value))
 			{
-				throw new ArgumentException("Duplicate FSD option '" + name + "'.");
+				throw new ArgumentException("重复参数 '" + name + "'。");
 			}
 		}
 		return dictionary;
@@ -436,7 +438,86 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		Service.Log.Information("[FSD.Command] operation={Operation:l} data={Result:l}", operation, JsonSerializer.Serialize(result));
 	}
 
-	public FsdApplication(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, IEncounterSource encounterSource, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
+	public void PrintCommandMessage(string message)
+	{
+		PrintChat(message);
+	}
+
+	private static void PrintChat(string message)
+	{
+		if (string.IsNullOrWhiteSpace(message))
+		{
+			return;
+		}
+		try
+		{
+			Service.Chat?.Print(message);
+		}
+		catch
+		{
+		}
+	}
+
+	private void PrintCommandFeedback(string operation, object result)
+	{
+		if (operation == "help")
+		{
+			foreach (string line in FsdCommandCatalog.BuildHelpLines())
+			{
+				PrintChat(line);
+			}
+			return;
+		}
+		if (operation == "status")
+		{
+			PrintChat(_module.GetCommandStatusSummary());
+			return;
+		}
+		if (result is FsdControlResult control)
+		{
+			if (!control.Ok)
+			{
+				PrintChat((operation == "stop" ? "停止失败：" : "启动失败：") + (control.Error ?? "未知原因"));
+			}
+			else if (operation == "start")
+			{
+				PrintChat("已开始探索。");
+			}
+			else if (operation == "stop")
+			{
+				PrintChat("已停止探索。");
+			}
+			return;
+		}
+		if (TryReadResultError(result, out string error) && !string.IsNullOrWhiteSpace(error))
+		{
+			PrintChat("操作失败：" + error);
+		}
+	}
+
+	private static bool TryReadResultError(object result, out string error)
+	{
+		error = null;
+		if (result == null)
+		{
+			return false;
+		}
+		try
+		{
+			object? ok = result.GetType().GetProperty("ok")?.GetValue(result);
+			if (ok is bool flag && !flag)
+			{
+				error = result.GetType().GetProperty("error")?.GetValue(result) as string;
+				return true;
+			}
+		}
+		catch
+		{
+		}
+		return false;
+	}
+
+	public FsdApplication(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, IEncounterSource encounterSource, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string hostReleaseDate = null)
 	{
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
@@ -474,7 +555,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			fsdExecutionLease = (_lease = new FsdExecutionLease(hostIdentity + "/" + hostVersion));
 			_playerYOffsetProvider = playerYOffsetProvider;
 			CombatPositionNavigation.SetYOffsetProvider(playerYOffsetProvider);
-			fsdEngine = (_module = new FsdEngine(_settings, _encounters, _lease, hostIdentity, hostVersion, pluginInterface.GetPluginConfigDirectory(), detailedMapHostOptions, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, () => new SpinBossMovementStrategy(_spin), stateObserver, _beginTemporaryZeroOffset, _endTemporaryZeroOffset));
+			fsdEngine = (_module = new FsdEngine(_settings, _encounters, _lease, hostIdentity, hostVersion, pluginInterface.GetPluginConfigDirectory(), detailedMapHostOptions, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, () => new SpinBossMovementStrategy(_spin), stateObserver, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, hostReleaseDate));
 			_module.Initialize();
 			Service.Log.Info($"[FSD] Host {hostIdentity}/{hostVersion}; engine {FsdEngineIdentity.InformationalVersion}.");
 			Service.Log.Info($"[FSD] builds engineMvid={typeof(FsdApplication).Assembly.ManifestModule.ModuleVersionId}; coreMvid={typeof(NativeTreasureCompletionPlanner).Assembly.ManifestModule.ModuleVersionId}; runtimeMvid={typeof(FsdRotationController).Assembly.ManifestModule.ModuleVersionId}; mechanicMvid={typeof(EncounterHintPlanner).Assembly.ManifestModule.ModuleVersionId}");
@@ -523,12 +604,12 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		}
 	}
 
-	public static FsdApplication CreateStandalone(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
+	public static FsdApplication CreateStandalone(IDalamudPluginInterface pluginInterface, IFsdSettingsStore settingsStore, string hostIdentity, string hostVersion, DetailedMapHostOptions detailedMapHostOptions, Func<float> playerYOffsetProvider, IFloorEvidenceObserver? floorEvidenceObserver = null, IRunTelemetryObserver? runTelemetryObserver = null, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, string hostReleaseDate = null)
 	{
 		EncounterMechanicHost encounterMechanicHost = new EncounterMechanicHost(pluginInterface);
 		try
 		{
-			return new FsdApplication(pluginInterface, settingsStore, hostIdentity, hostVersion, detailedMapHostOptions, encounterMechanicHost, playerYOffsetProvider, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, stateObserver, beginTemporaryZeroOffset, endTemporaryZeroOffset)
+			return new FsdApplication(pluginInterface, settingsStore, hostIdentity, hostVersion, detailedMapHostOptions, encounterMechanicHost, playerYOffsetProvider, floorEvidenceObserver, runTelemetryObserver, tryAuthorizeFsdStart, fsdStartDenialNoticeProvider, stateObserver, beginTemporaryZeroOffset, endTemporaryZeroOffset, hostReleaseDate)
 			{
 				_ownedEncounter = encounterMechanicHost
 			};

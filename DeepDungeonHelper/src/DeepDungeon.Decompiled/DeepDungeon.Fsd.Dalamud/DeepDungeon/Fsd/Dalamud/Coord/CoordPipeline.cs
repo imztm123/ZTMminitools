@@ -63,6 +63,8 @@ internal sealed class CoordPipeline
 
 	internal FloorObjectiveKind SelectedObjective => _selectedObjective;
 
+	internal OpenChestOp? ActiveChestOp => _objectiveOp as OpenChestOp;
+
 	internal ChestInteractionAttempt? ActiveChestAttempt => _objectiveOp?.ActiveChestAttempt;
 
 	internal string MovementOwner => _lastWinner?.Describe() ?? "none";
@@ -377,7 +379,7 @@ internal sealed class CoordPipeline
 		{
 			value = head.Value.Kind switch
 			{
-				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode, _record), 
+				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode, _record, () => sb.IsHoardTarget(head.Value)), 
 				ObjectiveSiteKind.Passage => new ExitPassageOp(facts.PassageDestination ?? head.Value.Position, facts.Floor, (facts.PassageRoomIndex >= 0) ? facts.PassageRoomIndex : head.Value.RoomIndex, () => _lastFacts.PassageRoomCenter, () => _lastFacts.PassageDestination, () => _lastFacts.PassageActorPosition, head.Value.ActorId), 
 				ObjectiveSiteKind.Quota => new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage), 
 				_ => new SiteWorkOp(head.Value, headToken, () => sb.KnowledgeHoardAcquired), 

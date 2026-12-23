@@ -7,6 +7,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Items;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
 using DeepDungeon.Fsd.Runtime;
 using static DeepDungeon.Fsd.Dalamud.GuideTheme;
 
@@ -32,8 +33,8 @@ internal partial class FsdEngine
 		{
 			ImGui.TableSetupColumn("##Name", ImGuiTableColumnFlags.WidthStretch, 1f);
 			ImGui.TableSetupColumn("##Provider", ImGuiTableColumnFlags.WidthStretch, 1.4f);
-			ImGui.TableSetupColumn("##Status", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("未安装").X);
-			DrawCompanionRow("Palantir", "", _palantirInstalled);
+			ImGui.TableSetupColumn("##Status", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("无法确认").X);
+			DrawCompanionRow("Palantir", "", _palantirInstalled, _palantirLoaded, _companionCheckFailed);
 			string provider = ProviderName(_configuration.Rotation.Provider);
 			bool? installed = _configuration.Rotation.Provider switch
 			{
@@ -44,11 +45,20 @@ internal partial class FsdEngine
 				FsdRotationProvider.AEAssist4 => _aeAssist4Installed,
 				_ => null,
 			};
-			if (installed == true && _configuration.Rotation.Provider == FsdRotationProvider.AEAssist4 && !string.IsNullOrEmpty(_aeAssist4Version))
+			bool? loaded = _configuration.Rotation.Provider switch
+			{
+				FsdRotationProvider.RotationSolverReborn => (bool?)_rsrLoaded,
+				FsdRotationProvider.WrathCombo => _wrathLoaded,
+				FsdRotationProvider.PromeRotation => _promeLoaded,
+				FsdRotationProvider.InsertNameHere3 => _inh3Loaded,
+				FsdRotationProvider.AEAssist4 => _aeAssist4Loaded,
+				_ => null,
+			};
+			if (loaded == true && _configuration.Rotation.Provider == FsdRotationProvider.AEAssist4 && !string.IsNullOrEmpty(_aeAssist4Version))
 			{
 				provider += " " + _aeAssist4Version;
 			}
-			DrawCompanionRow("自动输出", provider, installed);
+			DrawCompanionRow("自动输出", provider, installed, loaded);
 			ImGui.EndTable();
 		}
 		ImGui.Spacing();
@@ -60,40 +70,101 @@ internal partial class FsdEngine
 		if (includeStock) DrawPotionStock();
 	}
 
-	private void DrawRefreshCompanions()
+	private void DrawRefreshCompanions() => RefreshCompanions(force: false);
+
+	private void RefreshCompanions(bool force)
 	{
-		if (DateTime.UtcNow >= _nextCompanionCheck)
+		if (!force && DateTime.UtcNow < _nextCompanionCheck)
 		{
-			_nextCompanionCheck = DateTime.UtcNow.AddSeconds(1.0);
-			_palantirInstalled = false;
-			_wrathInstalled = (_rsrInstalled = (_promeInstalled = (_inh3Installed = false)));
-			_aeAssist4Installed = false;
-			_aeAssist4Version = string.Empty;
+			return;
+		}
+		_nextCompanionCheck = DateTime.UtcNow.AddSeconds(1.0);
+		_palantirInstalled = false;
+		_palantirLoaded = false;
+		_companionCheckFailed = false;
+		_wrathInstalled = (_wrathLoaded = (_rsrInstalled = (_rsrLoaded = (_promeInstalled = (_promeLoaded = (_inh3Installed = (_inh3Loaded = (_aeAssist4Installed = (_aeAssist4Loaded = false)))))))));
+		_aeAssist4Version = string.Empty;
+		try
+		{
 			foreach (IExposedPlugin installedPlugin in Service.PluginInterface.InstalledPlugins)
 			{
-				_palantirInstalled |= Matches(installedPlugin.InternalName, "Palantir");
-				_wrathInstalled |= MatchesRotationProvider(FsdRotationProvider.WrathCombo, installedPlugin.InternalName);
-				_rsrInstalled |= MatchesRotationProvider(FsdRotationProvider.RotationSolverReborn, installedPlugin.InternalName);
-				_promeInstalled |= MatchesRotationProvider(FsdRotationProvider.PromeRotation, installedPlugin.InternalName);
-				_inh3Installed |= MatchesRotationProvider(FsdRotationProvider.InsertNameHere3, installedPlugin.InternalName);
+				bool loaded = installedPlugin.IsLoaded;
+				if (Matches(installedPlugin.InternalName, "Palantir"))
+				{
+					_palantirInstalled = true;
+					_palantirLoaded |= loaded;
+				}
+				if (MatchesRotationProvider(FsdRotationProvider.WrathCombo, installedPlugin.InternalName))
+				{
+					_wrathInstalled = true;
+					_wrathLoaded |= loaded;
+				}
+				if (MatchesRotationProvider(FsdRotationProvider.RotationSolverReborn, installedPlugin.InternalName))
+				{
+					_rsrInstalled = true;
+					_rsrLoaded |= loaded;
+				}
+				if (MatchesRotationProvider(FsdRotationProvider.PromeRotation, installedPlugin.InternalName))
+				{
+					_promeInstalled = true;
+					_promeLoaded |= loaded;
+				}
+				if (MatchesRotationProvider(FsdRotationProvider.InsertNameHere3, installedPlugin.InternalName))
+				{
+					_inh3Installed = true;
+					_inh3Loaded |= loaded;
+				}
 				if (MatchesRotationProvider(FsdRotationProvider.AEAssist4, installedPlugin.InternalName))
 				{
 					_aeAssist4Installed = true;
+					_aeAssist4Loaded |= loaded;
 					_aeAssist4Version = installedPlugin.Version?.ToString() ?? string.Empty;
 				}
 			}
-			for (int i = 0; i < DungeonCatalog.All.Length; i++)
-			{
-				DungeonData dungeonData = DungeonCatalog.All[i];
-				ItemInfo orRegister = ItemManager.GetOrRegister(dungeonData.RecoveryPotionItemId);
-				_recoveryPotionNames[i] = (orRegister.IsValid ? orRegister.Name : dungeonData.RecoveryPotionName);
-				_recoveryPotionCounts[i] = ((Service.LocalPlayer != null && DeepDungeonLootTracker.TryGetItemCount(dungeonData.RecoveryPotionItemId, out int count, out string _)) ? new int?(count) : ((int?)null));
-			}
+		}
+		catch (Exception ex)
+		{
+			_companionCheckFailed = true;
+			_palantirLoaded = false;
+			Service.Log.Warning($"[FsdEngine] Companion plugin query failed: {ex.Message}");
+		}
+		try
+		{
+			_vnavReady = VNav.NavmeshReady();
+		}
+		catch
+		{
+			_vnavReady = false;
+		}
+		try
+		{
+			_rotationPreflightError = TryValidateRotationCore(out string rotationError) ? string.Empty : rotationError;
+		}
+		catch
+		{
+			_rotationPreflightError = "自动输出状态暂时无法确认，请稍后重试。";
+		}
+	}
+
+	private void RefreshPotionStock(bool force = false)
+	{
+		if (!force && DateTime.UtcNow < _nextPotionStockCheck)
+		{
+			return;
+		}
+		_nextPotionStockCheck = DateTime.UtcNow.AddSeconds(1.0);
+		for (int i = 0; i < DungeonCatalog.All.Length; i++)
+		{
+			DungeonData dungeonData = DungeonCatalog.All[i];
+			ItemInfo orRegister = ItemManager.GetOrRegister(dungeonData.RecoveryPotionItemId);
+			_recoveryPotionNames[i] = (orRegister.IsValid ? orRegister.Name : dungeonData.RecoveryPotionName);
+			_recoveryPotionCounts[i] = ((Service.LocalPlayer != null && DeepDungeonLootTracker.TryGetItemCount(dungeonData.RecoveryPotionItemId, out int count, out string _)) ? new int?(count) : ((int?)null));
 		}
 	}
 
 	private void DrawPotionStock()
 	{
+		RefreshPotionStock();
 		Section("恢复药库存");
 		if (!ImGui.BeginTable("##FsdRecoveryPotions", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg))
 		{
@@ -149,6 +220,7 @@ internal partial class FsdEngine
 		{
 			rotation.Provider = RotationProviderOptions[currentItem];
 			_configuration.Save();
+			_nextCompanionCheck = default(DateTime);
 		}
 		if (rotation.Provider == FsdRotationProvider.Custom)
 		{
@@ -159,6 +231,7 @@ internal partial class FsdEngine
 				rotation.CustomEnableCommand = on;
 				rotation.CustomDisableCommand = off;
 				_configuration.Save();
+				_nextCompanionCheck = default(DateTime);
 			}
 		}
 		FsdRotationProvider? failedProvider = _rotationControl.FailedProvider;
@@ -221,7 +294,7 @@ internal partial class FsdEngine
 		return result;
 	}
 
-	private static void DrawCompanionRow(string name, string provider, bool? installed)
+	private static void DrawCompanionRow(string name, string provider, bool? installed, bool? loaded = null, bool queryFailed = false)
 	{
 		ImGui.TableNextRow();
 		ImGui.TableSetColumnIndex(0);
@@ -229,7 +302,17 @@ internal partial class FsdEngine
 		ImGui.TableSetColumnIndex(1);
 		ImGui.TextUnformatted(provider);
 		ImGui.TableSetColumnIndex(2);
-		if (installed.HasValue)
+		if (queryFailed)
+		{
+			ImGui.TextColored(new Vector4(1f, 0.65f, 0.3f, 1f), "无法确认");
+		}
+		else if (loaded.HasValue)
+		{
+			bool isLoaded = loaded.Value;
+			string status = isLoaded ? "已启用" : (installed == true ? "未启用" : "未安装");
+			ImGui.TextColored(isLoaded ? new Vector4(0.45f, 0.85f, 0.6f, 1f) : new Vector4(0.95f, 0.45f, 0.45f, 1f), status);
+		}
+		else if (installed.HasValue)
 		{
 			ImGui.TextColored(installed.Value ? new Vector4(0.45f, 0.85f, 0.6f, 1f) : new Vector4(0.95f, 0.45f, 0.45f, 1f), installed.Value ? "已安装" : "未安装");
 		}

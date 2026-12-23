@@ -49,6 +49,7 @@ internal partial class FsdEngine
 						{
 							drawHeight(DrawIcon);
 							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
+							DrawQuickCommands();
 						}
 						if (_guidePage == Page.Assist) DrawAssistant(false);
 					}
@@ -86,6 +87,57 @@ internal partial class FsdEngine
 		ImGui.SetNextItemWidth(-Em);
 	}
 
+	private void DrawQuickCommands()
+	{
+		Section("快捷指令");
+		DrawQuickCommandTable("##fsdQuickCommandsCommon", FsdCommandCatalog.Common);
+		if (ImGui.CollapsingHeader("高级与维护命令##fsdQuickCommandsAdvanced"))
+		{
+			DrawQuickCommandTable("##fsdQuickCommandsAdvancedTable", FsdCommandCatalog.AdvancedCommands);
+		}
+	}
+
+	private static void DrawQuickCommandTable(string id, FsdCommandEntry[] entries)
+	{
+		if (!ImGui.BeginTable(id, 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.BordersInnerH))
+		{
+			return;
+		}
+		try
+		{
+			ImGui.TableSetupColumn("##command", ImGuiTableColumnFlags.WidthStretch, 1f);
+			ImGui.TableSetupColumn("##copy", ImGuiTableColumnFlags.WidthFixed, Em * 4.5f);
+			for (int i = 0; i < entries.Length; i++)
+			{
+				FsdCommandEntry entry = entries[i];
+				ImGui.TableNextRow();
+				ImGui.TableSetColumnIndex(0);
+				ImGui.TextUnformatted(entry.Syntax);
+				if (FsdCommandCatalog.IsDangerous(entry))
+				{
+					ImGui.TextColored(new Vector4(1f, 0.55f, 0.35f, 1f), entry.Summary + " 危险命令：复制后请先填写占位符并确认。");
+				}
+				else
+				{
+					ImGui.TextDisabled(entry.Summary);
+				}
+				ImGui.TableSetColumnIndex(1);
+				if (ImGui.SmallButton("复制##" + id + "_" + i))
+				{
+					ImGui.SetClipboardText(FsdCommandCatalog.CopyTemplate(entry));
+				}
+				if (ImGui.IsItemHovered())
+				{
+					ImGui.SetTooltip("复制命令模板");
+				}
+			}
+		}
+		finally
+		{
+			ImGui.EndTable();
+		}
+	}
+
 	private void DrawGuideHelp()
 	{
 		Section("深宫引路人");
@@ -102,7 +154,10 @@ internal partial class FsdEngine
 		DrawCompanions(false);
 		Section("开源与协议");
 		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
-		ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud；最近修改日期：2026-12-23。");
+		string releaseDateLine = string.IsNullOrWhiteSpace(_hostReleaseDate)
+			? string.Empty
+			: "；最近修改日期：" + _hostReleaseDate;
+		ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud" + releaseDateLine + "。");
 		ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
 		ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
 		ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");

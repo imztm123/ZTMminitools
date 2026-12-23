@@ -1,3 +1,6 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -229,7 +232,7 @@ internal sealed class TerminalRoomController
 					Status = "100层：等待奖励箱物件";
 					if ((utcNow - _resultStarted).TotalSeconds >= 10.0)
 					{
-						StopResultReview($"100层已确认开启 {_resultOpened.Count} 个奖励箱；请验收奖励与出口，FSD 已停止并保留现场。", utcNow);
+						StopResultReview($"100层已确认开启 {_resultOpened.Count} 个奖励箱；请验收奖励与出口，探索已停止并保留现场。", utcNow);
 					}
 					return;
 				}
@@ -359,7 +362,7 @@ internal sealed class TerminalRoomController
 		}
 		_ctx.TerminalStayRequested = stayInDuty;
 		RunContext ctx = _ctx;
-		string statusLine = (Status = (stayInDuty ? $"{_ctx.Duty.Floor} 层奖励已领取，FSD 结束。" : "100层祭坛互动完成；正常退本。"));
+		string statusLine = (Status = (stayInDuty ? $"{_ctx.Duty.Floor} 层奖励已领取，探索结束。" : "100层祭坛互动完成；正常退本。"));
 		ctx.StatusLine = statusLine;
 	}
 

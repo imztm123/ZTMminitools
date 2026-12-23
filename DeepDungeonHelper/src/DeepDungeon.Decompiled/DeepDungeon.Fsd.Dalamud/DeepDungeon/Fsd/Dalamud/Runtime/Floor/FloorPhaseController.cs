@@ -15,6 +15,7 @@ using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Actions;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Map;
+using DeepDungeon.Fsd.Dalamud.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using DeepDungeon.Fsd.Runtime;
@@ -101,6 +102,11 @@ public sealed class FloorPhaseController
 	public FloorPhase CurrentPhase => _phase;
 
 	internal Vector3? CameraChestPosition => _floorRuntime?.CameraChestPosition;
+
+	internal FloorActivityProjection? GetActivityProjection()
+	{
+		return _floorRuntime?.GetActivityProjection(_phase);
+	}
 
 	internal bool ForceMovementInteractionProtected => _floorRuntime != null && !_floorRuntime.IsDisposed && _floorRuntime.ForceMovementInteractionProtected;
 
@@ -1218,15 +1224,9 @@ public sealed class FloorPhaseController
 
 	internal SessionStatsTracker SessionStats { get; } = new SessionStatsTracker();
 
-	internal int CurrentFloor => _floorRuntime?.Floor ?? _ctx?.Duty.Floor ?? 0;
-
 	internal void RecordReplayEvent(string eventType, object data)
 	{
-		if (eventType == "floor-changed")
-		{
-			SessionStats.ObserveFloor(ReadIntProperty(data, "floor") ?? CurrentFloor);
-		}
-		else if (eventType == "hoard-acquired")
+		if (eventType == "hoard-acquired")
 		{
 			SessionStats.RecordHoardAcquired();
 		}

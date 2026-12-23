@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -42,8 +42,9 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private readonly FsdWindow _window;
 
+	private FsdCommandDispatcher? _commandDispatcher;
+
 	private bool _primaryRegistered;
-	private bool _legacyRegistered;
 	private bool _disposed;
 
 	public string Name => ProductIdentity.DisplayName;
@@ -113,20 +114,17 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			YAxisAdjustController yAxisController = new YAxisAdjustController(_configuration, objectTable, partyList, pluginLog);
 			yAxis = yAxisController;
 			_yAxis = yAxisController;
-			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset);
+			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset, ProductIdentity.ReleaseDate);
 			_application = application;
 			_window = new FsdWindow(_application, _yAxis);
 			_windows.AddWindow(_window);
+			_commandDispatcher = new FsdCommandDispatcher(() => _window.Toggle(), _application.HandleCommand, _application.PrintCommandMessage);
 			_primaryRegistered = _commandManager.AddHandler(ProductIdentity.Command, new CommandInfo(OnCommand)
 			{
-				HelpMessage = "打开深宫引路人。"
+				HelpMessage = "深宫引路人：/ddh 打开窗口；/ddh help 查看命令。"
 			});
 			if (!_primaryRegistered)
 				pluginLog.Warning("命令 /ddh 已被占用，可从插件列表打开深宫引路人。");
-			_legacyRegistered = _commandManager.AddHandler(ProductIdentity.LegacyCommand, new CommandInfo(OnCommand)
-			{
-				HelpMessage = "打开深宫引路人。", ShowInHelp = false
-			});
 			_pluginInterface.UiBuilder.Draw += Draw;
 			drawSubscribed = true;
 			_pluginInterface.UiBuilder.OpenConfigUi += OpenWindow;
@@ -263,20 +261,18 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void RemoveCommands()
 	{
-		if (_legacyRegistered) _commandManager.RemoveHandler(ProductIdentity.LegacyCommand);
 		if (_primaryRegistered) _commandManager.RemoveHandler(ProductIdentity.Command);
 	}
 
 	private void OnCommand(string command, string arguments)
 	{
-		string[] array = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-		if (array.Length != 0 && array[0].Equals("fsd", StringComparison.OrdinalIgnoreCase))
+		try
 		{
-			_application.HandleCommand(array[1..]);
+			_commandDispatcher?.Dispatch(arguments);
 		}
-		else
+		catch (Exception ex)
 		{
-			_window.Toggle();
+			_application.PrintCommandMessage("命令执行失败：" + ex.Message);
 		}
 	}
 

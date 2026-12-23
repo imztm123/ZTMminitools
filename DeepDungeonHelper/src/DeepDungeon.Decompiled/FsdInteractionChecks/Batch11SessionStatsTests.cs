@@ -28,22 +28,6 @@ public sealed class Batch11SessionStatsTests
 	}
 
 	[Fact]
-	public void Same_floor_is_not_counted_more_than_once()
-	{
-		SessionStatsTracker tracker = new SessionStatsTracker();
-		tracker.ObserveFloor(1);
-		Assert.Equal(0, tracker.FloorsCleared);
-		tracker.ObserveFloor(2);
-		Assert.Equal(1, tracker.FloorsCleared);
-		tracker.ObserveFloor(2);
-		Assert.Equal(1, tracker.FloorsCleared);
-		tracker.ObserveFloor(3);
-		Assert.Equal(2, tracker.FloorsCleared);
-		tracker.RecordFloorCleared(2);
-		Assert.Equal(2, tracker.FloorsCleared);
-	}
-
-	[Fact]
 	public void Hoard_acquisition_and_abandonment_are_counted_separately()
 	{
 		SessionStatsTracker tracker = new SessionStatsTracker();
@@ -56,23 +40,15 @@ public sealed class Batch11SessionStatsTests
 	}
 
 	[Fact]
-	public void Efficiency_metrics_wait_for_threshold_and_floor_sample()
+	public void Efficiency_metrics_wait_for_threshold()
 	{
 		SessionStatsTracker tracker = new SessionStatsTracker();
 		tracker.Advance(TimeSpan.FromSeconds(119), active: true);
-		tracker.RecordFloorCleared(1);
 		tracker.RecordHoardAcquired();
-		Assert.Equal("--", tracker.AverageFloorTimeText);
 		Assert.Equal("--", tracker.HoardsPerHourText);
 
 		tracker.Advance(TimeSpan.FromSeconds(1), active: true);
-		Assert.Equal("00:02:00", tracker.AverageFloorTimeText);
 		Assert.Equal("30.0", tracker.HoardsPerHourText);
-
-		SessionStatsTracker noFloor = new SessionStatsTracker();
-		noFloor.Advance(TimeSpan.FromSeconds(120), active: true);
-		Assert.Equal("--", noFloor.AverageFloorTimeText);
-		Assert.Equal("--", noFloor.HoardsPerHourText);
 	}
 
 	[Fact]
@@ -80,27 +56,24 @@ public sealed class Batch11SessionStatsTests
 	{
 		SessionStatsTracker tracker = new SessionStatsTracker();
 		tracker.Advance(TimeSpan.FromSeconds(120), active: true);
-		tracker.RecordFloorCleared(1);
 		tracker.RecordHoardAcquired();
 		tracker.RecordHoardAbandoned();
 		tracker.RecordIncident();
 
 		string summary = tracker.FormatSummaryText();
 		Assert.Contains("有效时长 00:02:00", summary);
-		Assert.Contains("通过层数 1", summary);
 		Assert.Contains("已挖宝藏 1", summary);
 		Assert.Contains("跳过宝藏 1", summary);
 		Assert.Contains("异常记录 1", summary);
-		Assert.Contains("均层耗时 00:02:00", summary);
 		Assert.Contains("每小时宝藏 30.0", summary);
+		Assert.DoesNotContain("通过层数", summary);
+		Assert.DoesNotContain("均层耗时", summary);
 
 		tracker.Reset();
 		Assert.Equal(TimeSpan.Zero, tracker.EffectiveTime);
-		Assert.Equal(0, tracker.FloorsCleared);
 		Assert.Equal(0, tracker.HoardsAcquired);
 		Assert.Equal(0, tracker.HoardsSkipped);
 		Assert.Equal(0, tracker.Incidents);
-		Assert.Equal("--", tracker.AverageFloorTimeText);
 		Assert.Equal("--", tracker.HoardsPerHourText);
 		Assert.Contains("有效时长 00:00:00", tracker.FormatSummaryText());
 	}

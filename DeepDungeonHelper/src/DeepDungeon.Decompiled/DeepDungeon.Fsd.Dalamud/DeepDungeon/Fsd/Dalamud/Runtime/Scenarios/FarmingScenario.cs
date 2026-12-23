@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -90,6 +90,16 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	internal FarmingSession Session => session;
 
+	internal bool IsVerifyingEntry => _verification != null;
+
+	internal bool IsEntering => _entry != null;
+
+	internal bool IsCreatingSave => _creatingSave;
+
+	internal bool IsLeavingDuty => _exit != null;
+
+	internal bool IsDeletingSave => _delete != null;
+
 	public void Initialize(RunContext context)
 	{
 		_context = context;
@@ -179,7 +189,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			if (context.TerminalRewardsRequired && context.DutyCompletionObserved && !context.DutyFailureObserved)
 			{
-				context.StatusLine = (context.TerminalRoomObserved ? "最终奖励房尚未完成验收；FSD 已停止，请检查终局奖励纪录。" : "尚未观测到最终奖励房；FSD 已停止并保留现场，请检查终局物件与奖励。");
+				context.StatusLine = (context.TerminalRoomObserved ? "最终奖励房尚未完成验收；探索已停止，请检查终局奖励纪录。" : "尚未观测到最终奖励房；探索已停止并保留现场，请检查终局物件与奖励。");
 				context.StatusIsError = true;
 				_complete = true;
 				return;
@@ -280,7 +290,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			if (decision.Error.Length > 0)
 			{
-				context.StatusLine = context.AttemptAbortReason + decision.Error + " FSD 已停止。";
+				context.StatusLine = context.AttemptAbortReason + decision.Error + " 探索已停止。";
 				context.StatusIsError = true;
 			}
 			else

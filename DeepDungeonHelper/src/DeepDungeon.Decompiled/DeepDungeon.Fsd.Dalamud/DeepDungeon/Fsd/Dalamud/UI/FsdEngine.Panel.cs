@@ -1,8 +1,12 @@
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Map;
+using DeepDungeon.Fsd.Dalamud.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
@@ -13,6 +17,19 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal partial class FsdEngine
 {
 	public void DrawDeepDungeonFormalPanel() => DrawGuidePanel(Page.Combined);
+
+	private static Vector4 ActivityToneColor(FsdActivityTone tone)
+	{
+		return tone switch
+		{
+			FsdActivityTone.Error => new Vector4(1f, 0.45f, 0.45f, 1f),
+			FsdActivityTone.Waiting => new Vector4(1f, 0.78f, 0.35f, 1f),
+			FsdActivityTone.Combat => new Vector4(1f, 0.6f, 0.3f, 1f),
+			FsdActivityTone.Complete => new Vector4(0.58f, 0.95f, 0.7f, 1f),
+			FsdActivityTone.Muted => new Vector4(0.7f, 0.68f, 0.64f, 1f),
+			_ => new Vector4(0.58f, 0.95f, 0.7f, 1f)
+		};
+	}
 
 	private unsafe void DrawGuidePanel(Page page)
 	{
@@ -54,8 +71,19 @@ internal partial class FsdEngine
 						ImGui.TextUnformatted($"　 第 {_dutyState.Floor} 层");
 					}
 				}
-				ImGui.SameLine(left + available - Em * 7);
-				ImGui.TextColored(Gold, ProgressionPauseLocked ? "　 已暂停" : _ddHost?.FsdActive == true ? "　 探索中" : "　 待命中");
+				float leftEnd = ImGui.GetItemRectMax().X;
+				FsdActivitySnapshot activitySnapshot = CurrentActivitySnapshot;
+				string activityLabel = FsdActivityPresenter.Label(in activitySnapshot);
+				Vector2 activitySize = ImGui.CalcTextSize(activityLabel);
+				float activityRight = edge.X - Em * 0.6f;
+				float activityX = Math.Max(leftEnd + Em * 0.45f, activityRight - activitySize.X);
+				ImGui.SetCursorScreenPos(new Vector2(activityX, origin.Y));
+				ImGui.AlignTextToFramePadding();
+				ImGui.TextColored(ActivityToneColor(FsdActivityPresenter.Tone(in activitySnapshot)), activityLabel);
+				if (ImGui.IsItemHovered())
+				{
+					ImGui.SetTooltip(FsdActivityPresenter.Tooltip(in activitySnapshot));
+				}
 			}
 			if (page is Page.Map or Page.Combined)
 			{

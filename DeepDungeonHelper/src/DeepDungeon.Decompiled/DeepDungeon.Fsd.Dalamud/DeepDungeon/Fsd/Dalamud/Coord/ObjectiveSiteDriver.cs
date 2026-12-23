@@ -162,6 +162,17 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		return _knowledge?.Floor?.HoardChestRetry.GetOrCreate(site.Position);
 	}
 
+	internal bool IsHoardTarget(in ObjectiveSite site)
+	{
+		FloorKnowledge? floor = _knowledge?.Floor;
+		Vector3? exact = floor?.ExactHoardPosition;
+		if (site.Kind != ObjectiveSiteKind.ConfirmedChest || site.Chest != FloorChestKind.Banded || !exact.HasValue)
+		{
+			return false;
+		}
+		return Vector3.DistanceSquared(site.Position, exact.Value) <= 0.25f;
+	}
+
 	internal string? BlockedWorkReason { get; private set; }
 
 	internal bool PassageSearchExhausted { get; private set; }

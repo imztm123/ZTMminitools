@@ -1,5 +1,5 @@
 // Deep Dungeon Helper modification notice:
-// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
@@ -226,7 +226,7 @@ public sealed class RunContext : IDisposable
 		{
 			return false;
 		}
-		StatusLine = reason + "；FSD 已停止，保留副本与存档，等待现场观察。";
+		StatusLine = reason + "；探索已停止，保留副本与存档，等待现场观察。";
 		StatusIsError = true;
 		Navigator.CancelAll();
 		Service.Log.Warning($"[Farming] Diagnostic attempt held: floor={Duty.Floor}, reason={reason}");

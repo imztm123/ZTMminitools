@@ -14,6 +14,7 @@ using System.Security.Permissions;
 [assembly: AssemblyDescription("深宫引路人 · 深层迷宫探索助手")]
 [assembly: AssemblyFileVersion("1.0.0.8")]
 [assembly: AssemblyInformationalVersion("1.0.0.8")]
+[assembly: AssemblyMetadata("ReleaseDate", "2026-12-23")]
 [assembly: AssemblyProduct("DeepDungeonHelper")]
 [assembly: AssemblyTitle("DeepDungeonHelper")]
 [assembly: TargetPlatform("Windows7.0")]

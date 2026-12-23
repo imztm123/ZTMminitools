@@ -53,6 +53,8 @@ public sealed class RunHost : IDisposable
 
 	private bool _lastStatusIsError;
 
+	internal bool LastRunCompleted { get; private set; }
+
 	private long _nextDutyAttemptGeneration;
 
 	private readonly object _dutyAttemptEventLock = new object();
@@ -76,6 +78,8 @@ public sealed class RunHost : IDisposable
 	public bool FsdActive => _isFsdMode;
 
 	public bool AssistModeActive => _isFsdMode;
+
+	internal bool IsLeavingDuty => _exit.IsLeaveActive;
 
 	public bool ScenarioAttached => _attachedScenario != null;
 
@@ -134,6 +138,7 @@ public sealed class RunHost : IDisposable
 		try
 		{
 			StopFsd("requested", null, "StartFsd");
+			LastRunCompleted = false;
 			_isFsdMode = true;
 			_scenarioFactory = scenarioFactory;
 			_detailedMapRunSnapshot = detailedMapRunSnapshot ?? throw new ArgumentNullException("detailedMapRunSnapshot");
@@ -175,9 +180,11 @@ public sealed class RunHost : IDisposable
 		{
 			if (!_isFsdMode)
 			{
+				LastRunCompleted = false;
 				_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
 				return;
 			}
+			LastRunCompleted = IsCompletedStop(reason, _multiLoopDriver);
 			_isFsdMode = false;
 		}
 		_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
@@ -254,6 +261,13 @@ public sealed class RunHost : IDisposable
 			DeepDungeonUi.CloseDeepDungeonEntryWindows();
 		}
 		Service.Log.Info("[RunHost] FSD stopped");
+	}
+
+	internal static bool IsCompletedStop(string reason, MultiLoopDriver? driver)
+	{
+		return (reason == "terminal-reward-confirmed" || reason == "fsd-final-loop-complete")
+			&& driver != null
+			&& !driver.LastStopWasError;
 	}
 
 	public void Update(IFramework framework)
@@ -398,7 +412,7 @@ public sealed class RunHost : IDisposable
 						stopReason = lastStopReason,
 						stopWasError = _multiLoopDriver.LastStopWasError
 					});
-					StopFsd("requested", null, "UpdateFsdMode");
+					StopFsd("fsd-final-loop-complete", null, "UpdateFsdMode");
 				}
 				else if (_attachedScenario.ShouldLoop)
 				{

@@ -7,6 +7,7 @@ using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Map;
 using DeepDungeon.Fsd.Dalamud.Runtime;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
 using DeepDungeon.Fsd.Runtime;
 using static DeepDungeon.Fsd.Dalamud.GuideTheme;
 
@@ -110,6 +111,7 @@ internal partial class FsdEngine
 
 	private void DrawExplore(bool running, bool inDungeon, ILiveFloorMaps live)
 	{
+		DrawRefreshCompanions();
 		Section("探索计划");
 		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
 		DrawFarmingSelection(running || ProgressionPauseLocked);
@@ -122,10 +124,14 @@ internal partial class FsdEngine
 		ImGui.Spacing();
 		ImGui.Separator();
 		ImGui.Spacing();
-		float w = (ImGui.GetContentRegionAvail().X - Em * 2) / 3f;
+		string folderLabel = "打开快照目录";
+		float spacing = ImGui.GetStyle().ItemSpacing.X;
+		float folderW = ImGui.CalcTextSize(folderLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
+		float w = (ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
 		bool active = _ddHost?.FsdActive ?? false;
+		string palantirBlock = GetPalantirStartupBlockMessage();
 		ImGui.Spacing();
-		ImGui.BeginDisabled((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null);
+		ImGui.BeginDisabled((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null);
 		if (Bevel("##fsf_start_top", ProgressionPauseLocked ? "继续探索" : "开始探索", w, true))
 		{
 			try
@@ -166,6 +172,15 @@ internal partial class FsdEngine
 				Service.Log.Error($"[FsdEngine] Run-log export failed: {value2}");
 			}
 		}
+		ImGui.SameLine();
+		if (ImGui.SmallButton(folderLabel + "##fsf_open_incidents"))
+		{
+			OpenIncidentSnapshotDirectory();
+		}
+		if (ImGui.IsItemHovered())
+		{
+			ImGui.SetTooltip("打开 DeepDungeonRuns/Incidents");
+		}
 		if (CanRequestProgressionPause)
 		{
 			if (ImGui.Button("本组出本后暂停"))
@@ -192,6 +207,18 @@ internal partial class FsdEngine
 				ImGui.TextWrapped(live.ExportStatus);
 			}
 		}
+		if (palantirBlock != null)
+		{
+			ImGui.TextColored(new Vector4(1f, 0.45f, 0.45f, 1f), palantirBlock);
+		}
+		if (!string.IsNullOrEmpty(_rotationPreflightError))
+		{
+			ImGui.TextColored(new Vector4(1f, 0.55f, 0.35f, 1f), _rotationPreflightError);
+		}
+		if (!_vnavReady)
+		{
+			ImGui.TextColored(new Vector4(1f, 0.78f, 0.35f, 1f), FsdStartupPolicy.VNavReminder);
+		}
 		if (!string.IsNullOrEmpty(_runLogExportNotice))
 		{
 			if (_runLogExportFailed)
@@ -202,6 +229,10 @@ internal partial class FsdEngine
 			{
 				ImGui.TextDisabled(_runLogExportNotice);
 			}
+		}
+		if (!string.IsNullOrEmpty(_incidentDirectoryNotice))
+		{
+			ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), _incidentDirectoryNotice);
 		}
 		if (_fsdStartDenialNoticeProvider != null)
 		{
@@ -293,6 +324,21 @@ internal partial class FsdEngine
 
 	private DateTime _sessionStatsCopiedUntilUtc;
 
+	private string _incidentDirectoryNotice;
+
+	private void OpenIncidentSnapshotDirectory()
+	{
+		if (FsdIncidentDirectory.TryOpen(DeepDungeonRunRecorder.GetIncidentDirectory(), FsdIncidentDirectory.LaunchExplorer, out string error))
+		{
+			_incidentDirectoryNotice = null;
+		}
+		else
+		{
+			_incidentDirectoryNotice = error;
+			Service.Log.Warning($"[FsdEngine] Open incident directory failed: {error}");
+		}
+	}
+
 	private void DrawSessionStats()
 	{
 		SessionStatsTracker? stats = _ddHost?.FloorController.SessionStats;
@@ -303,7 +349,7 @@ internal partial class FsdEngine
 		Section("收获统计");
 		float width = ImGui.GetContentRegionAvail().X;
 		Vector2 start = ImGui.GetCursorScreenPos();
-		float height = Em * 3.45f;
+		float height = Em * 2.8f;
 		Vector2 end = start + new Vector2(width, height);
 		var draw = ImGui.GetWindowDrawList();
 		draw.AddRectFilled(start, end, 0xa92a1010, Em * .35f);
@@ -311,12 +357,10 @@ internal partial class FsdEngine
 		(string Label, string Value)[] cells =
 		{
 			("有效时长", stats.EffectiveTimeText),
-			("通过层数", stats.FloorsCleared.ToString()),
 			("已挖宝藏", stats.HoardsAcquired.ToString()),
 			("跳过宝藏", stats.HoardsSkipped.ToString()),
-			("异常记录", stats.Incidents.ToString()),
-			("均层耗时", stats.AverageFloorTimeText),
-			("每小时宝藏", stats.HoardsPerHourText)
+			("每小时宝藏", stats.HoardsPerHourText),
+			("异常记录", stats.Incidents.ToString())
 		};
 		float left = start.X + Em * .55f;
 		float top = start.Y + Em * .22f;
@@ -329,7 +373,7 @@ internal partial class FsdEngine
 			ImGui.SameLine();
 			ImGui.TextColored(Gold, cells[i].Value);
 		}
-		float buttonY = top + Em * 1.9f;
+		float buttonY = top + Em * .95f;
 		ImGui.SetCursorScreenPos(new Vector2(end.X - Em * 10.4f, buttonY));
 		if (ImGui.SmallButton("重置统计##sessionStatsReset"))
 		{

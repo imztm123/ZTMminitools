@@ -100,6 +100,8 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private readonly FloorNoProgressWatchdog _floorNoProgressWatchdog = new FloorNoProgressWatchdog();
 
+	private FloorNoProgressAction _lastFloorNoProgressAction;
+
 	private RealNativeBoundary? _coordReal;
 
 	private FloorActivity _normalActivity;
@@ -922,6 +924,7 @@ internal sealed class FloorExplorationController : IDisposable
 			EvidenceValid: evidenceValid,
 			RoomIndex: roomIndex);
 		FloorNoProgressAction action = _floorNoProgressWatchdog.Observe(in conditions, DateTime.UtcNow);
+		_lastFloorNoProgressAction = action;
 		if (action == FloorNoProgressAction.None)
 		{
 			return;
@@ -1999,6 +2002,35 @@ internal sealed class FloorExplorationController : IDisposable
 	{
 		_coordRecoveryController = null;
 		_ctx.ClearingTargetId = null;
+	}
+
+	internal FloorActivityProjection GetActivityProjection(FloorPhase phase)
+	{
+		ObjectiveSite? head = _siteDriver?.Head;
+		OpenChestActivityProjection? activeChest = _coordPipeline?.ActiveChestOp?.GetActivityProjection();
+		FloorKnowledge? floorKnowledge = _ctx.Knowledge.Floor;
+		HoardEvidenceState evidenceState = floorKnowledge?.EvidenceState ?? HoardEvidenceState.Disabled;
+		double idle = _floorNoProgressWatchdog.IdleSeconds(DateTime.UtcNow);
+		return new FloorActivityProjection(
+			Available: !IsDisposed,
+			Phase: phase,
+			InCombat: _normalActivity.InCombat || Service.Condition[ConditionFlag.InCombat],
+			BossFloor: _ctx.Duty.IsBossFloor,
+			PassageOpen: _normalActivity.PassageOpen,
+			HasObjectiveOperation: _coordPipeline?.HasObjectiveOperation ?? false,
+			CurrentObjective: _coordPipeline?.CurrentObjective ?? FloorObjectiveKind.None,
+			SelectedObjective: _coordPipeline?.SelectedObjective ?? FloorObjectiveKind.None,
+			PlannedSiteKind: head.HasValue ? head.Value.Kind : null,
+			PlannedSiteChest: head.HasValue ? head.Value.Chest : null,
+			PlannedSiteHoardTarget: head.HasValue && (_siteDriver?.IsHoardTarget(head.Value) ?? false),
+			BlockedWorkReason: _siteDriver?.BlockedWorkReason,
+			HoardAcquired: floorKnowledge?.HoardAcquired ?? false,
+			HoardEvidenceState: evidenceState,
+			WaitingForIntuition: evidenceState == HoardEvidenceState.IntuitionPending || evidenceState == HoardEvidenceState.IntuitionWaitingForIndicator,
+			ActiveChest: activeChest,
+			BossEncounterActive: _coordPipeline?.CurrentEncounterOp != null,
+			IsReplanning: _lastFloorNoProgressAction == FloorNoProgressAction.Recalculate,
+			NoProgressIdleSeconds: idle > 0 ? idle : null);
 	}
 
 	internal FloorWorkDebugSnapshot GetDebugSnapshot()

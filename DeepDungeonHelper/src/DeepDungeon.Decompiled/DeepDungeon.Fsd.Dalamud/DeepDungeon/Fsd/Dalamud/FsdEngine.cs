@@ -81,7 +81,7 @@ internal partial class FsdEngine : IDisposable
 		}
 	}
 
-	private const string PilgrimsTraverseFsdConfirmation = "start-pt-fsd";
+	private const string PilgrimsTraverseFsdConfirmation = "start-pt-ddh";
 
 	private const string PilgrimsTraverseDeleteSaveConfirmation = "delete-pt-save-slot";
 
@@ -93,17 +93,43 @@ internal partial class FsdEngine : IDisposable
 
 	private DateTime _nextCompanionCheck;
 
+	private DateTime _nextPotionStockCheck;
+
+	private long _activitySessionGeneration;
+
+	private FsdActivitySnapshot _currentActivitySnapshot = new FsdActivitySnapshot(0L, false, false, null, null, false, FsdActivityKind.Standby, null, null, null, null, null);
+
+	private bool _lastRunCompleted;
+
+	private bool _vnavReady;
+
+	private string _rotationPreflightError = string.Empty;
+
 	private bool _palantirInstalled;
+
+	private bool _palantirLoaded;
+
+	private bool _companionCheckFailed;
 
 	private bool _wrathInstalled;
 
+	private bool _wrathLoaded;
+
 	private bool _rsrInstalled;
+
+	private bool _rsrLoaded;
 
 	private bool _promeInstalled;
 
+	private bool _promeLoaded;
+
 	private bool _inh3Installed;
 
+	private bool _inh3Loaded;
+
 	private bool _aeAssist4Installed;
+
+	private bool _aeAssist4Loaded;
 
 	private string _aeAssist4Version = string.Empty;
 
@@ -130,6 +156,8 @@ internal partial class FsdEngine : IDisposable
 	private readonly string _hostIdentity;
 
 	private readonly string _hostVersion;
+
+	private readonly string _hostReleaseDate;
 
 	private readonly DetailedMapHostOptions _detailedMapHostOptions;
 
@@ -257,7 +285,7 @@ internal partial class FsdEngine : IDisposable
 
 	private static readonly string[] FarmingDungeonLabels = new string[3] { "朝圣交错路", "死者宫殿", "天之御柱" };
 
-	private const string HostDeniedFsdStartError = "FSD start was denied by the host.";
+	private const string HostDeniedFsdStartError = "启动请求被宿主拒绝。";
 
 	private const uint ColHead = 4278247679u;
 
@@ -386,12 +414,12 @@ internal partial class FsdEngine : IDisposable
 
 	public object StartPilgrimsTraverseFsd(int startFloor, int targetLoops, bool infinite, string? confirmation, string? leaveModeOverride = null)
 	{
-		if (!string.Equals(confirmation, "start-pt-fsd", StringComparison.Ordinal))
+		if (!string.Equals(confirmation, "start-pt-ddh", StringComparison.Ordinal))
 		{
 			return new
 			{
 				ok = false,
-				error = "Starting real Deep Dungeon FSD requires confirm=start-pt-fsd.",
+				error = "Starting real Deep Dungeon requires confirm=start-pt-ddh.",
 				snapshot = GetMobPilotSnapshot()
 			};
 		}
@@ -403,7 +431,16 @@ internal partial class FsdEngine : IDisposable
 				error = "Only Pilgrim's Traverse 21, 31, or 71 starts are supported."
 			};
 		}
-		if (!TryAuthorizeOutsideDutyOperation(OutsideDutyOperation.StartOrEnter, out string error))
+		if (!TryValidateStartupPreflight(out string error))
+		{
+			return new
+			{
+				ok = false,
+				error = error,
+				snapshot = GetMobPilotSnapshot()
+			};
+		}
+		if (!TryAuthorizeOutsideDutyOperation(OutsideDutyOperation.StartOrEnter, out error))
 		{
 			return new
 			{
@@ -499,6 +536,7 @@ internal partial class FsdEngine : IDisposable
 		if (!ApplyLeaveModeOverride(ddHost, leaveModeOverride, out string error3, out string appliedLeaveMode))
 		{
 			ddHost.StopFsd("requested", null, "StartPilgrimsTraverseFsd");
+			_lastRunCompleted = false;
 			return new
 			{
 				ok = false,
@@ -524,12 +562,13 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (_ddHost == null || !_ddHost.FsdActive)
 		{
-			return new FsdControlResult(Ok: false, "Deep Dungeon FSD is not active.", null, GetMobPilotSnapshot());
+			return new FsdControlResult(Ok: false, "当前没有运行中的探索。", null, GetMobPilotSnapshot());
 		}
 		_ddHost.StopFsd("requested", null, "StopDeepDungeonFsd");
+		_lastRunCompleted = false;
 		if (_ddHost.FsdActive)
 		{
-			return new FsdControlResult(Ok: false, "Deep Dungeon FSD stop request did not stop the active session.", null, GetMobPilotSnapshot());
+			return new FsdControlResult(Ok: false, "停止请求未生效，探索仍在运行。", null, GetMobPilotSnapshot());
 		}
 		return new FsdControlResult(Ok: true, null, null, GetMobPilotSnapshot());
 	}
@@ -606,7 +645,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		if (localPlayer != null && gameObject == null && !_currentInDeepDungeon)
 		{
-			list2.Add("If the player is not at the Pilgrim's Traverse entry area, transport near Vanthau before starting FSD.");
+			list2.Add("If the player is not at the Pilgrim's Traverse entry area, transport near Vanthau before starting exploration.");
 		}
 		object mobPilotSnapshot = GetMobPilotSnapshot();
 		return new
@@ -820,6 +859,120 @@ internal partial class FsdEngine : IDisposable
 			ok = true,
 			snapshot = GetMobPilotSnapshot()
 		};
+	}
+
+	internal static uint ResolveActivityDungeonId(uint farmingId, uint checkpointId, uint dutyId, uint configId)
+	{
+		if (farmingId > 0u)
+		{
+			return farmingId;
+		}
+		if (checkpointId > 0u)
+		{
+			return checkpointId;
+		}
+		if (dutyId > 0u)
+		{
+			return dutyId;
+		}
+		return configId;
+	}
+
+	internal static string ResolveHostReleaseDate(string value)
+	{
+		return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+	}
+
+	internal FsdActivitySnapshot CurrentActivitySnapshot => _currentActivitySnapshot;
+
+	internal string GetCommandStatusSummary()
+	{
+		PublishActivitySnapshot();
+		return FsdCommandStatusFormatter.Format(in _currentActivitySnapshot);
+	}
+
+	private void PublishActivitySnapshot()
+	{
+		RunHost? host = _ddHost;
+		bool active = host?.FsdActive == true;
+		bool transitioning = active && _dutyState?.IsTransitioning == true;
+		bool observing = active && (_dutyState?.StateReadFailed == true || (host?.DutyObservationUnavailable ?? false));
+		bool leaving = _bridgeLeaveDutyContext != null || _bridgeLeaveDutyFlow != null || (host?.IsLeavingDuty == true);
+		bool deleting = _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null;
+		FarmingScenario? farming = host?.ActiveFarming;
+		bool leavingOutside = farming?.IsLeavingDuty == true;
+		bool deletingOutside = farming?.IsDeletingSave == true;
+		bool readingSave = farming?.IsVerifyingEntry == true;
+		bool creatingSave = farming?.IsCreatingSave == true;
+		bool entering = farming?.IsEntering == true && !readingSave && !creatingSave;
+		bool approaching = active && !_currentInDeepDungeon && !entering && !readingSave && !creatingSave && !leavingOutside && !deletingOutside;
+		string? error = null;
+		if (!active)
+		{
+			error = _farmingError;
+			if (string.IsNullOrWhiteSpace(error) && (_bridgeLeaveDutyStatusIsError || _bridgeDeleteSaveStatusIsError))
+			{
+				error = _bridgeLeaveDutyStatusIsError ? _bridgeLeaveDutyStatus : _bridgeDeleteSaveStatus;
+			}
+			if (string.IsNullOrWhiteSpace(error) && (host?.CurrentStatusIsError == true || host?.LastStatusIsError == true))
+			{
+				error = host.CurrentStatusIsError ? host.CurrentStatus : host.LastStatus;
+			}
+		}
+		bool errorStopped = (!active && !string.IsNullOrWhiteSpace(error)) || (active && host?.CurrentStatusIsError == true);
+		string? errorReason = errorStopped ? (active ? host?.CurrentStatus : error) : null;
+		bool paused = FsdActivityProjector.PausedForSnapshot(active, ProgressionPauseLocked);
+		uint dungeonId = ResolveActivityDungeonId(
+			farming?.Session.Plan.DungeonId ?? 0u,
+			_checkpoint?.Plan.DungeonId ?? 0u,
+			_dutyState?.DungeonId ?? 0u,
+			_configuration.Farming.DungeonId);
+		string? dungeonName = dungeonId switch
+		{
+			1u => "死者宫殿",
+			2u => "天之御柱",
+			4u => "朝圣交错路",
+			_ => null
+		};
+		int? floor = null;
+		bool hasValidFloor = false;
+		if (_currentInDeepDungeon && !transitioning && _dutyState is { IsInDuty: true, Floor: > 0 })
+		{
+			floor = _dutyState.Floor;
+			hasValidFloor = true;
+		}
+		if (host != null)
+		{
+			_lastRunCompleted = host.LastRunCompleted;
+		}
+		bool completed = !active && !paused && !errorStopped && _lastRunCompleted;
+		FloorActivityProjection? floorProjection = active && _currentInDeepDungeon && _dutyState?.IsInDuty == true
+			? host?.FloorController.GetActivityProjection()
+			: null;
+		FsdActivityInputs inputs = new FsdActivityInputs(
+			_activitySessionGeneration,
+			active,
+			active && host?.FsdActive == true,
+			paused,
+			errorStopped,
+			errorReason,
+			leaving || leavingOutside,
+			deleting || deletingOutside,
+			transitioning,
+			observing,
+			Service.LocalPlayer?.IsDead == true,
+			dungeonName,
+			floor,
+			hasValidFloor,
+			completed,
+			approaching,
+			readingSave,
+			creatingSave,
+			entering,
+			deletingOutside,
+			leavingOutside,
+			floorProjection);
+		_currentActivitySnapshot = FsdActivityProjector.Project(inputs);
 	}
 
 	public unsafe object GetMobPilotSnapshot()
@@ -1207,7 +1360,7 @@ internal partial class FsdEngine : IDisposable
 		return string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
 	}
 
-	internal FsdEngine(FsdSettings configuration, IEncounterSource encounterSource, FsdExecutionLease executionLease, string hostIdentity, string hostVersion, string pluginConfigDirectory, DetailedMapHostOptions detailedMapHostOptions, IFloorEvidenceObserver? floorEvidenceObserver, IRunTelemetryObserver? runTelemetryObserver, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, System.Action? beginTemporaryZeroOffset = null, System.Action? endTemporaryZeroOffset = null)
+	internal FsdEngine(FsdSettings configuration, IEncounterSource encounterSource, FsdExecutionLease executionLease, string hostIdentity, string hostVersion, string pluginConfigDirectory, DetailedMapHostOptions detailedMapHostOptions, IFloorEvidenceObserver? floorEvidenceObserver, IRunTelemetryObserver? runTelemetryObserver, FsdStartAuthorizationCallback? tryAuthorizeFsdStart = null, Func<string?>? fsdStartDenialNoticeProvider = null, Func<IBossMovementStrategy>? spinBossMovementFactory = null, Action<DeepDungeonStateSnapshot>? stateObserver = null, System.Action? beginTemporaryZeroOffset = null, System.Action? endTemporaryZeroOffset = null, string hostReleaseDate = null)
 	{
 		_encounters = encounterSource;
 		_configuration = configuration;
@@ -1221,6 +1374,7 @@ internal partial class FsdEngine : IDisposable
 		_executionLease = executionLease;
 		_hostIdentity = hostIdentity;
 		_hostVersion = hostVersion;
+		_hostReleaseDate = ResolveHostReleaseDate(hostReleaseDate);
 		_detailedMapHostOptions = detailedMapHostOptions;
 		_detailedMapCatalogManager = new DetailedMapCatalogManager(pluginConfigDirectory, detailedMapHostOptions);
 		_floorEvidenceObserver = floorEvidenceObserver;
@@ -1361,6 +1515,7 @@ internal partial class FsdEngine : IDisposable
 			RunHost? ddHost = _ddHost;
 			if (ddHost == null || !ddHost.FsdActive)
 			{
+				_lastRunCompleted = ddHost?.LastRunCompleted ?? _lastRunCompleted;
 				try
 				{
 					_ddHost?.Dispose();
@@ -1497,6 +1652,7 @@ internal partial class FsdEngine : IDisposable
 			_autoSprint?.ReportException(ex, "update");
 		}
 		NavDebug.Tick();
+		PublishActivitySnapshot();
 		if (!flag || !_currentInDeepDungeon)
 		{
 			return;
@@ -1742,6 +1898,15 @@ internal partial class FsdEngine : IDisposable
 			return null;
 		}
 		return DetailedMapCatalogManager.GetScenarioKey(_fsfScenarioIndex);
+	}
+
+	internal FsdControlResult StartDefault()
+	{
+		if (FsdStartCommandRouter.BareStartShouldResume(1, ProgressionPauseLocked))
+		{
+			return ResumeProgression();
+		}
+		return StartSelectedFarming(new FsdStartRequest());
 	}
 
 	public FsdControlResult StartSelectedFarming(FsdStartRequest request)
@@ -1994,9 +2159,14 @@ internal partial class FsdEngine : IDisposable
 	{
 		_runLogExportNotice = null;
 		_runLogExportFailed = false;
+		if (!TryValidateStartupPreflight(out error))
+		{
+			Service.Log.Warning("[FsdEngine] Startup preflight rejected: " + error);
+			return false;
+		}
 		if (_tryAuthorizeFsdStart != null && !_tryAuthorizeFsdStart(out var _))
 		{
-			error = "FSD start was denied by the host.";
+			error = "启动请求被宿主拒绝。";
 			Service.Log.Warning("[FsdEngine] FSD start rejected: " + error);
 			return false;
 		}
@@ -2004,7 +2174,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			return false;
 		}
-		if (!TryValidateRotation(out error))
+		if (!TryValidateRotation(out error, forceRefresh: true))
 		{
 			return false;
 		}
@@ -2037,20 +2207,26 @@ internal partial class FsdEngine : IDisposable
 			{
 				_executionLease.Release();
 			}
-			error = "FSD execution ownership failed: " + ex.Message;
+			error = "探索启动失败：" + ex.Message;
 			Service.Log.Error("[FSD] Start rejected: " + error);
 			return false;
 		}
 		if (_ddHost.FsdActive)
 		{
+			_farmingError = null;
+			_bridgeLeaveDutyStatusIsError = false;
+			_bridgeDeleteSaveStatusIsError = false;
+			_lastRunCompleted = false;
+			_activitySessionGeneration++;
 			UpdateCompanionControls();
+			PublishActivitySnapshot();
 		}
 		if (_ddHost.FsdActive)
 		{
 			error = string.Empty;
 			return true;
 		}
-		error = _farmingError ?? "Deep Dungeon FSD did not start.";
+		error = _farmingError ?? "探索未能启动。";
 		_detailedMapCatalogManager.ReleaseRunSnapshot();
 		if (_executionLease.IsHeld)
 		{
@@ -2431,7 +2607,7 @@ internal partial class FsdEngine : IDisposable
 				}
 				if (SettingsFingerprint() != checkpoint.SettingsFingerprint)
 				{
-					return new FsdControlResult(Ok: false, "FSD 设定与暂停时不同。请还原原本的设定后重试。");
+					return new FsdControlResult(Ok: false, "探索设定与暂停时不同。请还原原本的设定后重试。");
 				}
 				FarmingSession session = new FarmingSession(checkpoint.Plan);
 				session.RestoreCheckpoint(checkpoint.Slot, checkpoint.Failures, checkpoint.Character, ConfirmProgressionResume, (string reason) =>
@@ -2481,7 +2657,7 @@ internal partial class FsdEngine : IDisposable
 		ProgressionCheckpoint checkpoint = _checkpoint;
 		if ((object)checkpoint == null || Service.PlayerState.ContentId != checkpoint.Character || SettingsFingerprint() != checkpoint.SettingsFingerprint)
 		{
-			return "入场期间角色或 FSD 设定已变更，请检查暂停纪录。";
+			return "入场期间角色或探索设定已变更，请检查暂停纪录。";
 		}
 		try
 		{
@@ -2497,7 +2673,7 @@ internal partial class FsdEngine : IDisposable
 		catch (Exception exception)
 		{
 			Service.Log.Error(exception, "[FSD] Progression checkpoint could not be consumed");
-			return "已入场，但无法清除暂停纪录。FSD 已停止。";
+			return "已入场，但无法清除暂停纪录。探索已停止。";
 		}
 	}
 
@@ -3048,7 +3224,44 @@ internal partial class FsdEngine : IDisposable
 		});
 	}
 
-	private bool TryValidateRotation(out string error)
+	private bool IsRotationProviderLoaded(FsdRotationProvider provider)
+	{
+		return provider switch
+		{
+			FsdRotationProvider.RotationSolverReborn => _rsrLoaded,
+			FsdRotationProvider.WrathCombo => _wrathLoaded,
+			FsdRotationProvider.PromeRotation => _promeLoaded,
+			FsdRotationProvider.InsertNameHere3 => _inh3Loaded,
+			FsdRotationProvider.AEAssist4 => _aeAssist4Loaded,
+			_ => false
+		};
+	}
+
+	private bool TryValidateStartupPreflight(out string error)
+	{
+		RefreshCompanions(force: true);
+		string blockMessage = FsdStartupPolicy.PalantirBlockMessage(_palantirLoaded, _companionCheckFailed);
+		if (blockMessage != null)
+		{
+			error = blockMessage;
+			return false;
+		}
+		error = string.Empty;
+		return true;
+	}
+
+	private string GetPalantirStartupBlockMessage()
+	{
+		return FsdStartupPolicy.PalantirBlockMessage(_palantirLoaded, _companionCheckFailed);
+	}
+
+	private bool TryValidateRotation(out string error, bool forceRefresh = false)
+	{
+		RefreshCompanions(force: forceRefresh);
+		return TryValidateRotationCore(out error);
+	}
+
+	private bool TryValidateRotationCore(out string error)
 	{
 		FsdRotationSettings rotation = _configuration.Rotation;
 		if (!rotation.TryValidate(out error))
@@ -3061,14 +3274,20 @@ internal partial class FsdEngine : IDisposable
 			{
 				return true;
 			}
-			error = "自订输出指令不可用，请确认插件已载入。";
+			error = FsdStartupPolicy.RotationCustomUnavailable;
+			return false;
+		}
+		string label = GetRotationProviderLabel(rotation.Provider);
+		if (!IsRotationProviderLoaded(rotation.Provider))
+		{
+			error = FsdStartupPolicy.RotationMissingMessage(label);
 			return false;
 		}
 		if (ReadRotationState(rotation.Provider) != FsdRotationState.Unavailable)
 		{
 			return true;
 		}
-		error = "自动输出插件不可用：" + GetRotationProviderLabel(rotation.Provider) + "。";
+		error = FsdStartupPolicy.RotationUnavailableMessage(label);
 		return false;
 	}
 
@@ -3843,6 +4062,7 @@ internal partial class FsdEngine : IDisposable
 		try
 		{
 			_ddHost?.StopFsd("requested", null, "StopFullSelfDelving");
+			_lastRunCompleted = false;
 			if (!_currentInDeepDungeon)
 			{
 				try
