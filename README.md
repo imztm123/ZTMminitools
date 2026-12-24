@@ -24,10 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.1.3
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.3.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.3.zip)
+- 当前版本：v1.0.1.4
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip)
 - 最近修改日期：2026-12-24
-- 1.0.1.3 更新：新增「速刷练级」模式，全四宫通用、11 个直接入口、单 10 层新建档循环、全职业常规避障、默认开金银箱且金/银/铜可自由选择、不挖宝；支持安全道具加速、天宫魔石/U 宫普通层亚灵体辅助、团灭自动删档重开与连续失败 3 次熔断；修复暂停失效提示残留及配置重启校验兼容。
+- 1.0.1.4 更新：正统优雷卡全部 21 张 v2 底图重烘替换，修复房间内部障碍/高台立面/墙外装饰台面/桥面宽度问题；100 层结果图扩展并补齐圆形 Boss 房与外部通道；同步合入导航桥面 r1–r6 与并发热修。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明

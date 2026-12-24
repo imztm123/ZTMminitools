@@ -3,7 +3,7 @@
   "Name": "深宫引路人",
   "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
   "InternalName": "DeepDungeonHelper",
-  "AssemblyVersion": "1.0.1.3",
+  "AssemblyVersion": "1.0.1.4",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
   "LoadRequiredState": 0,

@@ -1,6 +1,7 @@
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+#nullable disable warnings
 using System;
 using System.Numerics;
 using DeepDungeon.Fsd.Core;
@@ -30,6 +31,10 @@ internal sealed class OpenChestOp : FloorOperation
 	private const float FallbackDisplacementThreshold = 0.15f;
 
 	private const float PostFallbackVerifyTimeoutSeconds = 0.8f;
+
+	private const double OrdinaryOffsetSearchTimeoutSeconds = 2.0;
+
+	private const float OrdinaryOffsetSearchProgressResetDistance = 0.25f;
 
 	private enum RecoveryPhase
 	{
@@ -89,6 +94,12 @@ internal sealed class OpenChestOp : FloorOperation
 	private INativeBoundary? _temporaryZeroOffsetNative;
 
 	private bool _temporaryZeroOffsetRequested;
+
+	private bool _ordinaryTempZeroRetried;
+
+	private DateTime _ordinaryOffsetSearchStartedAtUtc;
+
+	private Vector3 _ordinaryOffsetSearchAnchorPosition;
 
 	private DateTime _missingSince;
 
@@ -197,6 +208,7 @@ internal sealed class OpenChestOp : FloorOperation
 	{
 		_arrived = null;
 		EndTemporaryZeroOffset();
+		ResetOrdinaryOffsetSearchWait();
 		_hoardChest?.MarkInactive();
 	}
 
@@ -208,6 +220,8 @@ internal sealed class OpenChestOp : FloorOperation
 		_postFallbackVerifyStartedAtUtc = default(DateTime);
 		_postFallbackTemporaryZeroAttempted = false;
 		_postVerifyZeroOffsetSyncStepUsed = false;
+		_ordinaryTempZeroRetried = false;
+		ResetOrdinaryOffsetSearchWait();
 		_postVerifyMicroStepNav = null;
 		_postVerifyMicroStepStartedAtUtc = default(DateTime);
 		_lastInteractionGateKey = string.Empty;
@@ -234,13 +248,39 @@ internal sealed class OpenChestOp : FloorOperation
 		GetChestPosition(out Vector3 chestPosition, out Vector3 playerPosition);
 		if (_recoveryPhase == RecoveryPhase.Normal)
 		{
-			TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
+			bool ordinaryChest = IsOrdinaryChest();
+			bool temporaryZeroStarted = false;
+			if (!ordinaryChest || !_ordinaryTempZeroRetried)
+			{
+				temporaryZeroStarted = TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
+			}
+			if (ordinaryChest && temporaryZeroStarted)
+			{
+				_ordinaryTempZeroRetried = true;
+				_unreachableFallbackNav = null;
+				_unreachableFallbackStartedAtUtc = default(DateTime);
+				Claim = MoveClaim.None;
+				ResetOrdinaryOffsetSearchWait();
+				native?.ResetChestRegion();
+				RecordFallbackState("nav-unreachable-temp-zero-retry", playerPosition, chestPosition);
+				return true;
+			}
+			float distanceToChest = Vector3.Distance(playerPosition, chestPosition);
+			if (ordinaryChest && distanceToChest > NearChestThreshold)
+			{
+				_recoveryPhase = RecoveryPhase.Exhausted;
+				Claim = MoveClaim.None;
+				Failure = FailureKind.Unreachable;
+				EndTemporaryZeroOffset();
+				ResetOrdinaryOffsetSearchWait();
+				RecordFallbackState(_ordinaryTempZeroRetried ? "nav-unreachable-temp-zero-retry-exhausted" : "nav-unreachable-no-interaction-stand", playerPosition, chestPosition);
+				return false;
+			}
 			_recoveryPhase = RecoveryPhase.FallbackMoving;
 			_postFallbackVerifyStartedAtUtc = default(DateTime);
 			_postFallbackTemporaryZeroAttempted = false;
 			Vector3 fallbackTarget;
 			float fallbackRadius;
-			float distanceToChest = Vector3.Distance(playerPosition, chestPosition);
 			if (distanceToChest > NearChestThreshold)
 			{
 				fallbackTarget = chestPosition;
@@ -290,7 +330,62 @@ internal sealed class OpenChestOp : FloorOperation
 		return false;
 	}
 
-	private bool TryBeginTemporaryZeroOffset(INativeBoundary? native, bool inCombat, bool playerDead)
+	private bool IsOrdinaryChest()
+	{
+		return _waypoint.Kind != FloorChestKind.Banded && !(_hoardMode?.Invoke() ?? false);
+	}
+
+	private bool IsOrdinaryProactiveOffsetCandidate(in FloorFacts facts, ChestPositionObservation observation)
+	{
+		return _recoveryPhase == RecoveryPhase.Normal
+			&& IsOrdinaryChest()
+			&& !_ordinaryTempZeroRetried
+			&& !_temporaryZeroOffsetRequested
+			&& !facts.InCombat
+			&& !facts.PlayerDead
+			&& observation.Available
+			&& observation.HasYOffset;
+	}
+
+	private bool HasOrdinaryOffsetSearchProgress(Vector3 playerPosition)
+	{
+		if (_ordinaryOffsetSearchStartedAtUtc == default(DateTime))
+		{
+			return false;
+		}
+		Vector2 current = new Vector2(playerPosition.X, playerPosition.Z);
+		Vector2 anchor = new Vector2(_ordinaryOffsetSearchAnchorPosition.X, _ordinaryOffsetSearchAnchorPosition.Z);
+		return Vector2.DistanceSquared(current, anchor) > OrdinaryOffsetSearchProgressResetDistance * OrdinaryOffsetSearchProgressResetDistance;
+	}
+
+	private bool TryStartProactiveOrdinaryTempZeroRetry(INativeBoundary native, in FloorFacts facts, ChestPositionObservation observation, string reason, bool requireClearNormalSight)
+	{
+		if (!IsOrdinaryProactiveOffsetCandidate(in facts, observation))
+		{
+			return false;
+		}
+		if (!TryBeginTemporaryZeroOffset(native, facts.InCombat, facts.PlayerDead, requireClearNormalSight))
+		{
+			return false;
+		}
+		_ordinaryTempZeroRetried = true;
+		_unreachableFallbackNav = null;
+		_unreachableFallbackStartedAtUtc = default(DateTime);
+		Claim = MoveClaim.None;
+		_fallbackStartPosition = facts.PlayerPosition;
+		ResetOrdinaryOffsetSearchWait();
+		native.ResetChestRegion();
+		RecordFallbackState(reason, facts.PlayerPosition, observation.Position);
+		return true;
+	}
+
+	private void ResetOrdinaryOffsetSearchWait()
+	{
+		_ordinaryOffsetSearchStartedAtUtc = default(DateTime);
+		_ordinaryOffsetSearchAnchorPosition = default(Vector3);
+	}
+
+	private bool TryBeginTemporaryZeroOffset(INativeBoundary? native, bool inCombat, bool playerDead, bool requireClearNormalSight = true)
 	{
 		if (native == null)
 		{
@@ -307,12 +402,14 @@ internal sealed class OpenChestOp : FloorOperation
 			_lastTemporaryZeroOffsetReason = "player-dead";
 			return false;
 		}
-		if (_waypoint.Kind != FloorChestKind.Banded)
+		bool hoardMode = _hoardMode?.Invoke() ?? false;
+		bool ordinaryChest = IsOrdinaryChest();
+		if (!ordinaryChest && _waypoint.Kind != FloorChestKind.Banded)
 		{
 			_lastTemporaryZeroOffsetReason = "not-banded";
 			return false;
 		}
-		if (!(_hoardMode?.Invoke() ?? false))
+		if (!ordinaryChest && !hoardMode)
 		{
 			_lastTemporaryZeroOffsetReason = "not-hoard-mode";
 			return false;
@@ -332,7 +429,7 @@ internal sealed class OpenChestOp : FloorOperation
 			_lastTemporaryZeroOffsetReason = "no-y-offset";
 			return false;
 		}
-		if (_lastChestObservation.NormalSight != CombatSight.Clear)
+		if (requireClearNormalSight && _lastChestObservation.NormalSight != CombatSight.Clear)
 		{
 			_lastTemporaryZeroOffsetReason = "normal-sight-" + _lastChestObservation.NormalSight;
 			return false;
@@ -376,6 +473,7 @@ internal sealed class OpenChestOp : FloorOperation
 	{
 		base.OnPermanentRetire();
 		EndTemporaryZeroOffset();
+		ResetOrdinaryOffsetSearchWait();
 		_hoardChest?.MarkCancelled("pipeline-permanent-retire", DateTime.UtcNow, historical: true);
 	}
 
@@ -386,6 +484,7 @@ internal sealed class OpenChestOp : FloorOperation
 			return;
 		}
 		EndTemporaryZeroOffset();
+		ResetOrdinaryOffsetSearchWait();
 		if (_unreachableFallbackNav != null && Claim.Verb is GoToVerb)
 		{
 			_unreachableFallbackNav.OnNavFailed(now);
@@ -429,11 +528,16 @@ internal sealed class OpenChestOp : FloorOperation
 		_arrived = null;
 		Claim = MoveClaim.None;
 		_lastPlayerPosition = facts.PlayerPosition;
+		if (arrived.HasValue)
+		{
+			ResetOrdinaryOffsetSearchWait();
+		}
 		bool paused = IsPaused(in facts, in authority);
 		LastInterruptionFlags = BuildInterruptionFlags(in facts, in authority);
 		if (paused || facts.InCombat || facts.PlayerDead)
 		{
 			EndTemporaryZeroOffset();
+			ResetOrdinaryOffsetSearchWait();
 		}
 		if (paused)
 		{
@@ -555,6 +659,38 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		ChestPositionObservation chestPositionObservation = native.ObserveChestPosition(_attempt, facts.Evidence);
 		_lastChestObservation = chestPositionObservation;
+		if (IsOrdinaryProactiveOffsetCandidate(in facts, chestPositionObservation))
+		{
+			if (chestPositionObservation.NormalSight == CombatSight.Clear && chestPositionObservation.OffsetSight != CombatSight.Clear
+				&& TryStartProactiveOrdinaryTempZeroRetry(native, in facts, chestPositionObservation, "proactive-temp-zero-retry", requireClearNormalSight: true))
+			{
+				return OpStatus.Running;
+			}
+			bool waitingForSearch = !arrived.HasValue
+				&& !chestPositionObservation.InRange
+				&& !chestPositionObservation.WaitingForReply;
+			if (waitingForSearch)
+			{
+				if (_ordinaryOffsetSearchStartedAtUtc == default(DateTime) || HasOrdinaryOffsetSearchProgress(facts.PlayerPosition))
+				{
+					_ordinaryOffsetSearchStartedAtUtc = now;
+					_ordinaryOffsetSearchAnchorPosition = facts.PlayerPosition;
+				}
+				if ((now - _ordinaryOffsetSearchStartedAtUtc).TotalSeconds >= OrdinaryOffsetSearchTimeoutSeconds
+					&& TryStartProactiveOrdinaryTempZeroRetry(native, in facts, chestPositionObservation, "proactive-temp-zero-search-timeout-retry", requireClearNormalSight: false))
+				{
+					return OpStatus.Running;
+				}
+			}
+			else
+			{
+				ResetOrdinaryOffsetSearchWait();
+			}
+		}
+		else
+		{
+			ResetOrdinaryOffsetSearchWait();
+		}
 		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify)
 		{
 			OpStatus? microStepStatus = TickPostVerifyMicroStep(in facts, native, now, in authority);

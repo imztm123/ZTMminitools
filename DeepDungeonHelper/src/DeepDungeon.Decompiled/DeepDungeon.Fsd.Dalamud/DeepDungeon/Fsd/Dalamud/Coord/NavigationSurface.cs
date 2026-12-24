@@ -1,6 +1,7 @@
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+#nullable disable warnings
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -105,6 +106,40 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 	private NavigationRegionGoal? _activeRegion;
 
 	private NavigationRegionGoal? _chestRegion;
+
+	private readonly NavigationCorrectionGuard _correctionGuard = new NavigationCorrectionGuard();
+
+	private readonly NavigationMovementWatchdog _movementWatchdog = new NavigationMovementWatchdog();
+
+	private readonly NavigationBlockedApproachTracker _blockedApproaches = new NavigationBlockedApproachTracker();
+
+	private readonly TemporaryCollisionObstacleTracker _temporaryObstacles = new TemporaryCollisionObstacleTracker();
+
+	private TemporaryBlockedNavigationGrid? _temporaryPlanningGrid;
+
+	private INavigationGrid? _temporaryGridInner;
+
+	private long _temporaryGridVersion = -1L;
+
+	private NavBitmap? _lastTemporaryObstacleMap;
+
+	private int _blockedApproachConsecutiveSkips;
+
+	private DateTime _blockedApproachFirstSkipAtUtc;
+
+	private ulong _blockedApproachSkipTargetId;
+
+	private bool _blockedApproachFailurePending;
+
+	private bool _lastMovementLocked;
+
+	private bool _lastForcedMovement;
+
+	private Vector3? _lastFramePlayerPosition;
+
+	private Vector3? _watchdogRetreatPoint;
+
+	private DateTime _watchdogRetreatUntil;
 
 	private static readonly Guid PlannerBuild = typeof(NavigationPlanner).Module.ModuleVersionId;
 
@@ -402,9 +437,14 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			return NavigationState.Failed;
 		}
 		var (vector2, num3, _) = goal;
+		Vector2 budgetGoal = new Vector2(vector2.X, vector2.Z);
 		DateTime utcNow = DateTime.UtcNow;
 		float speed = _movementSpeed();
 		CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
+		if (TryConsumeBlockedApproachFailure(utcNow))
+		{
+			return NavigationState.Failed;
+		}
 		EncounterPlanningSnapshot encounterPlanningSnapshot = _snapshotProvider();
 		if (encounterPlanningSnapshot?.Territory != (ushort)Service.ClientState.TerritoryType)
 		{
@@ -472,9 +512,23 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		NavigationCommand command = _follower.Step(in _observed);
 		_routeIndex = _follower.Index;
 		_commandedTarget = new Vector3(command.Target.X, playerPos.Y, command.Target.Y);
+		float? correctionTargetY = null;
+		if (command.Correction.HasValue)
+		{
+			correctionTargetY = ResolveCorrectionTargetY(playerPos, command.Correction.Value, region);
+		}
+		bool hasActiveRegion = (_activeRegion ?? region) != null;
+		NavigationCorrectionDecision correctionDecision = NavigationCorrectionDecision.Allow;
+		bool correctionApplied = false;
 		try
 		{
-			NativeNavigationOutput.Apply(_direct, command, playerPos);
+			correctionDecision = NativeNavigationOutput.Apply(_direct, command, playerPos, _correctionGuard, _adoptedPlanId, correctionTargetY, hasActiveRegion);
+			if (NativeNavigationOutput.MustAbortForRejectedCorrection(correctionDecision, hasActiveRegion))
+			{
+				HandleRejectedCorrection(utcNow, playerPos, region, command, correctionTargetY ?? playerPos.Y, correctionDecision);
+				return NavigationState.StuckRepathing;
+			}
+			correctionApplied = command.Correction.HasValue && correctionDecision == NavigationCorrectionDecision.Allow;
 			_issuedPlanId = _adoptedPlanId;
 		}
 		catch (Exception ex)
@@ -487,12 +541,13 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		}
 		if (command.Kind == NavigationCommandKind.Replan)
 		{
+			_movementWatchdog.Observe(utcNow, false, new Vector2(playerPos.X, playerPos.Z), new Vector2(command.Target.X, command.Target.Y), budgetGoal);
 			_nextReplan = utcNow;
 			Diag(utcNow, "game-driven-handoff");
 			return NavigationState.Moving;
 		}
 		Vector2? correction = command.Correction;
-		if (correction.HasValue)
+		if (correction.HasValue && correctionApplied)
 		{
 			Vector2 valueOrDefault = correction.GetValueOrDefault();
 			_observation.CorrectPosition(valueOrDefault);
@@ -512,9 +567,35 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			{
 				_lastDirection = Vector2.Normalize(value);
 			}
+			bool activeDriving = _direct.Enabled && !_observed.MovementLocked && !_observed.PendingDisplacement && !_observed.ForcedMovement && !(region?.Holding ?? false);
+			NavigationMovementWatchdogDecision watchdog = _movementWatchdog.Observe(utcNow, activeDriving, new Vector2(playerPos.X, playerPos.Z), new Vector2(command.Target.X, command.Target.Y), budgetGoal);
+			if (watchdog.Action == NavigationMovementWatchdogAction.Recover)
+			{
+				BeginWatchdogRecovery(utcNow, playerPos, budgetGoal);
+				return NavigationState.Moving;
+			}
+			if (watchdog.Action == NavigationMovementWatchdogAction.Fail)
+			{
+				_failure = "no-progress:movement-watchdog";
+				InvalidatePlanning(utcNow);
+				DropRoute();
+				ReleaseDirect();
+				_preparedPath = null;
+				_record("coord-watchdog-failed", new
+				{
+					planId = _adoptedPlanId,
+					player = Position(playerPos),
+					target = Position(_commandedTarget),
+					recoveries = watchdog.RecoveryAttempts,
+					bestRemaining = Number(watchdog.BestRemaining)
+				});
+				Diag(utcNow, "no-progress:movement-watchdog");
+				return NavigationState.Failed;
+			}
 			Diag(utcNow, "moving");
 			return NavigationState.Moving;
 		}
+		_movementWatchdog.Observe(utcNow, false, new Vector2(playerPos.X, playerPos.Z), new Vector2(command.Target.X, command.Target.Y), budgetGoal);
 		if (_observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement)
 		{
 			NavigationSurface navigationSurface = this;
@@ -565,6 +646,26 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		_snapshot = encounterPlanningSnapshot;
 		bool movementLocked = MechanicExecutionState.MovementBlocked || ((object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.Hints?.HoldMovement(utcNow) == true);
 		_observed = _observation.Capture(playerPos, utcNow, movementLocked, (object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.Hints?.PendingKnockback == true);
+		ObserveRouteDiscontinuity(utcNow, playerPos);
+		if (_watchdogRetreatPoint.HasValue)
+		{
+			bool retreatInterrupted = _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
+			bool retreatFinished = utcNow >= _watchdogRetreatUntil
+				|| Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)) <= 0.15f;
+			if (retreatInterrupted || retreatFinished)
+			{
+				_watchdogRetreatPoint = null;
+				_movementWatchdog.ResetProgress();
+				_nextReplan = utcNow;
+			}
+			else
+			{
+				NativeNavigationOutput.Apply(_direct, new NavigationCommand(NavigationCommandKind.Move, new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)), playerPos);
+				CaptureDiagnosticContext(utcNow, _watchdogRetreatPoint.Value, playerPos, num3, speed);
+				Diag(utcNow, "watchdog-retreat");
+				return NavigationState.Moving;
+			}
+		}
 		bool flag4 = _observed.PendingDisplacement || _observed.ForcedMovement;
 		if (flag4 != _displacementHeld)
 		{
@@ -597,6 +698,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			InvalidatePlanning(utcNow);
 			DropRoute();
 		}
+		INavigationGrid? planningGrid = GetTemporaryPlanningGrid(navBitmap, utcNow);
 		if (flag5)
 		{
 			ReleaseDirect();
@@ -619,10 +721,14 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			DropRoute();
 		}
 		CompleteBackgroundPlan(utcNow, speed, encounterPlanningSnapshot, flag8);
+		if (TryConsumeBlockedApproachFailure(utcNow))
+		{
+			return NavigationState.Failed;
+		}
 		if ((region != null || _pendingPlan == null) && (utcNow >= _nextReplan || (region != null && region.Searching && encounterPlanningSnapshot == null)))
 		{
 			_nextReplan = utcNow + ReplanInterval;
-			NavigationRequest request = new NavigationRequest(utcNow, new Vector2(playerPos.X, playerPos.Z), new Vector2(vector2.X, vector2.Z), num3, speed, navBitmap, encounterPlanningSnapshot)
+			NavigationRequest request = new NavigationRequest(utcNow, new Vector2(playerPos.X, playerPos.Z), new Vector2(vector2.X, vector2.Z), num3, speed, planningGrid, encounterPlanningSnapshot)
 			{
 				Region = region,
 				PlayerHeight = playerPos.Y,
@@ -640,6 +746,10 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			else
 			{
 				PlanRegion(in request);
+				if (TryConsumeBlockedApproachFailure(utcNow))
+				{
+					return NavigationState.Failed;
+				}
 				if (flag8 && _pendingPlan == null && _route == null && region.Searching)
 				{
 					correction = _lastAttackApproachGoal;
@@ -670,6 +780,397 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		_follower.Reset();
 		_routeIndex = 0;
 		_displayPath.Clear();
+	}
+
+	private void ObserveRouteDiscontinuity(DateTime utcNow, Vector3 playerPos)
+	{
+		bool lockChanged = _lastMovementLocked != _observed.MovementLocked;
+		bool forcedChanged = _lastForcedMovement != _observed.ForcedMovement;
+		bool abrupt = _lastFramePlayerPosition.HasValue && NavigationBridgeSafety.IsAbruptDisplacement(_lastFramePlayerPosition.Value, playerPos);
+		string reason = null;
+		if (!IsContinuationGeometryValid(playerPos))
+		{
+			reason = "leg-deviation";
+		}
+		else if (lockChanged)
+		{
+			reason = _observed.MovementLocked ? "movement-locked-enter" : "movement-locked-exit";
+		}
+		else if (forcedChanged)
+		{
+			reason = _observed.ForcedMovement ? "forced-movement-enter" : "forced-movement-exit";
+		}
+		else if (abrupt)
+		{
+			reason = "abrupt-displacement";
+		}
+		if (reason != null)
+		{
+			bool hadState = _route != null || _direct.Enabled || _pendingPlan != null;
+			_watchdogRetreatPoint = null;
+			if (hadState)
+			{
+				InvalidatePlanning(utcNow);
+				DropRoute();
+				ReleaseDirect();
+				_movementWatchdog.ResetProgress();
+				if (abrupt || lockChanged || forcedChanged)
+				{
+					_correctionGuard.Reset();
+				}
+				_record("coord-continuation-dropped", new
+				{
+					reason,
+					player = Position(playerPos),
+					previous = _lastFramePlayerPosition.HasValue ? Position(_lastFramePlayerPosition.Value) : null,
+					planId = _adoptedPlanId,
+					followIndex = _follower.Index
+				});
+				Diag(utcNow, "continuation-dropped");
+			}
+		}
+		_lastMovementLocked = _observed.MovementLocked;
+		_lastForcedMovement = _observed.ForcedMovement;
+		_lastFramePlayerPosition = playerPos;
+	}
+
+	private bool IsContinuationGeometryValid(Vector3 playerPos)
+	{
+		EncounterRoute route = _route;
+		if ((object)route == null)
+		{
+			return true;
+		}
+		EncounterRoutePoint[] points = route.Points;
+		int index = _follower.Index;
+		if (points == null || index < 0 || index + 1 >= points.Length)
+		{
+			return true;
+		}
+		Vector2 from = points[index].Position;
+		Vector2 to = points[index + 1].Position;
+		float fromY = playerPos.Y;
+		float toY = playerPos.Y;
+		NavBitmap map = _mapProvider();
+		if (map != null)
+		{
+			if (TrySampleGroundY(map, from, playerPos.Y, out float sampledFromY))
+			{
+				fromY = sampledFromY;
+			}
+			if (TrySampleGroundY(map, to, playerPos.Y, out float sampledToY))
+			{
+				toY = sampledToY;
+			}
+		}
+		return NavigationBridgeSafety.IsPlayerOnLeg(new Vector2(playerPos.X, playerPos.Z), from, to, playerPos.Y, fromY, toY);
+	}
+
+	private static bool TrySampleGroundY(NavBitmap map, Vector2 point, float referenceY, out float groundY)
+	{
+		Vector3? ground = CombatPositionNavigation.BitmapGroundPoint(map, new Vector3(point.X, referenceY, point.Y), 0.4f, 1.6f);
+		if (ground.HasValue)
+		{
+			groundY = ground.Value.Y;
+			return true;
+		}
+		groundY = referenceY;
+		return false;
+	}
+
+	private float ResolveCorrectionTargetY(Vector3 playerPos, Vector2 endpoint, NavigationRegionGoal region)
+	{
+		if (region != null && region.Path?.Points != null && region.Path.Points.Length > 0)
+		{
+			return region.Path.Points[^1].Y;
+		}
+		NavBitmap map = _observedMap ?? _mapProvider();
+		if (map != null && TrySampleGroundY(map, endpoint, playerPos.Y, out float groundY))
+		{
+			return groundY;
+		}
+		return playerPos.Y;
+	}
+
+	private void HandleRejectedCorrection(DateTime utcNow, Vector3 playerPos, NavigationRegionGoal region, NavigationCommand command, float correctionTargetY, NavigationCorrectionDecision decision)
+	{
+		Vector3 endpoint = new Vector3(command.Correction.Value.X, correctionTargetY, command.Correction.Value.Y);
+		NavigationRegionGoal activeRegion = _activeRegion ?? region;
+		activeRegion?.Reject(endpoint);
+		ReleaseDirect();
+		InvalidatePlanning(utcNow);
+		DropRoute();
+		_preparedPath = null;
+		_movementWatchdog.ResetProgress();
+		_failure = decision == NavigationCorrectionDecision.CrossLayerRejected ? "correction-layer-rejected" : "correction-repeat-rejected";
+		_record("coord-correction-rejected", new
+		{
+			planId = _adoptedPlanId,
+			decision = decision.ToString(),
+			player = Position(playerPos),
+			endpoint = Position(endpoint)
+		});
+		Diag(utcNow, _failure);
+		_nextReplan = utcNow;
+	}
+
+	private bool IsBlockedAttackRoute(ulong targetId, EncounterRoute? route, DateTime nowUtc)
+	{
+		if (targetId == 0L || route?.Points == null || route.Points.Length == 0)
+		{
+			return false;
+		}
+		List<Vector2> points = new List<Vector2>(route.Points.Length);
+		for (int i = 0; i < route.Points.Length; i++)
+		{
+			points.Add(route.Points[i].Position);
+		}
+		return _blockedApproaches.IsBlockedInPoints(targetId, points, nowUtc);
+	}
+
+	private bool IsBlockedPreparedPath(ulong targetId, NavigationPath? path, DateTime nowUtc)
+	{
+		if (targetId == 0L || path?.Points == null || path.Points.Length == 0)
+		{
+			return false;
+		}
+		List<Vector2> points = new List<Vector2>(path.Points.Length);
+		for (int i = 0; i < path.Points.Length; i++)
+		{
+			Vector3 point = path.Points[i];
+			points.Add(new Vector2(point.X, point.Z));
+		}
+		return _blockedApproaches.IsBlockedInPoints(targetId, points, nowUtc);
+	}
+
+	private static bool HasRegionGroundPath(NavigationRegionGoal? region)
+	{
+		return region?.Path?.Points != null && region.Path.Points.Length > 0;
+	}
+
+	private ulong ResolveApproachTargetId(in NavigationRequest request)
+	{
+		if (request.Region != null)
+		{
+			return request.Region == _attackRegion ? request.Region.TargetId : 0L;
+		}
+		return request.AttackApproachTarget;
+	}
+
+	private INavigationGrid? GetTemporaryPlanningGrid(NavBitmap? navBitmap, DateTime utcNow)
+	{
+		if (navBitmap == null)
+		{
+			if (_lastTemporaryObstacleMap != null)
+			{
+				_temporaryObstacles.Reset();
+			}
+			_temporaryPlanningGrid = null;
+			_temporaryGridInner = null;
+			_temporaryGridVersion = -1L;
+			return null;
+		}
+		if (_lastTemporaryObstacleMap != null && !ReferenceEquals(_lastTemporaryObstacleMap, navBitmap))
+		{
+			// The underlying floor/layout map changed. Its cells no longer describe the old collision.
+			_temporaryObstacles.Reset();
+			_temporaryPlanningGrid = null;
+			_temporaryGridInner = null;
+			_temporaryGridVersion = -1L;
+		}
+		_lastTemporaryObstacleMap = navBitmap;
+		_temporaryObstacles.Prune(utcNow);
+		if (!_temporaryObstacles.HasActiveObstacles(utcNow))
+		{
+			_temporaryPlanningGrid = null;
+			_temporaryGridInner = null;
+			_temporaryGridVersion = -1L;
+			return navBitmap;
+		}
+		if (_temporaryPlanningGrid == null || !ReferenceEquals(_temporaryGridInner, navBitmap) || _temporaryGridVersion != _temporaryObstacles.Version)
+		{
+			_temporaryPlanningGrid = new TemporaryBlockedNavigationGrid(navBitmap, _temporaryObstacles, _temporaryObstacles.Version, () => DateTime.UtcNow);
+			_temporaryGridInner = navBitmap;
+			_temporaryGridVersion = _temporaryObstacles.Version;
+		}
+		return _temporaryPlanningGrid;
+	}
+
+	private void ResetBlockedApproachSkipTracking()
+	{
+		_blockedApproachConsecutiveSkips = 0;
+		_blockedApproachFirstSkipAtUtc = default(DateTime);
+		_blockedApproachSkipTargetId = 0L;
+		_blockedApproachFailurePending = false;
+	}
+
+	private bool RegisterBlockedApproachSkip(ulong targetId, long planId, string routeReason, string source, DateTime nowUtc)
+	{
+		if (targetId == 0L)
+		{
+			return false;
+		}
+		if (_blockedApproachConsecutiveSkips == 0 || _blockedApproachSkipTargetId != targetId)
+		{
+			_blockedApproachSkipTargetId = targetId;
+			_blockedApproachConsecutiveSkips = 0;
+			_blockedApproachFirstSkipAtUtc = nowUtc;
+		}
+		_blockedApproachConsecutiveSkips++;
+		double elapsedSeconds = Math.Max(0.0, (nowUtc - _blockedApproachFirstSkipAtUtc).TotalSeconds);
+		if (!NavigationBridgeSafety.ShouldFailBlockedApproach(_movementWatchdog.RecoveryAttempts, _blockedApproachConsecutiveSkips, elapsedSeconds))
+		{
+			return false;
+		}
+		_failure = NavigationBridgeSafety.BlockedApproachFailureReason;
+		_blockedApproachFailurePending = true;
+		InvalidatePlanning(nowUtc);
+		DropRoute();
+		ReleaseDirect();
+		_preparedPath = null;
+		_watchdogRetreatPoint = null;
+		_movementWatchdog.ResetProgress();
+		_nextReplan = nowUtc;
+		_record("coord-blocked-approach-failed", new
+		{
+			planId,
+			targetId,
+			routeReason,
+			source,
+			consecutiveSkips = _blockedApproachConsecutiveSkips,
+			elapsedSeconds,
+			recoveryAttempts = _movementWatchdog.RecoveryAttempts
+		});
+		return true;
+	}
+
+	private bool TryConsumeBlockedApproachFailure(DateTime nowUtc)
+	{
+		if (!_blockedApproachFailurePending)
+		{
+			return false;
+		}
+		_blockedApproachFailurePending = false;
+		ReleaseDirect();
+		Diag(nowUtc, NavigationBridgeSafety.BlockedApproachFailureReason);
+		return true;
+	}
+
+	private void BeginWatchdogRecovery(DateTime utcNow, Vector3 playerPos, Vector2 goal)
+	{
+		NavigationRegionGoal activeRegion = _activeRegion;
+		if (activeRegion?.Path?.Points != null && activeRegion.Path.Points.Length > 0)
+		{
+			Vector3 failedStand = activeRegion.Path.Points[^1];
+			activeRegion.Reject(failedStand);
+			if (activeRegion == _attackRegion)
+			{
+				ulong targetId = activeRegion.TargetId;
+				_blockedApproaches.Block(targetId, new Vector2(_commandedTarget.X, _commandedTarget.Z), utcNow);
+				_blockedApproaches.Block(targetId, new Vector2(failedStand.X, failedStand.Z), utcNow);
+			}
+		}
+		else if (activeRegion != null && activeRegion == _attackRegion)
+		{
+			_blockedApproaches.Block(activeRegion.TargetId, new Vector2(_commandedTarget.X, _commandedTarget.Z), utcNow);
+		}
+		_lastAttackApproachGoal = null;
+		Vector3? retreat = null;
+		EncounterRoute route = _route;
+		int previousIndex = _follower.Index - 1;
+		if ((object)route != null && previousIndex >= 0 && previousIndex < route.Points.Length)
+		{
+			Vector2 previous = route.Points[previousIndex].Position;
+			float previousDistance = Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), previous);
+			NavBitmap map = _mapProvider();
+			if (previousDistance >= 0.2f && previousDistance <= 2.0f && map != null && map.CanTraverse(playerPos, new Vector3(previous.X, playerPos.Y, previous.Y)))
+			{
+				if (!TrySampleGroundY(map, previous, playerPos.Y, out float previousY) || NavigationBridgeSafety.IsCorrectionLayerAllowed(playerPos.Y, previousY))
+				{
+					retreat = new Vector3(previous.X, playerPos.Y, previous.Y);
+				}
+			}
+		}
+		if (!retreat.HasValue)
+		{
+			Vector3 sideStep = default;
+			if (TryFindWatchdogRetreatPoint(playerPos, goal, out sideStep))
+			{
+				retreat = sideStep;
+			}
+		}
+		Vector2 playerXZ = new Vector2(playerPos.X, playerPos.Z);
+		Vector2 towardDestination = new Vector2(_commandedTarget.X, _commandedTarget.Z);
+		if (Vector2.DistanceSquared(towardDestination, playerXZ) <= 1e-6f)
+		{
+			towardDestination = goal;
+		}
+		Vector2? retreatXZ = retreat.HasValue ? new Vector2?(new Vector2(retreat.Value.X, retreat.Value.Z)) : null;
+		_temporaryObstacles.BlockCollision(playerXZ, towardDestination, utcNow, retreatXZ);
+		ReleaseDirect();
+		InvalidatePlanning(utcNow);
+		DropRoute();
+		_preparedPath = null;
+		_movementWatchdog.ResetProgress();
+		_watchdogRetreatPoint = retreat;
+		_watchdogRetreatUntil = utcNow.AddMilliseconds(650L);
+		_record("coord-watchdog-recovery", new
+		{
+			planId = _adoptedPlanId,
+			player = Position(playerPos),
+			goal = Position(goal),
+			retreat = retreat.HasValue ? Position(retreat.Value) : null,
+			attempts = _movementWatchdog.RecoveryAttempts
+		});
+		Diag(utcNow, retreat.HasValue ? "watchdog-recovery" : "watchdog-recovery-no-retreat");
+	}
+
+	private bool TryFindWatchdogRetreatPoint(Vector3 playerPos, Vector2 goal, out Vector3 point)
+	{
+		point = default;
+		NavBitmap map = _mapProvider();
+		if (map == null)
+		{
+			return false;
+		}
+		Vector2 player2 = new Vector2(playerPos.X, playerPos.Z);
+		Vector2 towardGoal = goal - player2;
+		if (towardGoal.LengthSquared() > 1e-6f)
+		{
+			towardGoal = Vector2.Normalize(towardGoal);
+		}
+		float bestScore = float.NegativeInfinity;
+		bool found = false;
+		for (int i = 0; i < 16; i++)
+		{
+			float angle = (float)(Math.PI * 2.0 * i / 16.0);
+			Vector2 direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+			Vector3 seed = new Vector3(playerPos.X + direction.X * 0.7f, playerPos.Y, playerPos.Z + direction.Y * 0.7f);
+			Vector3? ground = CombatPositionNavigation.BitmapGroundPoint(map, seed, 0.4f, 1.6f);
+			if (!ground.HasValue)
+			{
+				continue;
+			}
+			Vector3 candidate = ground.Value;
+			float distance = Vector2.Distance(player2, new Vector2(candidate.X, candidate.Z));
+			if (distance < 0.35f || distance > 1.0f || !NavigationBridgeSafety.IsCorrectionLayerAllowed(playerPos.Y, candidate.Y))
+			{
+				continue;
+			}
+			if (!map.CanTraverse(playerPos, candidate))
+			{
+				continue;
+			}
+			float forward = Vector2.Dot(direction, towardGoal);
+			float score = -forward + distance * 0.1f;
+			if (!found || score > bestScore)
+			{
+				found = true;
+				bestScore = score;
+				point = candidate;
+			}
+		}
+		return found;
 	}
 
 	private void ReleaseDirect()
@@ -716,6 +1217,14 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		_observedMap = null;
 		DropRoute();
 		ReleaseDirect();
+		_correctionGuard.Reset();
+		_movementWatchdog.Reset();
+		_blockedApproaches.Reset();
+		ResetBlockedApproachSkipTracking();
+		_watchdogRetreatPoint = null;
+		_lastFramePlayerPosition = null;
+		_lastMovementLocked = false;
+		_lastForcedMovement = false;
 	}
 
 	public void Dispose()
@@ -723,6 +1232,11 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		if (!_disposed)
 		{
 			Cancel();
+			_temporaryObstacles.Reset();
+			_temporaryPlanningGrid = null;
+			_temporaryGridInner = null;
+			_temporaryGridVersion = -1L;
+			_lastTemporaryObstacleMap = null;
 			DrainOnDispose();
 			_observation.Reset();
 			_disposed = true;
@@ -1377,6 +1891,35 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			PlanCompletion result = pendingPlan.Work.GetAwaiter().GetResult();
 			EncounterRoute route = result.Route;
 			bool flag = pendingPlan.Request.AttackApproachTarget != 0;
+			if (pendingPlan.Generation == _generation && flag)
+			{
+				ulong backgroundTargetId = pendingPlan.Request.AttackApproachTarget;
+				if (IsBlockedAttackRoute(backgroundTargetId, route, now))
+				{
+					RecordPlan(pendingPlan.Id, pendingPlan.Generation, pendingPlan.Request, pendingPlan.PreviousDirection, result, "blocked-approach", now);
+					_record("coord-blocked-approach-skipped", new
+					{
+						planId = pendingPlan.Id,
+						targetId = backgroundTargetId,
+						reason = route.Reason,
+						source = "CompleteBackgroundPlan",
+						player = Position(new Vector3(pendingPlan.Request.Position.X, pendingPlan.Request.PlayerHeight, pendingPlan.Request.Position.Y))
+					});
+					if (RegisterBlockedApproachSkip(backgroundTargetId, pendingPlan.Id, route.Reason, "CompleteBackgroundPlan", now))
+					{
+						return;
+					}
+					_failure = "blocked-approach";
+					_nextReplan = now;
+					return;
+				}
+				if (NavigationBridgeSafety.ShouldHoldBackgroundApproachForRegion(backgroundTargetId, _activeRegion?.TargetId, HasRegionGroundPath(_activeRegion)))
+				{
+					RecordPlan(pendingPlan.Id, pendingPlan.Generation, pendingPlan.Request, pendingPlan.PreviousDirection, result, "stale-approach-after-region-found", now);
+					_nextReplan = now;
+					return;
+				}
+			}
 			object obj;
 			if (pendingPlan.Generation == _generation)
 			{
@@ -1497,9 +2040,24 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		long id = ++_planSequence;
 		try
 		{
-			PlanCompletion planCompletion = MeasurePlan(_regionPlanner, request, CancellationToken.None);
-			RecordPlan(id, _generation, in request, _lastDirection, planCompletion, (planCompletion.Route.Kind == EncounterRouteKind.Ready) ? "adopted" : "no-route", DateTime.UtcNow);
-			AdoptPlan(id, in request, planCompletion);
+			DateTime now = DateTime.UtcNow;
+			NavigationRequest effectiveRequest = request;
+			ulong approachTargetId = ResolveApproachTargetId(in request);
+			bool blocked = approachTargetId != 0L
+				&& (IsBlockedAttackRoute(approachTargetId, effectiveRequest.Continuation, now) || IsBlockedPreparedPath(approachTargetId, effectiveRequest.PreparedPath, now));
+			if (blocked)
+			{
+				effectiveRequest = effectiveRequest with
+				{
+					Continuation = null,
+					ContinuationIndex = 0,
+					PreparedPath = null
+				};
+			}
+			PlanCompletion planCompletion = MeasurePlan(_regionPlanner, effectiveRequest, CancellationToken.None);
+			string decision = blocked ? "blocked-approach-replan" : ((planCompletion.Route.Kind == EncounterRouteKind.Ready) ? "adopted" : "no-route");
+			RecordPlan(id, _generation, in effectiveRequest, _lastDirection, planCompletion, decision, now);
+			AdoptPlan(id, in effectiveRequest, planCompletion);
 		}
 		catch (Exception error)
 		{
@@ -1539,7 +2097,75 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			DropRoute();
 			return;
 		}
+		DateTime adoptNow = DateTime.UtcNow;
+		ulong planTargetId = ResolveApproachTargetId(in request);
+		if (route.Kind == EncounterRouteKind.Ready && IsBlockedAttackRoute(planTargetId, route, adoptNow))
+		{
+			_record("coord-blocked-approach-skipped", new
+			{
+				planId = id,
+				targetId = planTargetId,
+				reason = route.Reason,
+				source = "AdoptPlan",
+				player = Position(new Vector3(request.Position.X, request.PlayerHeight, request.Position.Y))
+			});
+			if (RegisterBlockedApproachSkip(planTargetId, id, route.Reason, "AdoptPlan", adoptNow))
+			{
+				return;
+			}
+			_failure = "blocked-approach";
+			DropRoute();
+			ReleaseDirect();
+			_preparedPath = null;
+			_movementWatchdog.ResetProgress();
+			return;
+		}
+		NavigationRegionGoal requestRegion = request.Region;
+		NavigationRegionGoal validationRegion = requestRegion;
+		if (requestRegion == null && request.AttackApproachTarget != 0L && NavigationBridgeSafety.ShouldHoldBackgroundApproachForRegion(request.AttackApproachTarget, _activeRegion?.TargetId, HasRegionGroundPath(_activeRegion)))
+		{
+			validationRegion = _activeRegion;
+		}
+		if (validationRegion != null && (validationRegion == _attackRegion || validationRegion == _chestRegion))
+		{
+			NavigationCliffCheck cliff = ValidateRegionRouteLayer(request, route, result.Terrain, validationRegion);
+			if (NavigationBridgeSafety.ShouldRejectRegionRoute(cliff))
+			{
+				Vector3 rejectPoint;
+				if (validationRegion != requestRegion && HasRegionGroundPath(validationRegion))
+				{
+					rejectPoint = validationRegion.Path.Points[^1];
+				}
+				else
+				{
+					EncounterRoutePoint last = route.Points[route.Points.Length - 1];
+					float endpointY = validationRegion.Path?.Points != null && validationRegion.Path.Points.Length > 0
+						? validationRegion.Path.Points[^1].Y
+						: request.PlayerHeight;
+					rejectPoint = new Vector3(last.Position.X, endpointY, last.Position.Y);
+				}
+				validationRegion.Reject(rejectPoint);
+				_failure = "layer-cliff";
+				DropRoute();
+				ReleaseDirect();
+				_preparedPath = null;
+				_movementWatchdog.ResetProgress();
+				_record("coord-layer-cliff", new
+				{
+					planId = id,
+					reason = cliff.Reason,
+					stepIndex = cliff.StepIndex,
+					fromY = Number(cliff.FromY),
+					toY = Number(cliff.ToY),
+					endpointMismatch = cliff.EndpointMismatch,
+					player = Position(new Vector3(request.Position.X, request.PlayerHeight, request.Position.Y)),
+					endpoint = Position(rejectPoint)
+				});
+				return;
+			}
+		}
 		_failure = null;
+		ResetBlockedApproachSkipTracking();
 		if ((object)_route != route)
 		{
 			_route = route;
@@ -1571,6 +2197,33 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			}
 		}
 		_adoptedPlanId = id;
+	}
+
+	private NavigationCliffCheck ValidateRegionRouteLayer(in NavigationRequest request, EncounterRoute route, INavigationGrid terrain, NavigationRegionGoal regionOverride = null)
+	{
+		NavBitmap map = terrain as NavBitmap ?? _mapProvider();
+		EncounterRoutePoint[] points = route.Points;
+		if (map == null || points == null || points.Length == 0)
+		{
+			return NavigationCliffCheck.Ok;
+		}
+		Vector2[] waypoints = new Vector2[points.Length];
+		for (int i = 0; i < points.Length; i++)
+		{
+			waypoints[i] = points[i].Position;
+		}
+		NavigationRegionGoal region = regionOverride ?? request.Region;
+		float? intendedEndY = null;
+		if (region?.Path?.Points != null && region.Path.Points.Length > 0)
+		{
+			intendedEndY = region.Path.Points[^1].Y;
+		}
+		Vector3 start = new Vector3(request.Position.X, request.PlayerHeight, request.Position.Y);
+		return NavigationBridgeSafety.CheckPath(start, waypoints, (Vector3 seed, float referenceY) =>
+		{
+			Vector3? ground = CombatPositionNavigation.BitmapGroundPoint(map, new Vector3(seed.X, referenceY, seed.Z), 0.4f, 1.6f);
+			return ground?.Y;
+		}, NavigationBridgeSafety.PathSampleSpacing, NavigationBridgeSafety.MaxStepHeightDelta, intendedEndY);
 	}
 
 	private void PlanFault(long id, in NavigationRequest request, Exception error)
