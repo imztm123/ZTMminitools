@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 namespace DeepDungeon.Fsd.Core;
 
 public readonly record struct FarmingItemPolicy(CombatBuffUse CombatBuffs, bool EntryPassageIncense)
@@ -11,6 +15,7 @@ public readonly record struct FarmingItemPolicy(CombatBuffUse CombatBuffs, bool 
 			FarmingMode.DeepProgression => new FarmingItemPolicy(CombatBuffUse.ReserveForBoss, EntryPassageIncense: true), 
 			FarmingMode.Aetherpool => new FarmingItemPolicy(CombatBuffUse.None, EntryPassageIncense: true), 
 			FarmingMode.HoardDiscovery => new FarmingItemPolicy(CombatBuffUse.None, EntryPassageIncense: false), 
+			FarmingMode.SpeedLeveling => new FarmingItemPolicy(CombatBuffUse.Eager, EntryPassageIncense: true), 
 			_ => new FarmingItemPolicy(CombatBuffUse.Eager, EntryPassageIncense: true), 
 		};
 	}

@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 namespace DeepDungeon.Fsd.Runtime;
 
 public enum FloorItemUsePurpose
@@ -10,5 +14,6 @@ public enum FloorItemUsePurpose
 	NaturalPassageMazeroot = 7,
 	BossSerenity = 9,
 	FloorClear = 10,
-	BossDemiclone = 11
+	BossDemiclone = 11,
+	SpeedLevelingDemiclone = 12
 }

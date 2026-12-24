@@ -1,3 +1,8 @@
+#nullable enable
+#nullable disable warnings
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Core;
@@ -12,14 +17,14 @@ internal partial class FsdEngine
 	{
 		Section("埋藏的宝藏");
 		bool num = _ddHost?.FsdActive ?? false;
-		FarmingMode farmingMode = ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = _configuration.Farming.Mode == FarmingMode.SpeedLeveling ? FarmingMode.SpeedLeveling : ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		RunOptions obj = ((!num) ? null : _ddHost?.RunOptionsProvider?.Current);
 		bool v = obj?.BandedEnabled ?? (preferences.BandedEnabled == true);
 		bool v2 = obj?.OpenGold ?? preferences.OpenGold;
 		bool v3 = obj?.OpenSilver ?? preferences.OpenSilver;
 		bool v4 = obj?.OpenBronze ?? preferences.OpenBronze;
-		ImGui.BeginDisabled(ProgressionPauseLocked);
+		ImGui.BeginDisabled(ProgressionPauseLocked || num);
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksHoard(farmingMode));
 		DrawIcon(116);
 		bool flag = ImGui.Checkbox("探索埋藏的宝藏", ref v);

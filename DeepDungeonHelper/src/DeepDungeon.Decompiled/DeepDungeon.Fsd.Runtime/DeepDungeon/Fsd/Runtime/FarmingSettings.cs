@@ -1,3 +1,8 @@
+#nullable enable
+#nullable disable warnings
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System.Collections.Generic;
 using DeepDungeon.Fsd.Core;
 
@@ -9,7 +14,20 @@ public sealed class FarmingSettings
 
 	public FarmingMode Mode { get; set; }
 
+	public int SpeedLevelingStartFloor { get; set; } = 1;
+
 	public Dictionary<string, FarmingPreferences> Preferences { get; set; } = new Dictionary<string, FarmingPreferences>();
+
+	public int NormalizeSpeedLevelingEntrance(uint dungeonId)
+	{
+		SpeedLevelingStartFloor = SpeedLevelingPolicy.NormalizeEntry(dungeonId, SpeedLevelingStartFloor);
+		return SpeedLevelingStartFloor;
+	}
+
+	public void ResetSpeedLevelingEntranceOnDungeonChange()
+	{
+		SpeedLevelingStartFloor = 1;
+	}
 
 	public FarmingPreferences GetPreferences(FsdSettings legacy, FarmingMode? modeOverride = null)
 	{
@@ -19,21 +37,24 @@ public sealed class FarmingSettings
 			FarmingMode.Hoard => "Hoard:Create", 
 			FarmingMode.Aetherpool => "Aetherpool:Prepared", 
 			FarmingMode.HoardDiscovery => "HoardDiscovery:Prepared", 
+			FarmingMode.SpeedLeveling => "SpeedLeveling:Create", 
 			_ => "DeepProgression:Create", 
 		};
 		if (!Preferences.TryGetValue(key, out FarmingPreferences value))
 		{
 			value = new FarmingPreferences
 			{
-				OpenGold = (farmingMode != FarmingMode.HoardDiscovery && legacy.NecromancerAutoOpenGoldChest),
+				OpenGold = (farmingMode == FarmingMode.SpeedLeveling || (farmingMode != FarmingMode.HoardDiscovery && legacy.NecromancerAutoOpenGoldChest)),
 				OpenSilver = farmingMode switch
 				{
+					FarmingMode.SpeedLeveling => true, 
 					FarmingMode.HoardDiscovery => false, 
 					FarmingMode.Aetherpool => true, 
 					_ => legacy.NecromancerAutoOpenSilverChest, 
 				},
 				OpenBronze = farmingMode switch
 				{
+					FarmingMode.SpeedLeveling => false, 
 					FarmingMode.HoardDiscovery => false, 
 					FarmingMode.Aetherpool => true, 
 					_ => legacy.NecromancerAutoOpenBronzeChest, 
@@ -48,7 +69,7 @@ public sealed class FarmingSettings
 		_ = bandedEnabled == true;
 		if (!bandedEnabled.HasValue)
 		{
-			bool value2 = farmingMode == FarmingMode.Hoard && legacy.NecromancerAutoBandedFarmEnabled;
+			bool value2 = farmingMode != FarmingMode.SpeedLeveling && farmingMode == FarmingMode.Hoard && legacy.NecromancerAutoBandedFarmEnabled;
 			bool? bandedEnabled2 = value2;
 			farmingPreferences.BandedEnabled = bandedEnabled2;
 		}

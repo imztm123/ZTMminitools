@@ -56,7 +56,7 @@ public static class FarmingSessionPolicy
 		}
 		if (result.DutyFailed)
 		{
-			if (plan.Mode != FarmingMode.DeepProgression)
+			if (plan.Mode != FarmingMode.DeepProgression && plan.Mode != FarmingMode.SpeedLeveling)
 			{
 				return new FarmingSessionDecision(CountCycle: false, plan.StartFloor, deleteOwnedSave, RecoverFailure: false, "本次攻略失败，未计完成次数。");
 			}
@@ -85,6 +85,10 @@ public static class FarmingSessionPolicy
 			{
 				return new FarmingSessionDecision(CountCycle: false, result.EntryFloor + 10, DeleteOwnedSave: false, RecoverFailure: false, string.Empty);
 			}
+			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: true, RecoverFailure: false, string.Empty);
+		}
+		if (plan.Mode == FarmingMode.SpeedLeveling)
+		{
 			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: true, RecoverFailure: false, string.Empty);
 		}
 		return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, deleteOwnedSave, RecoverFailure: false, string.Empty);

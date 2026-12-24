@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 namespace DeepDungeon.Fsd.Core;
 
 public readonly record struct FloorInitSnapshot
@@ -47,4 +51,22 @@ public readonly record struct FloorInitSnapshot
 	public bool HasHarmfulFloorEffect { get; init; }
 
 	public bool NextFloorIsMob { get; init; }
+
+	public bool SpeedLeveling { get; init; }
+
+	public bool SafetyUsable { get; init; }
+
+	public bool SafetyActive { get; init; }
+
+	public bool FlightUsable { get; init; }
+
+	public bool FortuneUsable { get; init; }
+
+	public bool HasteUsable { get; init; }
+
+	public bool FlightActive { get; init; }
+
+	public bool FortuneActive { get; init; }
+
+	public bool HasHasteStatus { get; init; }
 }

@@ -4,6 +4,7 @@
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Core;
@@ -32,32 +33,52 @@ internal partial class FsdEngine
 		if (ImGui.Combo("##fsdDungeon", ref currentItem, FarmingDungeonLabels, FarmingDungeonLabels.Length))
 		{
 			FarmingSettings farmingSettings = farming;
-			farmingSettings.DungeonId = currentItem switch
+			uint newDungeonId = currentItem switch
 			{
 				1 => 1u,
 				2 => 2u,
 				3 => EurekaOrthosPolicy.DungeonId,
 				_ => 4u,
 			};
-			if (farming.DungeonId != 4)
+			farmingSettings.DungeonId = newDungeonId;
+			if (farming.Mode == FarmingMode.SpeedLeveling)
 			{
+				farming.ResetSpeedLevelingEntranceOnDungeonChange();
+			}
+			else if (farming.DungeonId != 4)
+			{
+				farming.Mode = FarmingMode.DeepProgression;
 				_fsfScenarioIndex = 1;
 				_configuration.NecromancerFsdScenarioIndex = 1;
 			}
 			_configuration.Save();
-			_farmingError = null;
+			ClearStalePauseFeedback();
 		}
 		ImGui.EndDisabled();
-		bool flag = farming.DungeonId == 4;
-		FarmingMode farmingMode = (flag ? farming.Mode : FarmingMode.DeepProgression);
-		int currentItem2 = (int)farmingMode;
-		ImGui.BeginDisabled(running || !flag);
-		DrawField("探索模式", 7);
-		if (ImGui.Combo("##fsdMode", ref currentItem2, FarmingModeLabels, FarmingModeLabels.Length) & flag)
+		FarmingMode[] availableModes = (farming.DungeonId == 4)
+			? new[] { FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling }
+			: new[] { FarmingMode.DeepProgression, FarmingMode.SpeedLeveling };
+		string[] availableLabels = (farming.DungeonId == 4)
+			? FarmingModeLabels
+			: new[] { "死灵术士", "速刷练级" };
+		int currentModeIndex = Array.IndexOf(availableModes, farming.Mode);
+		if (currentModeIndex < 0)
 		{
-			farming.Mode = (FarmingMode)currentItem2;
+			currentModeIndex = 0;
+			farming.Mode = availableModes[0];
+		}
+		FarmingMode farmingMode = farming.Mode;
+		ImGui.BeginDisabled(running);
+		DrawField("探索模式", 7);
+		if (ImGui.Combo("##fsdMode", ref currentModeIndex, availableLabels, availableLabels.Length) & !running)
+		{
+			farming.Mode = availableModes[currentModeIndex];
+			if (farming.Mode == FarmingMode.SpeedLeveling)
+			{
+				farming.NormalizeSpeedLevelingEntrance(farming.DungeonId);
+			}
 			_configuration.Save();
-			_farmingError = null;
+			ClearStalePauseFeedback();
 		}
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled(running);
@@ -72,6 +93,7 @@ internal partial class FsdEngine
 						_fsfScenarioIndex = currentItem3;
 						_configuration.NecromancerFsdScenarioIndex = currentItem3;
 						_configuration.Save();
+						ClearStalePauseFeedback();
 					}
 					if (_fsfScenarioIndex == 2)
 					{
@@ -87,6 +109,37 @@ internal partial class FsdEngine
 			case FarmingMode.HoardDiscovery:
 				ImGui.TextWrapped("请准备一份至少持有一个「感知宝藏」的存档，起始层段不限。");
 				break;
+			case FarmingMode.SpeedLeveling:
+				{
+					IReadOnlyList<int> entries = SpeedLevelingPolicy.GetEntryFloors(farming.DungeonId);
+					string[] entryLabels = new string[entries.Count];
+					int currentEntryIndex = 0;
+					int selectedEntryFloor = farming.NormalizeSpeedLevelingEntrance(farming.DungeonId);
+					for (int i = 0; i < entries.Count; i++)
+					{
+						entryLabels[i] = SpeedLevelingPolicy.GetEntryLabel(entries[i]);
+						if (entries[i] == selectedEntryFloor)
+						{
+							currentEntryIndex = i;
+						}
+					}
+					DrawField("起始层段", 102);
+					if (ImGui.Combo("##fsdSpeedEntry", ref currentEntryIndex, entryLabels, entryLabels.Length))
+					{
+						farming.SpeedLevelingStartFloor = entries[currentEntryIndex];
+						_configuration.Save();
+						ClearStalePauseFeedback();
+					}
+					ImGui.TextWrapped("新建存档反复刷所选 10 层，不挖宝，金/银/铜箱可在「寻宝」页自由勾选（默认开金银箱）；打完或团灭自动删档重开（连续失败 3 次自动停止）。");
+					ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+					ImGui.TextWrapped("本模式不限制职业，全程走常规避障；使用近战职业时请勿开启偏移。");
+					if (farming.DungeonId == 1u || farming.DungeonId == 2u)
+					{
+						ImGui.TextWrapped("死宫/天宫 10 层与 60 层首次实机建议留意 Boss 机制表现。");
+					}
+					ImGui.PopStyleColor();
+					break;
+				}
 		}
 		ImGui.EndDisabled();
 	}
@@ -120,7 +173,7 @@ internal partial class FsdEngine
 		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
 		DrawFarmingSelection(running || ProgressionPauseLocked);
 
-		FarmingMode farmingMode = ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = _configuration.Farming.Mode == FarmingMode.SpeedLeveling ? FarmingMode.SpeedLeveling : ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		DrawCycleOptions(preferences);
@@ -291,7 +344,7 @@ internal partial class FsdEngine
 			text.AppendLiteral("/");
 			text.AppendFormatted(_ddHost.Infinite ? "∞" : ((object)_ddHost.TargetLoops));
 			ImGui.TextDisabled(text);
-			if (farmingMode == FarmingMode.DeepProgression)
+			if (farmingMode == FarmingMode.DeepProgression || farmingMode == FarmingMode.SpeedLeveling)
 			{
 				ImU8String text2 = new ImU8String(5, 1);
 				text2.AppendLiteral("失败重试：");

@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 namespace DeepDungeon.Fsd.Core;
 
 public static class FloorInitPlanner
@@ -31,6 +35,25 @@ public static class FloorInitPlanner
 		if (!snapshot.CanAttemptPomanderUse)
 		{
 			return default;
+		}
+		if (snapshot.SpeedLeveling)
+		{
+			if (snapshot.SafetyUsable && !snapshot.SafetyActive && DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(0u, snapshot.NextFloorIsMob))
+			{
+				return new FloorInitDecision
+				{
+					SlotIndex = 0u,
+					Reason = "speed safety"
+				};
+			}
+			if (!snapshot.SightUseBlocked && !snapshot.SightActive && snapshot.SightUsable && DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(1u, snapshot.NextFloorIsMob))
+			{
+				return new FloorInitDecision
+				{
+					SlotIndex = 1u,
+					Reason = "speed sight"
+				};
+			}
 		}
 		if (snapshot.BandedEnabled && !snapshot.HasOpenedHoardThisFloor && FloorsetHoardDistributionPolicy.AllowsHoardPomander(snapshot.HoardOpportunity) && !snapshot.IntuitionActive && !snapshot.UsedIntuitionThisFloor)
 		{
@@ -98,6 +121,33 @@ public static class FloorInitPlanner
 				SlotIndex = 14u,
 				Reason = "auto raising"
 			};
+		}
+		if (snapshot.SpeedLeveling)
+		{
+			if (snapshot.HasteUsable && !snapshot.HasHasteStatus && DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(11u, snapshot.NextFloorIsMob))
+			{
+				return new FloorInitDecision
+				{
+					SlotIndex = 11u,
+					Reason = "speed haste"
+				};
+			}
+			if (snapshot.FlightUsable && !snapshot.FlightActive && DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(5u, snapshot.NextFloorIsMob))
+			{
+				return new FloorInitDecision
+				{
+					SlotIndex = 5u,
+					Reason = "speed flight"
+				};
+			}
+			if (snapshot.FortuneUsable && !snapshot.FortuneActive && DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(8u, snapshot.NextFloorIsMob))
+			{
+				return new FloorInitDecision
+				{
+					SlotIndex = 8u,
+					Reason = "speed fortune"
+				};
+			}
 		}
 		return default;
 	}

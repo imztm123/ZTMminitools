@@ -1,3 +1,8 @@
+#nullable enable
+#nullable disable warnings
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -197,7 +202,7 @@ internal static class CombatTargetingHelpers
 
 	public unsafe static IBattleChara? PickExcludedAggroTarget(RunContext? context, Func<IBattleChara, bool> allowed)
 	{
-		if (context == null || context.FarmingPlan?.Mode != FarmingMode.DeepProgression)
+		if (context == null || context.FarmingPlan == null || (context.FarmingPlan.Mode != FarmingMode.DeepProgression && context.FarmingPlan.Mode != FarmingMode.SpeedLeveling))
 		{
 			return null;
 		}

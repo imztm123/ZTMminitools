@@ -542,6 +542,11 @@ public sealed class FloorPhaseController
 					CancelActiveMovement();
 					return;
 				}
+				if (floorRuntime.TryUseSpeedLevelingDemiclone(instanceContentDeepDungeon))
+				{
+					CancelActiveMovement();
+					return;
+				}
 				floorRuntime.RefreshObjectiveDecision(instanceContentDeepDungeon);
 				switch (_phase)
 				{
@@ -1490,7 +1495,7 @@ public sealed class FloorPhaseController
 				if (!_ctx.DutyFailureObserved)
 				{
 					_ctx.MarkDutyFailed();
-					_ctx.StatusLine = (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : "角色死亡；退本后清理本任务存档并从第一层重开。");
+					_ctx.StatusLine = (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : (_ctx.FarmingPlan.Mode == FarmingMode.SpeedLeveling ? $"角色死亡；退本后清理本任务存档并从第 {_ctx.FarmingPlan.StartFloor} 层重开。" : "角色死亡；退本后清理本任务存档并从第一层重开。"));
 				}
 				_status = (_ctx.FarmingPlan.HoldOnFailure ? "Player death observed; retaining duty and save for review" : "Player death observed; leaving duty for save recovery");
 			}

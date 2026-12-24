@@ -1,3 +1,8 @@
+#nullable enable
+#nullable disable warnings
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -127,7 +132,7 @@ internal sealed class FloorBossController : IDisposable
 		_setStatus = setStatus;
 		_recordReplayEvent = recordReplayEvent;
 		_recordBossSnapshot = recordBossSnapshot;
-		UsesSpinStrategy = floorRuntime.Kind == FloorRuntimeKind.Boss && DeepDungeonBossPolicy.UsesSpin(floorRuntime.DungeonId, floor);
+		UsesSpinStrategy = floorRuntime.Kind == FloorRuntimeKind.Boss && DeepDungeonBossPolicy.UsesSpin(floorRuntime.DungeonId, floor, context.FarmingPlan?.Mode);
 		if (!UsesSpinStrategy)
 		{
 			_movementStrategy = new NormalBossMovementStrategy(floorRuntime);

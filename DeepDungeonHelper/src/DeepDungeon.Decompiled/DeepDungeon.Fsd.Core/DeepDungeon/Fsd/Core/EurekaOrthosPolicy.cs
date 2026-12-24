@@ -10,7 +10,8 @@ public enum EurekaOrthosStonePurpose
 {
 	None,
 	BossDemiclone,
-	SilverChestOvercap
+	SilverChestOvercap,
+	SpeedLevelingDemiclone
 }
 
 public static class EurekaOrthosPolicy
@@ -51,6 +52,15 @@ public static class EurekaOrthosPolicy
 
 	public static bool AllowsAutomaticPomanderSlot(uint dungeonId, uint slotIndex)
 	{
+		return AllowsAutomaticPomanderSlot(dungeonId, slotIndex, null);
+	}
+
+	public static bool AllowsAutomaticPomanderSlot(uint dungeonId, uint slotIndex, FarmingMode? mode)
+	{
+		if (mode == FarmingMode.SpeedLeveling)
+		{
+			return SpeedLevelingPolicy.AllowsAutomaticPomanderSlot(dungeonId, slotIndex);
+		}
 		return !IsEurekaOrthos(dungeonId) || slotIndex is 1u or 2u or 3u or 4u or 5u or 7u or 8u or 10u or 13u or 14u;
 	}
 
@@ -66,11 +76,25 @@ public static class EurekaOrthosPolicy
 
 	public static bool AllowsAutomaticStone(uint dungeonId, byte stoneId, EurekaOrthosStonePurpose purpose)
 	{
+		return AllowsAutomaticStone(dungeonId, stoneId, purpose, null);
+	}
+
+	public static bool AllowsAutomaticStone(uint dungeonId, byte stoneId, EurekaOrthosStonePurpose purpose, FarmingMode? mode)
+	{
 		if (!IsEurekaOrthos(dungeonId))
 		{
 			return true;
 		}
-		return IsDemicloneTypeId(stoneId) && (purpose == EurekaOrthosStonePurpose.BossDemiclone || purpose == EurekaOrthosStonePurpose.SilverChestOvercap);
+		return IsDemicloneTypeId(stoneId) && (purpose == EurekaOrthosStonePurpose.BossDemiclone || purpose == EurekaOrthosStonePurpose.SilverChestOvercap || (purpose == EurekaOrthosStonePurpose.SpeedLevelingDemiclone && mode == FarmingMode.SpeedLeveling));
+	}
+
+	public static byte SelectSpeedLevelingDemiclone(uint dungeonId, ReadOnlySpan<byte> magicite, byte banId, bool anyDemicloneConfirmed, bool hasPending, bool friendlyDemiclonePresent, Func<byte, bool> isBlockedForFloor)
+	{
+		if (!IsEurekaOrthos(dungeonId) || banId == 6 || anyDemicloneConfirmed || hasPending || friendlyDemiclonePresent)
+		{
+			return 0;
+		}
+		return FirstAvailableDemiclone(magicite, SilverOvercapDemiclonePriority, isBlockedForFloor);
 	}
 
 	public static byte SelectBossDemiclone(uint dungeonId, ReadOnlySpan<byte> magicite, byte banId, bool anyDemicloneConfirmed, bool hasPending, bool friendlyDemiclonePresent, Func<byte, bool> isBlockedForFloor)

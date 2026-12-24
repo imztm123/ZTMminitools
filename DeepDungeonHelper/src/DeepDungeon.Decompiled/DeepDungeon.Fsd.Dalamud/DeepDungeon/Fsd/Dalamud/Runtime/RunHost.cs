@@ -1,3 +1,5 @@
+#nullable enable
+#nullable disable warnings
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -653,13 +655,13 @@ public sealed class RunHost : IDisposable
 			return;
 		}
 		FarmingPlan? farmingPlan = _context.FarmingPlan;
-		if ((object)farmingPlan != null && farmingPlan.Mode == FarmingMode.DeepProgression)
+		if ((object)farmingPlan != null && (farmingPlan.Mode == FarmingMode.DeepProgression || farmingPlan.Mode == FarmingMode.SpeedLeveling))
 		{
 			_context.RunOptions.Update((RunOptions o) =>
 			{
 				o.LeaveMode = LeaveMode.Immediate;
 			});
-			_context.StatusLine = "攻略死亡；退本后清理本任务存档并从第一层重开。";
+			_context.StatusLine = (farmingPlan.Mode == FarmingMode.SpeedLeveling ? $"攻略死亡；退本后清理本任务存档并从第 {farmingPlan.StartFloor} 层重开。" : "攻略死亡；退本后清理本任务存档并从第一层重开。");
 			_floorController.CancelActiveMovement();
 			return;
 		}
@@ -1017,13 +1019,13 @@ public sealed class RunHost : IDisposable
 				return;
 			}
 			FarmingPlan? farmingPlan = context.FarmingPlan;
-			if ((object)farmingPlan != null && farmingPlan.Mode == FarmingMode.DeepProgression)
+			if ((object)farmingPlan != null && (farmingPlan.Mode == FarmingMode.DeepProgression || farmingPlan.Mode == FarmingMode.SpeedLeveling))
 			{
 				context.RunOptions.Update((RunOptions o) =>
 				{
 					o.LeaveMode = LeaveMode.Immediate;
 				});
-				context.StatusLine = "攻略失败；退本后从第一层重开。";
+				context.StatusLine = (farmingPlan.Mode == FarmingMode.SpeedLeveling ? $"攻略失败；退本后从第 {farmingPlan.StartFloor} 层重开。" : "攻略失败；退本后从第一层重开。");
 				_floorController.CancelActiveMovement();
 				return;
 			}

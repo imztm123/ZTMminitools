@@ -1,3 +1,5 @@
+#nullable enable
+#nullable disable warnings
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -279,7 +281,7 @@ internal partial class FsdEngine : IDisposable
 
 	private string? _farmingError;
 
-	private static readonly string[] FarmingModeLabels = new string[4] { "挖宝藏", "强化／陶片", "宝藏发现成就", "死灵术士" };
+	private static readonly string[] FarmingModeLabels = new string[5] { "挖宝藏", "强化／陶片", "宝藏发现成就", "死灵术士", "速刷练级" };
 
 	private static readonly string[] HoardFloorsetLabels = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
 
@@ -392,6 +394,15 @@ internal partial class FsdEngine : IDisposable
 				return _ddHost?.ActiveFarming?.Session.PersistPause != null;
 			}
 			return true;
+		}
+	}
+
+	private void ClearStalePauseFeedback()
+	{
+		if (!ProgressionPauseLocked)
+		{
+			_checkpointIssue = null;
+			_farmingError = null;
 		}
 	}
 
@@ -1445,7 +1456,7 @@ internal partial class FsdEngine : IDisposable
 	private int GetEffectiveScenarioIndex()
 	{
 		int necromancerFsdScenarioIndex = _configuration.NecromancerFsdScenarioIndex;
-		if (necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5)
+		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling)
 		{
 			_configuration.Farming.DungeonId = ((_configuration.NecromancerFsdScenarioIndex == 4) ? 1u : 2u);
 			_configuration.Farming.Mode = FarmingMode.DeepProgression;
@@ -1942,10 +1953,10 @@ internal partial class FsdEngine : IDisposable
 		{
 			return new FsdControlResult(Ok: false, "妖宫受控采集已移除。");
 		}
-		FarmingMode farmingMode = (flag ? farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = (farming.Mode == FarmingMode.SpeedLeveling) ? FarmingMode.SpeedLeveling : (flag ? farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = farming.GetPreferences(_configuration, farmingMode);
 		bool flag2 = farmingMode == FarmingMode.Aetherpool || farmingMode == FarmingMode.HoardDiscovery;
-		int startFloor = ((farmingMode == FarmingMode.DeepProgression) ? 1 : (_fsfScenarioIndex switch
+		int startFloor = farmingMode == FarmingMode.SpeedLeveling ? farming.NormalizeSpeedLevelingEntrance(num) : ((farmingMode == FarmingMode.DeepProgression) ? 1 : (_fsfScenarioIndex switch
 		{
 			0 => 21, 
 			1 => 31, 
@@ -2022,11 +2033,16 @@ internal partial class FsdEngine : IDisposable
 		{
 			return false;
 		}
-		if (!flag8 && (flag6 || num8.HasValue) && (farmingMode2 != FarmingMode.DeepProgression || (!stopAfterFloor.HasValue && (!num7.HasValue || (num8.HasValue && !flag6))) || (num8.HasValue && (num8.Value < 0 || !num7.HasValue))))
+		bool invalidHoldOrResume = farmingMode2 == FarmingMode.SpeedLeveling
+			? num8.HasValue
+			: (farmingMode2 != FarmingMode.DeepProgression || ((!stopAfterFloor.HasValue && (!num7.HasValue || (num8.HasValue && !flag6))) || (num8.HasValue && (num8.Value < 0 || !num7.HasValue))));
+		if (!flag8 && (flag6 || num8.HasValue) && invalidHoldOrResume)
 		{
 			error = "保留现场须指定深层测试起点或停止层；续用槽位须指定起点，并设定停止层或保留失败现场。";
 			return false;
 		}
+		if (farmingMode2 != FarmingMode.SpeedLeveling)
+		{
 		switch (num6)
 		{
 		case 1u:
@@ -2085,6 +2101,7 @@ internal partial class FsdEngine : IDisposable
 			Bronze = Silver;
 			break;
 		}
+		}
 		bool flag9 = Bronze;
 		if (!flag8 && num7.HasValue)
 		{
@@ -2116,6 +2133,10 @@ internal partial class FsdEngine : IDisposable
 					}
 					goto IL_039a;
 				}
+			}
+			else if (farmingMode2 == FarmingMode.SpeedLeveling && SpeedLevelingPolicy.AllowsStartFloorValidation(num6, valueOrDefault, num8.HasValue, stopAfterFloor))
+			{
+				goto IL_039a;
 			}
 			goto IL_0391;
 		}
@@ -2171,14 +2192,22 @@ internal partial class FsdEngine : IDisposable
 		bool flag10 = TryStartOutsideDutyFsd(() => new FarmingScenario(session), num5, infinite, detailedMapScenarioKey, out error);
 		if (flag10)
 		{
+			ClearStalePauseFeedback();
 			_farmingError = null;
 			_configuration.Farming.DungeonId = num6;
-			if (num6 == 4)
+			if (num6 == 4 || farmingMode2 == FarmingMode.SpeedLeveling)
 			{
 				_configuration.Farming.Mode = farmingMode2;
 			}
-			_fsfScenarioIndex = ((num6 != 4 || farmingMode2 != FarmingMode.Hoard) ? 1 : ((num4 == 21) ? 0 : ((num4 == 31) ? 1 : 2)));
-			_configuration.NecromancerFsdScenarioIndex = _fsfScenarioIndex;
+			if (farmingMode2 == FarmingMode.SpeedLeveling)
+			{
+				_configuration.Farming.SpeedLevelingStartFloor = plan.StartFloor;
+			}
+			if (farmingMode2 != FarmingMode.SpeedLeveling)
+			{
+				_fsfScenarioIndex = ((num6 != 4 || farmingMode2 != FarmingMode.Hoard) ? 1 : ((num4 == 21) ? 0 : ((num4 == 31) ? 1 : 2)));
+				_configuration.NecromancerFsdScenarioIndex = _fsfScenarioIndex;
+			}
 			FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode2);
 			preferences.BandedEnabled = flag2;
 			preferences.OpenGold = flag3;
@@ -2250,6 +2279,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		if (_ddHost.FsdActive)
 		{
+			ClearStalePauseFeedback();
 			_farmingError = null;
 			_bridgeLeaveDutyStatusIsError = false;
 			_bridgeDeleteSaveStatusIsError = false;
@@ -2646,7 +2676,7 @@ internal partial class FsdEngine : IDisposable
 					return new FsdControlResult(Ok: false, "请使用暂停任务时的角色继续。");
 				}
 				uint dungeonId = checkpoint.Plan.DungeonId;
-				if (dungeonId == 1 || dungeonId == 2)
+				if (checkpoint.Plan.Mode == FarmingMode.DeepProgression && (dungeonId == 1 || dungeonId == 2))
 				{
 					dungeonId = localPlayer.ClassJob.RowId;
 					if (dungeonId != 23 && dungeonId != 31 && dungeonId != 38)

@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 namespace DeepDungeon.Fsd.Core;
 
 public static class GeneralAutoPomanderPlanner
@@ -7,6 +11,25 @@ public static class GeneralAutoPomanderPlanner
 		if (!snapshot.CanAttemptPomanderUse)
 		{
 			return default;
+		}
+		if (snapshot.SpeedLeveling)
+		{
+			if (ShouldUseSlot(in snapshot, 0u))
+			{
+				return new GeneralAutoPomanderDecision
+				{
+					SlotIndex = 0u,
+					Reason = "speed safety"
+				};
+			}
+			if (ShouldUseSlot(in snapshot, 1u))
+			{
+				return new GeneralAutoPomanderDecision
+				{
+					SlotIndex = 1u,
+					Reason = "speed sight"
+				};
+			}
 		}
 		if (ShouldUseSlot(in snapshot, 7u))
 		{
@@ -91,6 +114,8 @@ public static class GeneralAutoPomanderPlanner
 		}
 		return slotIndex switch
 		{
+			0u => snapshot.SpeedLeveling && snapshot.SafetyUsable && !snapshot.SafetyActive, 
+			1u => snapshot.SpeedLeveling && snapshot.SightUsable && !snapshot.SightActive && !snapshot.SightUseBlocked, 
 			7u => snapshot.PurityUsable && snapshot.HasCurseStatus, 
 			10u => snapshot.SerenityUsable && snapshot.HasHarmfulFloorEffect, 
 			4u => snapshot.AffluenceUsable && !snapshot.AffluenceActive, 

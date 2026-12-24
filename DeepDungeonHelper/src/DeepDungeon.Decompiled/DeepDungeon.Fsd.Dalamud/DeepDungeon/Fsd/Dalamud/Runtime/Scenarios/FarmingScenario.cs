@@ -113,7 +113,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			OpenGold = session.OpenGold,
 			OpenSilver = session.OpenSilver,
 			OpenBronze = session.OpenBronze,
-			BandedEnabled = session.BandedEnabled,
+			BandedEnabled = (plan.Mode != FarmingMode.SpeedLeveling && session.BandedEnabled),
 			HarvestChestsRequired = (plan.Mode == FarmingMode.Aetherpool),
 			DiscoveryOnly = (plan.Mode == FarmingMode.HoardDiscovery),
 			LeaveMode = LeaveMode.AfterFinishDungeon,
@@ -167,7 +167,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				else if (context.DutyFailureObserved)
 				{
-					if (!context.TryHoldFailedAttempt("攻略失败") && session.Plan.Mode == FarmingMode.DeepProgression && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
+					if (!context.TryHoldFailedAttempt("攻略失败") && (session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.Mode == FarmingMode.SpeedLeveling) && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 					{
 						_recoverFailure = true;
 						RequestLeave();

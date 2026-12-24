@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 
 namespace DeepDungeon.Fsd.Core;
@@ -9,6 +13,7 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		FarmingMode.Hoard => "挖宝藏", 
 		FarmingMode.Aetherpool => "强化／陶片", 
 		FarmingMode.HoardDiscovery => "宝藏发现成就", 
+		FarmingMode.SpeedLeveling => "速刷练级", 
 		_ => "死灵术士", 
 	};
 
@@ -75,6 +80,10 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		{
 			if (Mode != FarmingMode.DeepProgression)
 			{
+				if (Mode == FarmingMode.SpeedLeveling)
+				{
+					return "速刷轮数";
+				}
 				if (Mode != FarmingMode.Hoard)
 				{
 					return "采集轮数";
@@ -98,9 +107,17 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		{
 			obj = "不支援此地宫。";
 		}
-		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression)
+		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling)
 		{
 			obj = "此地宫目前只支援深层攻略模式。";
+		}
+		else if (mode == FarmingMode.SpeedLeveling && saveUse != SaveUse.Create)
+		{
+			obj = "速刷练级只使用空槽位新建存档。";
+		}
+		else if (mode == FarmingMode.SpeedLeveling && !SpeedLevelingPolicy.IsValidEntry(dungeonId, startFloor))
+		{
+			obj = "速刷练级入口层段与地宫设定不符。";
 		}
 		else if (cycles < 1)
 		{

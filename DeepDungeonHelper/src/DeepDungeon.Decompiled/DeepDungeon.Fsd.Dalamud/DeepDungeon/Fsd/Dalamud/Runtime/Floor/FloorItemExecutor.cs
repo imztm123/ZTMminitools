@@ -1,3 +1,8 @@
+#nullable enable
+#nullable disable warnings
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
@@ -106,7 +111,12 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	internal unsafe static bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot))
+		return CanUsePomanderOnFloor(slot, dd, null);
+	}
+
+	internal unsafe static bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode)
+	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, mode))
 		{
 			return false;
 		}
@@ -121,8 +131,9 @@ internal sealed class FloorItemExecutor : IDisposable
 	{
 		return purpose switch
 		{
-			FloorItemUsePurpose.BossDemiclone => EurekaOrthosStonePurpose.BossDemiclone,
-			FloorItemUsePurpose.SilverChestOvercap => EurekaOrthosStonePurpose.SilverChestOvercap,
+			FloorItemUsePurpose.BossDemiclone => EurekaOrthosStonePurpose.BossDemiclone, 
+			FloorItemUsePurpose.SilverChestOvercap => EurekaOrthosStonePurpose.SilverChestOvercap, 
+			FloorItemUsePurpose.SpeedLevelingDemiclone => EurekaOrthosStonePurpose.SpeedLevelingDemiclone, 
 			_ => EurekaOrthosStonePurpose.None
 		};
 	}
@@ -147,11 +158,11 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex))
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}
-		if (_disposed || !CanAttemptPomanderUse() || !CanUsePomanderOnFloor(slotIndex, dd) || !IsPomanderAvailableForFloorUse(slotIndex))
+		if (_disposed || !CanAttemptPomanderUse() || !CanUsePomanderOnFloor(slotIndex, dd, _ctx?.FarmingPlan?.Mode) || !IsPomanderAvailableForFloorUse(slotIndex))
 		{
 			return false;
 		}
@@ -205,7 +216,7 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryDispatchFloorStone(byte stoneId, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, ToOrthosStonePurpose(purpose)))
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, ToOrthosStonePurpose(purpose), _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}

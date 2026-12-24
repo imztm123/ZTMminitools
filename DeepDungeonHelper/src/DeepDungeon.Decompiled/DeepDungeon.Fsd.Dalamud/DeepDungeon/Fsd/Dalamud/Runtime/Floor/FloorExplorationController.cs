@@ -1,3 +1,5 @@
+#nullable enable
+#nullable disable warnings
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -1346,11 +1348,11 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool CanUseGoldOvercapRelief(uint slot, InstanceContentDeepDungeon* dd)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot))
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}
-		if (FloorItemExecutor.CanUsePomanderOnFloor(slot, dd) && IsPomanderAvailableForFloorUse(slot))
+		if (FloorItemExecutor.CanUsePomanderOnFloor(slot, dd, _ctx?.FarmingPlan?.Mode) && IsPomanderAvailableForFloorUse(slot))
 		{
 			return ShouldUseGoldChestOvercapPomander(slot);
 		}
@@ -1370,7 +1372,7 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		if (attempt.PendingGoldOvercapSlotIndex.HasValue)
 		{
-			if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(scopeDd->DeepDungeonId, attempt.PendingGoldOvercapSlotIndex.Value))
+			if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(scopeDd->DeepDungeonId, attempt.PendingGoldOvercapSlotIndex.Value, _ctx?.FarmingPlan?.Mode))
 			{
 				return ChestOvercapProgress.PolicySkipped;
 			}
@@ -1435,7 +1437,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, HoardIntuitionImmediatePolicy.SlotIndex))
+		if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, HoardIntuitionImmediatePolicy.SlotIndex, _ctx?.FarmingPlan?.Mode))
 		{
 			return;
 		}
@@ -1524,7 +1526,7 @@ internal sealed class FloorExplorationController : IDisposable
 		if (!DungeonCatalog.SupportsNaturalPtStones(dd->DeepDungeonId) || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, 2, FloorItemExecutor.ToOrthosStonePurpose(FloorItemUsePurpose.NaturalPassageMazeroot)) || !ShouldUseNaturalMazerootForHoardExploration(in snapshot) || !Survey.TryUseNaturalMazeroot(dd, "S1 Sight fallback with 敏慧"))
 		{
 			FloorInitDecision floorInitDecision = FloorInitPlanner.Decide(in snapshot);
-			if (floorInitDecision.ShouldUse && floorInitDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, floorInitDecision.SlotIndex.Value))
+			if (floorInitDecision.ShouldUse && floorInitDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, floorInitDecision.SlotIndex.Value, _ctx?.FarmingPlan?.Mode))
 			{
 				TryUsePomander(floorInitDecision.SlotIndex.Value, dd, floorInitDecision.Reason);
 			}
@@ -1572,7 +1574,7 @@ internal sealed class FloorExplorationController : IDisposable
 			return;
 		}
 		GeneralAutoPomanderDecision generalAutoPomanderDecision = GeneralAutoPomanderPlanner.Decide(BuildGeneralAutoPomanderSnapshot(allowStatusOverlap: false, HasHarmfulFloorEffect(dd)));
-		if (generalAutoPomanderDecision.ShouldUse && generalAutoPomanderDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, generalAutoPomanderDecision.SlotIndex.Value) && TryUsePomander(generalAutoPomanderDecision.SlotIndex.Value, dd, generalAutoPomanderDecision.Reason))
+		if (generalAutoPomanderDecision.ShouldUse && generalAutoPomanderDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, generalAutoPomanderDecision.SlotIndex.Value, _ctx?.FarmingPlan?.Mode) && TryUsePomander(generalAutoPomanderDecision.SlotIndex.Value, dd, generalAutoPomanderDecision.Reason))
 		{
 			return;
 		}
@@ -1631,7 +1633,16 @@ internal sealed class FloorExplorationController : IDisposable
 			HasSteelStatus = HasLocalPlayerStatus(1100u),
 			HasCurseStatus = HasLocalPlayerStatus(1087u),
 			HasHarmfulFloorEffect = hasHarmfulFloorEffect,
-			NextFloorIsMob = !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1))
+			NextFloorIsMob = !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)),
+			SpeedLeveling = _ctx?.FarmingPlan?.Mode == FarmingMode.SpeedLeveling,
+			SafetyUsable = (flag && IsPomanderAvailableForFloorUse(0u)),
+			SafetyActive = _pomanderManager.IsActive(0u),
+			FlightUsable = (flag && IsPomanderAvailableForFloorUse(5u)),
+			FortuneUsable = (flag && IsPomanderAvailableForFloorUse(8u)),
+			HasteUsable = (flag && dd->DeepDungeonId == 4 && CombatBuffUsable(11u)),
+			FlightActive = _pomanderManager.IsActive(5u),
+			FortuneActive = _pomanderManager.IsActive(8u),
+			HasHasteStatus = (_pomanderManager.IsActive(11u) || HasLocalPlayerStatus(4718u))
 		};
 	}
 
@@ -1662,7 +1673,13 @@ internal sealed class FloorExplorationController : IDisposable
 			FortuneActive = _pomanderManager.IsActive(8u),
 			HasHasteStatus = (_pomanderManager.IsActive(11u) || HasLocalPlayerStatus(4718u)),
 			NextFloorIsMob = (ptr2 != null && !DeepDungeonHelper.IsBossFloor(ptr2->DeepDungeonId, (byte)(ptr2->Floor + 1))),
-			PassageOpen = (_ctx?.Duty.PassageOpen ?? false)
+			PassageOpen = (_ctx?.Duty.PassageOpen ?? false),
+			SpeedLeveling = _ctx?.FarmingPlan?.Mode == FarmingMode.SpeedLeveling,
+			SafetyUsable = IsPomanderAvailableForFloorUse(0u),
+			SafetyActive = _pomanderManager.IsActive(0u),
+			SightUsable = IsPomanderAvailableForFloorUse(1u),
+			SightActive = _pomanderManager.IsActive(1u),
+			SightUseBlocked = IsSightUseBlocked()
 		};
 	}
 
@@ -1778,7 +1795,7 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex))
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}
@@ -1787,7 +1804,7 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool TryDispatchFloorStone(byte stoneId, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, FloorItemExecutor.ToOrthosStonePurpose(purpose)))
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, FloorItemExecutor.ToOrthosStonePurpose(purpose), _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}
@@ -2263,13 +2280,17 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return true;
 		}
-		if (dd->Floor <= 90)
+		if (!SpeedLevelingPolicy.AllowsFloorClearOnOpenPassage(_ctx?.FarmingPlan?.Mode, _ctx?.Duty.PassageOpen ?? false))
+		{
+			return false;
+		}
+		if (_ctx?.FarmingPlan?.Mode != FarmingMode.SpeedLeveling && dd->Floor <= 90)
 		{
 			return false;
 		}
 		FloorKnowledge floorKnowledge = _ctx?.Knowledge.Floor;
 		bool alreadyUsedThisFloor = floorKnowledge != null && (floorKnowledge.WasStoneUseConfirmed(1u) || floorKnowledge.WasStoneUseConfirmed(2u) || floorKnowledge.WasStoneUseConfirmed(3u) || floorKnowledge.WasStoneUseConfirmed(4u));
-		if (!HohMagicitePolicy.ShouldUse(dd->Floor, overflow: false, alreadyUsedThisFloor))
+		if (!HohMagicitePolicy.ShouldUse(dd->Floor, overflow: false, alreadyUsedThisFloor, _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}
@@ -2297,6 +2318,37 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		flag = false;
 		goto IL_00b3;
+	}
+
+	internal unsafe bool TryUseSpeedLevelingDemiclone(InstanceContentDeepDungeon* dd)
+	{
+		if (dd == null || dd->DeepDungeonId != EurekaOrthosPolicy.DungeonId || Kind != FloorRuntimeKind.Normal || _ctx?.FarmingPlan?.Mode != FarmingMode.SpeedLeveling)
+		{
+			return false;
+		}
+		PendingFloorItemUse? pending = ItemUse.Pending;
+		if (IsSpeedLevelingDemiclonePending(pending))
+		{
+			return true;
+		}
+		if (pending != null || HasLocalPlayerStatus(3489u) || !SpeedLevelingPolicy.AllowsFloorClearOnOpenPassage(_ctx?.FarmingPlan?.Mode, _ctx?.Duty.PassageOpen ?? false))
+		{
+			return false;
+		}
+		FloorKnowledge? floor = _ctx?.Knowledge?.Floor;
+		bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed(1u) || floor.WasStoneUseConfirmed(2u) || floor.WasStoneUseConfirmed(3u));
+		bool friendly = FloorItemExecutor.IsFriendlyDemiclonePresent();
+		byte selected = EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending: false, friendly, id => Items.IsStoneBlockedForFloor(id));
+		if (selected == 0)
+		{
+			return false;
+		}
+		return TryDispatchFloorStone(selected, dd, "speed leveling demiclone summon", FloorItemUsePurpose.SpeedLevelingDemiclone);
+	}
+
+	internal static bool IsSpeedLevelingDemiclonePending(PendingFloorItemUse? pending)
+	{
+		return pending != null && pending.Key.Kind == FloorItemUseKind.Stone && pending.Purpose == FloorItemUsePurpose.SpeedLevelingDemiclone;
 	}
 
 	private unsafe byte FindAvailableHohMagicite(InstanceContentDeepDungeon* dd)
@@ -2328,7 +2380,7 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		if (dd->DeepDungeonId == 2)
 		{
-			if (!HohMagicitePolicy.ShouldUse(dd->Floor, overflow: true, alreadyUsedThisFloor: false))
+			if (!HohMagicitePolicy.ShouldUse(dd->Floor, overflow: true, alreadyUsedThisFloor: false, _ctx?.FarmingPlan?.Mode))
 			{
 				return 0;
 			}
