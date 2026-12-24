@@ -29,6 +29,7 @@ public static class FsdSettingsValidator
 		{
 			throw new InvalidOperationException("Generic recovery potion HP threshold must be between 1 and 100.");
 		}
+		settings.GenericRecoveryPotionItemId = GenericRecoveryPotionCatalog.NormalizeGenericRecoveryPotionItemId(settings.GenericRecoveryPotionItemId);
 		if (settings.SightPriorityHotkey < 0 || settings.SightPriorityHotkey > 255)
 		{
 			throw new InvalidOperationException("Sight priority hotkey code must be between 0 and 255.");

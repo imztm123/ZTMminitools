@@ -1,0 +1,65 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+using System;
+using System.Collections.Generic;
+
+namespace DeepDungeon.Fsd.Runtime;
+
+public readonly record struct GenericRecoveryPotionOption(uint ItemId, string Name, string Hint);
+
+public static class GenericRecoveryPotionCatalog
+{
+	public const uint DefaultGenericRecoveryPotionItemId = 47701u;
+
+	public static IReadOnlyList<GenericRecoveryPotionOption> Options { get; } = Array.AsReadOnly(new[]
+	{
+		new GenericRecoveryPotionOption(4551u, "恢复药", "死宫 1–10 层"),
+		new GenericRecoveryPotionOption(4552u, "高级恢复药", "死宫 11–20 层"),
+		new GenericRecoveryPotionOption(4553u, "超级恢复药", "死宫 21–30 层"),
+		new GenericRecoveryPotionOption(4554u, "特级恢复药", "死宫 31–40 层"),
+		new GenericRecoveryPotionOption(13637u, "顶级恢复药", "死宫 41 层起"),
+		new GenericRecoveryPotionOption(23167u, "上级恢复药", "天宫"),
+		new GenericRecoveryPotionOption(38956u, "殊级恢复药", "正统优雷卡"),
+		new GenericRecoveryPotionOption(DefaultGenericRecoveryPotionItemId, "逸级恢复药", "妖宫等 · 默认")
+	});
+
+	public static uint NormalizeGenericRecoveryPotionItemId(uint itemId)
+	{
+		for (int i = 0; i < Options.Count; i++)
+		{
+			if (Options[i].ItemId == itemId)
+			{
+				return itemId;
+			}
+		}
+		return DefaultGenericRecoveryPotionItemId;
+	}
+
+	public static int IndexOf(uint itemId)
+	{
+		uint normalized = NormalizeGenericRecoveryPotionItemId(itemId);
+		for (int i = 0; i < Options.Count; i++)
+		{
+			if (Options[i].ItemId == normalized)
+			{
+				return i;
+			}
+		}
+		return Options.Count - 1;
+	}
+
+	public static GenericRecoveryPotionOption GetOption(uint itemId)
+	{
+		uint normalized = NormalizeGenericRecoveryPotionItemId(itemId);
+		for (int i = 0; i < Options.Count; i++)
+		{
+			if (Options[i].ItemId == normalized)
+			{
+				return Options[i];
+			}
+		}
+		return Options[Options.Count - 1];
+	}
+}

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Dalamud.GameState;
@@ -10,6 +11,8 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
+	private static readonly string[] GenericRecoveryPotionLabels = GenericRecoveryPotionCatalog.Options.Select(option => option.Name).ToArray();
+
 	public void DrawGeneralAssistantSettings() => DrawAssistant(true);
 
 	private void DrawAssistant(bool includeIntuition)
@@ -66,12 +69,22 @@ internal partial class FsdEngine
 		}
 		DrawFill(v2, 1, 99, potionWidth);
 		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip($"当血量低于 {v2}% 时自动使用当前迷宫的恢复药剂");
-		DrawIcon(ItemManager.GetOrRegister(47701).Icon);
+		GenericRecoveryPotionOption genericOption = GenericRecoveryPotionCatalog.GetOption(_configuration.GenericRecoveryPotionItemId);
+		DrawIcon(ItemManager.GetOrRegister(genericOption.ItemId).Icon);
 		bool v3 = _configuration.AutoUseGenericRecoveryPotion;
-		if (ImGui.Checkbox("自动使用逸级恢复药", ref v3))
+		if (ImGui.Checkbox($"自动使用{genericOption.Name}##autoUseGenericRecoveryPotion", ref v3))
 		{
 			_configuration.AutoUseGenericRecoveryPotion = v3;
 			_configuration.Save();
+		}
+		ImGui.TextUnformatted("通用恢复药选择");
+		int genericIndex = GenericRecoveryPotionCatalog.IndexOf(_configuration.GenericRecoveryPotionItemId);
+		ImGui.SetNextItemWidth(-Em * 5);
+		if (ImGui.Combo("##genericRecoveryPotion", ref genericIndex, GenericRecoveryPotionLabels, GenericRecoveryPotionLabels.Length))
+		{
+			_configuration.GenericRecoveryPotionItemId = GenericRecoveryPotionCatalog.Options[genericIndex].ItemId;
+			_configuration.Save();
+			genericOption = GenericRecoveryPotionCatalog.GetOption(_configuration.GenericRecoveryPotionItemId);
 		}
 		int v4 = _configuration.GenericRecoveryPotionHpThresholdPercent;
 		ImGui.SetNextItemWidth(-Em * 5);
@@ -82,8 +95,8 @@ internal partial class FsdEngine
 			_configuration.Save();
 		}
 		DrawFill(v4, 1, 99, genericWidth);
-		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip($"当血量低于 {v4}% 时使用逸级恢复药（优质品优先）");
-		ImGui.TextWrapped("血量低于阈值时使用，优先使用优质逸级恢复药。");
+		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip($"当血量低于 {v4}% 时使用{genericOption.Name}（优质品优先）");
+		ImGui.TextWrapped($"血量低于阈值时使用，优先使用优质{genericOption.Name}。");
 	}
 
 	private void DrawMovementOptions()

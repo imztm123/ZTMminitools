@@ -1311,7 +1311,7 @@ internal sealed class FloorExplorationController : IDisposable
 		if (ptr2 != null)
 		{
 			byte deepDungeonId = ptr2->DeepDungeonId;
-			if ((deepDungeonId == 2 || deepDungeonId == 4) && !IsDisposed && Floor == ptr2->Floor && currentInteractionAttempt != null && currentInteractionAttempt.EntityId != 0 && currentInteractionAttempt.Waypoint.Kind == FloorChestKind.Silver && stoneRowId.HasValue)
+			if ((deepDungeonId == 2 || deepDungeonId == 4 || EurekaOrthosPolicy.IsEurekaOrthos(deepDungeonId)) && !IsDisposed && Floor == ptr2->Floor && currentInteractionAttempt != null && currentInteractionAttempt.EntityId != 0 && currentInteractionAttempt.Waypoint.Kind == FloorChestKind.Silver && stoneRowId.HasValue)
 			{
 				currentInteractionAttempt.PendingSilverOvercapStoneRowId = stoneRowId;
 				RecordReplayEvent("silver-chest-overcap-correlated", new
@@ -1346,6 +1346,10 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool CanUseGoldOvercapRelief(uint slot, InstanceContentDeepDungeon* dd)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot))
+		{
+			return false;
+		}
 		if (FloorItemExecutor.CanUsePomanderOnFloor(slot, dd) && IsPomanderAvailableForFloorUse(slot))
 		{
 			return ShouldUseGoldChestOvercapPomander(slot);
@@ -1364,11 +1368,13 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return ChestOvercapProgress.Waiting;
 		}
-		bool flag = ItemUse.Pending != null;
-		bool flag2 = !ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse();
-		uint? pendingGoldOvercapSlotIndex = attempt.PendingGoldOvercapSlotIndex;
-		if (pendingGoldOvercapSlotIndex.HasValue)
+		if (attempt.PendingGoldOvercapSlotIndex.HasValue)
 		{
+			if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(scopeDd->DeepDungeonId, attempt.PendingGoldOvercapSlotIndex.Value))
+			{
+				return ChestOvercapProgress.PolicySkipped;
+			}
+			uint? pendingGoldOvercapSlotIndex = attempt.PendingGoldOvercapSlotIndex;
 			uint valueOrDefault = pendingGoldOvercapSlotIndex.GetValueOrDefault();
 			if (_pomanderManager.GetCount(valueOrDefault) < 3)
 			{
@@ -1376,7 +1382,7 @@ internal sealed class FloorExplorationController : IDisposable
 				attempt.NextInteractAt = DateTime.MinValue;
 				return ChestOvercapProgress.Ready;
 			}
-			if (flag)
+			if (ItemUse.Pending != null)
 			{
 				return ChestOvercapProgress.Waiting;
 			}
@@ -1384,7 +1390,7 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return ChestOvercapProgress.PolicySkipped;
 			}
-			if (flag2)
+			if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse())
 			{
 				TryUsePomander(valueOrDefault, scopeDd, "gold overcap relief (" + DescribePomanderSlot(valueOrDefault) + ")", FloorItemUsePurpose.GoldChestOvercap);
 			}
@@ -1397,7 +1403,11 @@ internal sealed class FloorExplorationController : IDisposable
 				attempt.NextInteractAt = DateTime.MinValue;
 				return ChestOvercapProgress.Ready;
 			}
-			if (flag)
+			if (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) && !DeepDungeonFloorItemUsePolicy.CanUseStones(EurekaOrthosPolicy.DungeonId, scopeDd->DeepDungeonBanId))
+			{
+				return ChestOvercapProgress.PolicySkipped;
+			}
+			if (ItemUse.Pending != null)
 			{
 				return ChestOvercapProgress.Waiting;
 			}
@@ -1406,7 +1416,7 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return ChestOvercapProgress.PolicySkipped;
 			}
-			if (flag2 && TryDispatchFloorStone(b, scopeDd, (scopeDd->DeepDungeonId == 2) ? "silver overcap relief (HoH magicite)" : "silver overcap relief (serenity incense)", FloorItemUsePurpose.SilverChestOvercap) && scopeDd->DeepDungeonId == 2)
+			if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() && TryDispatchFloorStone(b, scopeDd, (scopeDd->DeepDungeonId == 2) ? "silver overcap relief (HoH magicite)" : (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) ? "silver overcap relief (EO demiclone)" : "silver overcap relief (serenity incense)"), FloorItemUsePurpose.SilverChestOvercap) && scopeDd->DeepDungeonId == 2)
 			{
 				_magiciteAwaitingRelease = true;
 			}
@@ -1422,6 +1432,10 @@ internal sealed class FloorExplorationController : IDisposable
 	private unsafe void TryUseImmediateIntuition(InstanceContentDeepDungeon* dd)
 	{
 		if (dd == null)
+		{
+			return;
+		}
+		if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, HoardIntuitionImmediatePolicy.SlotIndex))
 		{
 			return;
 		}
@@ -1498,15 +1512,19 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe void TryUseFloorInitPomander(InstanceContentDeepDungeon* dd)
 	{
+		if (dd == null)
+		{
+			return;
+		}
 		if (_chatWatchers == null)
 		{
 			return;
 		}
 		FloorInitSnapshot snapshot = BuildFloorInitSnapshot(dd, HasHarmfulFloorEffect(dd));
-		if (!DungeonCatalog.SupportsNaturalPtStones(dd->DeepDungeonId) || !ShouldUseNaturalMazerootForHoardExploration(in snapshot) || !Survey.TryUseNaturalMazeroot(dd, "S1 Sight fallback with 敏慧"))
+		if (!DungeonCatalog.SupportsNaturalPtStones(dd->DeepDungeonId) || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, 2, FloorItemExecutor.ToOrthosStonePurpose(FloorItemUsePurpose.NaturalPassageMazeroot)) || !ShouldUseNaturalMazerootForHoardExploration(in snapshot) || !Survey.TryUseNaturalMazeroot(dd, "S1 Sight fallback with 敏慧"))
 		{
 			FloorInitDecision floorInitDecision = FloorInitPlanner.Decide(in snapshot);
-			if (floorInitDecision.ShouldUse)
+			if (floorInitDecision.ShouldUse && floorInitDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, floorInitDecision.SlotIndex.Value))
 			{
 				TryUsePomander(floorInitDecision.SlotIndex.Value, dd, floorInitDecision.Reason);
 			}
@@ -1525,6 +1543,10 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe void TryUseGeneralAutoPomander(InstanceContentDeepDungeon* dd)
 	{
+		if (dd == null)
+		{
+			return;
+		}
 		ChestInteractionAttempt currentInteractionAttempt = CurrentInteractionAttempt;
 		if (currentInteractionAttempt == null)
 		{
@@ -1550,7 +1572,7 @@ internal sealed class FloorExplorationController : IDisposable
 			return;
 		}
 		GeneralAutoPomanderDecision generalAutoPomanderDecision = GeneralAutoPomanderPlanner.Decide(BuildGeneralAutoPomanderSnapshot(allowStatusOverlap: false, HasHarmfulFloorEffect(dd)));
-		if (generalAutoPomanderDecision.ShouldUse && TryUsePomander(generalAutoPomanderDecision.SlotIndex.Value, dd, generalAutoPomanderDecision.Reason))
+		if (generalAutoPomanderDecision.ShouldUse && generalAutoPomanderDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, generalAutoPomanderDecision.SlotIndex.Value) && TryUsePomander(generalAutoPomanderDecision.SlotIndex.Value, dd, generalAutoPomanderDecision.Reason))
 		{
 			return;
 		}
@@ -1756,11 +1778,19 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex))
+		{
+			return false;
+		}
 		return Items.TryUsePomander(slotIndex, dd, reason, purpose);
 	}
 
 	private unsafe bool TryDispatchFloorStone(byte stoneId, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, FloorItemExecutor.ToOrthosStonePurpose(purpose)))
+		{
+			return false;
+		}
 		return Items.TryDispatchFloorStone(stoneId, dd, reason, purpose);
 	}
 
@@ -1836,7 +1866,7 @@ internal sealed class FloorExplorationController : IDisposable
 				Survey.ApplyConfirmedNaturalReveal(pending, SightResearchRevealResource.Mazeroot);
 				break;
 			}
-			string arg = ((dd->DeepDungeonId == 2) ? "magicite-used" : "incense-used");
+			string arg = ((dd->DeepDungeonId == 2) ? "magicite-used" : (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId) ? "demiclone-used" : "incense-used"));
 			Service.Log.Info($"[FloorPhase] Confirmed stone {b} use ({pending.Reason}) in dungeon {dd->DeepDungeonId} floor {dd->Floor}");
 			RecordReplayEvent(arg, new
 			{
@@ -2172,6 +2202,21 @@ internal sealed class FloorExplorationController : IDisposable
 
 	internal void ObserveMagiciteUse(byte typeId)
 	{
+		if (EurekaOrthosPolicy.IsEurekaOrthos(DungeonId) && EurekaOrthosPolicy.IsDemicloneTypeId(typeId) && !IsDisposed)
+		{
+			_ctx?.Knowledge.Floor?.RecordConfirmedStoneUse(typeId);
+			PendingFloorItemUse pending = ItemUse.Pending;
+			if (pending != null && pending.Key.Kind == FloorItemUseKind.Stone && pending.Key.ItemId == typeId)
+			{
+				pending.ObserveAuthoritativeConfirmation();
+			}
+			RecordReplayEvent("eureka-demiclone-use-observed", new
+			{
+				floor = Floor,
+				typeId = typeId
+			});
+			return;
+		}
 		if (DungeonId == 2 && !IsDisposed && typeId >= 1 && typeId <= 4)
 		{
 			_ctx?.Knowledge.Floor?.RecordConfirmedStoneUse(typeId);
@@ -2274,6 +2319,13 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe byte SelectSilverOvercapStone(InstanceContentDeepDungeon* dd)
 	{
+		if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))
+		{
+			FloorKnowledge? floor = _ctx?.Knowledge.Floor;
+			bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneUno) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneDoga) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneOnion));
+			FloorItemExecutor? items = Items;
+			return EurekaOrthosPolicy.SelectSilverOvercapDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, SiteSearchBoundary.ReadStoneCount(dd), anyConfirmed, FloorItemExecutor.IsFriendlyDemiclonePresent(), HasLocalPlayerStatus(3489u), id => items != null && items.IsStoneBlockedForFloor(id));
+		}
 		if (dd->DeepDungeonId == 2)
 		{
 			if (!HohMagicitePolicy.ShouldUse(dd->Floor, overflow: true, alreadyUsedThisFloor: false))

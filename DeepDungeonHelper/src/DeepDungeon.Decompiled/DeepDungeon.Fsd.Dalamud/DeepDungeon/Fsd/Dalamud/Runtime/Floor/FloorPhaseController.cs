@@ -13,6 +13,7 @@ using Dalamud.Game.ClientState.Statuses;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Actions;
+using DeepDungeon.Fsd.Dalamud.Encounter;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Map;
 using DeepDungeon.Fsd.Dalamud.Runtime;
@@ -70,6 +71,18 @@ public sealed class FloorPhaseController
 	private byte _lastGraphPendingFloor = byte.MaxValue;
 
 	private uint _lastGraphPendingDungeonId;
+
+	private byte _lastEoMapFailureFloor = byte.MaxValue;
+
+	private uint _lastEoMapFailureDungeonId;
+
+	private uint _lastEoMapFailureTerritory;
+
+	private byte _lastEoMapFailureLayout;
+
+	private string _lastEoMapFailureKey = string.Empty;
+
+	private string _lastEoMapFailureError = string.Empty;
 
 	private NativeIntuitionState? _lastNativeIntuitionState;
 
@@ -470,7 +483,7 @@ public sealed class FloorPhaseController
 			}
 			else
 			{
-				if (_terminalRooms.TryUpdatePt99ResultTransfer(instanceContentDeepDungeon))
+				if (_terminalRooms.TryUpdatePt99ResultTransfer(instanceContentDeepDungeon) || _terminalRooms.TryUpdateEo99ResultTransfer(instanceContentDeepDungeon))
 				{
 					return;
 				}
@@ -723,6 +736,32 @@ public sealed class FloorPhaseController
 		return false;
 	}
 
+	private unsafe void LogEurekaOrthosFloorMapFailure(InstanceContentDeepDungeon* dd, FloorMapKey? key, bool isError)
+	{
+		uint territory = Service.ClientState.TerritoryType;
+		string keyText = key?.ToString() ?? "null";
+		string error = FloorMap.Error ?? string.Empty;
+		if (_lastEoMapFailureFloor == dd->Floor && _lastEoMapFailureDungeonId == dd->DeepDungeonId && _lastEoMapFailureTerritory == territory && _lastEoMapFailureLayout == dd->LayoutInitializationType && _lastEoMapFailureKey == keyText && _lastEoMapFailureError == error)
+		{
+			return;
+		}
+		_lastEoMapFailureFloor = dd->Floor;
+		_lastEoMapFailureDungeonId = dd->DeepDungeonId;
+		_lastEoMapFailureTerritory = territory;
+		_lastEoMapFailureLayout = dd->LayoutInitializationType;
+		_lastEoMapFailureKey = keyText;
+		_lastEoMapFailureError = error;
+		string message = $"[EO] floor-map unavailable dungeon={dd->DeepDungeonId} floor={dd->Floor} territory={territory} layoutInitializationType={dd->LayoutInitializationType} floorMapKey={keyText} floorMapError={error}";
+		if (isError)
+		{
+			Service.Log.Error(message);
+		}
+		else
+		{
+			Service.Log.Warning(message);
+		}
+	}
+
 	private unsafe bool TryBuildFloorRuntime(InstanceContentDeepDungeon* dd)
 	{
 		DateTime utcNow = DateTime.UtcNow;
@@ -735,6 +774,10 @@ public sealed class FloorPhaseController
 			FloorMapKey valueOrDefault = floorMapKey.GetValueOrDefault();
 			if (FloorMap.Get(valueOrDefault, dd->Floor) == null)
 			{
+				if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))
+				{
+					LogEurekaOrthosFloorMapFailure(dd, valueOrDefault, isError: true);
+				}
 				_status = FloorMap.Error;
 				if (FloorMap.Failed && _ctx != null)
 				{
@@ -744,6 +787,18 @@ public sealed class FloorPhaseController
 				_navHelper?.Cancel();
 				return false;
 			}
+		}
+		if (!flag && !floorMapKey.HasValue && EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))
+		{
+			LogEurekaOrthosFloorMapFailure(dd, null, isError: false);
+			_status = "正统优雷卡底图缺少版型映射。";
+			if (_ctx != null)
+			{
+				_ctx.StatusLine = _status;
+				_ctx.StatusIsError = true;
+			}
+			_navHelper?.Cancel();
+			return false;
 		}
 		if (!flag && !TryBuildNormalFloorGraph(dd, out graph))
 		{
@@ -837,6 +892,24 @@ public sealed class FloorPhaseController
 			phase = _phase.ToString(),
 			status = _status
 		});
+		if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))
+		{
+			FloorMapKey? eoFloorMapKey = FloorMapKey.For(dd);
+			string readiness = "-";
+			if (flag && _ctx != null)
+			{
+				try
+				{
+					readiness = _ctx.Encounters.Read(0uL).Readiness.Kind.ToString();
+				}
+				catch (Exception value)
+				{
+					readiness = "ReadFailed:" + value.GetType().Name;
+				}
+			}
+			string activeModule = (_ctx?.Encounters as EncounterMechanicHost)?.ActiveModuleName ?? "-";
+			Service.Log.Info($"[EO] floor-state dungeon={dd->DeepDungeonId} floor={_floorRuntime.Floor} phase={_phase} floorMapKey={eoFloorMapKey?.ToString() ?? "null"} layoutInitializationType={dd->LayoutInitializationType} encounterReadiness={readiness} activeModule={activeModule}");
+		}
 		if (flag)
 		{
 			RecordReplayEvent("boss-floor-session-built", new
@@ -1224,8 +1297,30 @@ public sealed class FloorPhaseController
 
 	internal SessionStatsTracker SessionStats { get; } = new SessionStatsTracker();
 
+	internal static uint ResolveReplayDungeonId(uint? floorRuntimeDungeonId, uint? dutyDungeonId, uint? planDungeonId)
+	{
+		if (floorRuntimeDungeonId.HasValue && floorRuntimeDungeonId.Value != 0u)
+		{
+			return floorRuntimeDungeonId.Value;
+		}
+		if (dutyDungeonId.HasValue && dutyDungeonId.Value != 0u)
+		{
+			return dutyDungeonId.Value;
+		}
+		if (planDungeonId.HasValue && planDungeonId.Value != 0u)
+		{
+			return planDungeonId.Value;
+		}
+		return 0u;
+	}
+
 	internal void RecordReplayEvent(string eventType, object data)
 	{
+		uint replayDungeonId = ResolveReplayDungeonId(_floorRuntime?.DungeonId, _ctx?.Duty?.DungeonId, _ctx?.FarmingPlan?.DungeonId);
+		if (EurekaOrthosPolicy.SuppressesLegacyHoardEvent(replayDungeonId, eventType))
+		{
+			return;
+		}
 		if (eventType == "hoard-acquired")
 		{
 			SessionStats.RecordHoardAcquired();

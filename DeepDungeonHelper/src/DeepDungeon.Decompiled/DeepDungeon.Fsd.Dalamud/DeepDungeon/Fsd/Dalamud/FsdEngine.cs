@@ -283,7 +283,7 @@ internal partial class FsdEngine : IDisposable
 
 	private static readonly string[] HoardFloorsetLabels = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
 
-	private static readonly string[] FarmingDungeonLabels = new string[3] { "朝圣交错路", "死者宫殿", "天之御柱" };
+	private static readonly string[] FarmingDungeonLabels = new string[4] { "朝圣交错路", "死者宫殿", "天之御柱", "正统优雷卡" };
 
 	private const string HostDeniedFsdStartError = "启动请求被宿主拒绝。";
 
@@ -399,6 +399,15 @@ internal partial class FsdEngine : IDisposable
 	{
 		get
 		{
+			FarmingScenario activeFarming = _ddHost?.ActiveFarming;
+			if (activeFarming != null && !EurekaOrthosPolicy.AllowsProgressionPause(activeFarming.Session.Plan.DungeonId))
+			{
+				return false;
+			}
+			if (!EurekaOrthosPolicy.AllowsProgressionPause(_configuration.Farming.DungeonId))
+			{
+				return false;
+			}
 			if (!ProgressionPauseLocked)
 			{
 				RunHost? ddHost = _ddHost;
@@ -878,6 +887,18 @@ internal partial class FsdEngine : IDisposable
 		return configId;
 	}
 
+	internal static string? ResolveActivityDungeonName(uint dungeonId)
+	{
+		return dungeonId switch
+		{
+			1u => "死者宫殿",
+			2u => "天之御柱",
+			EurekaOrthosPolicy.DungeonId => "正统优雷卡",
+			4u => "朝圣交错路",
+			_ => null
+		};
+	}
+
 	internal static string ResolveHostReleaseDate(string value)
 	{
 		return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -927,13 +948,7 @@ internal partial class FsdEngine : IDisposable
 			_checkpoint?.Plan.DungeonId ?? 0u,
 			_dutyState?.DungeonId ?? 0u,
 			_configuration.Farming.DungeonId);
-		string? dungeonName = dungeonId switch
-		{
-			1u => "死者宫殿",
-			2u => "天之御柱",
-			4u => "朝圣交错路",
-			_ => null
-		};
+		string? dungeonName = ResolveActivityDungeonName(dungeonId);
 		int? floor = null;
 		bool hasValidFloor = false;
 		if (_currentInDeepDungeon && !transitioning && _dutyState is { IsInDuty: true, Floor: > 0 })
@@ -1438,9 +1453,13 @@ internal partial class FsdEngine : IDisposable
 			_configuration.Save();
 		}
 		uint dungeonId = _configuration.Farming.DungeonId;
-		if (dungeonId != 1 && dungeonId != 2 && dungeonId != 4)
+		if (dungeonId != 1 && dungeonId != 2 && dungeonId != 3 && dungeonId != 4)
 		{
 			_configuration.Farming.DungeonId = 4u;
+		}
+		if (EurekaOrthosPolicy.IsEurekaOrthos(_configuration.Farming.DungeonId))
+		{
+			return 1;
 		}
 		if (_configuration.Farming.DungeonId != 4)
 		{
@@ -1917,7 +1936,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		FarmingSettings farming = _configuration.Farming;
 		uint dungeonId = farming.DungeonId;
-		uint num = ((dungeonId == 1 || dungeonId == 2) ? farming.DungeonId : 4u);
+		uint num = ((dungeonId == 1 || dungeonId == 2 || EurekaOrthosPolicy.IsEurekaOrthos(dungeonId)) ? farming.DungeonId : 4u);
 		bool flag = num == 4;
 		if (request.Scenario == FsdStartScenario.ControlledSurvey)
 		{
@@ -1975,7 +1994,7 @@ internal partial class FsdEngine : IDisposable
 		int? num8 = ResumeSlot;
 		bool flag6 = Bronze;
 		bool flag7 = fsdStartRequest2?.HoldAfterClear ?? false;
-		int num9 = ((num6 == 1) ? 200 : 100);
+		int num9 = ((num6 == 1) ? 200 : (EurekaOrthosPolicy.IsEurekaOrthos(num6) ? EurekaOrthosPolicy.LastFloor : 100));
 		int num10 = num9 - 9;
 		Bronze = flag7 && num6 == 4 && farmingMode2 == FarmingMode.Hoard;
 		if (Bronze)
@@ -2024,6 +2043,19 @@ internal partial class FsdEngine : IDisposable
 			Bronze = Silver;
 			break;
 		case 2u:
+			switch (num7)
+			{
+			case 1:
+			case 21:
+				Silver = true;
+				break;
+			default:
+				Silver = false;
+				break;
+			}
+			Bronze = Silver;
+			break;
+		case 3u:
 			switch (num7)
 			{
 			case 1:
@@ -2472,6 +2504,10 @@ internal partial class FsdEngine : IDisposable
 	private ProgressionCheckpoint ReadProgressionCheckpoint()
 	{
 		ProgressionCheckpoint progressionCheckpoint = JsonSerializer.Deserialize<ProgressionCheckpoint>(File.ReadAllBytes(_checkpointPath));
+		if (progressionCheckpoint?.Plan is { } checkpointPlan && !EurekaOrthosPolicy.AllowsProgressionPause(checkpointPlan.DungeonId))
+		{
+			throw new InvalidDataException("暂停档案的地宫不受支援。");
+		}
 		bool flag;
 		if ((object)progressionCheckpoint != null && progressionCheckpoint.Character != 0 && progressionCheckpoint.CompletedCycles >= 0 && progressionCheckpoint.Failures >= 0)
 		{
@@ -2479,7 +2515,7 @@ internal partial class FsdEngine : IDisposable
 			if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && plan.SaveUse == SaveUse.Create)
 			{
 				uint dungeonId = plan.DungeonId;
-				if ((dungeonId - 1 <= 1 || dungeonId == 4) && plan.TargetCycles > 0 && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
+				if ((dungeonId - 1 <= 1 || dungeonId == 3 || dungeonId == 4) && plan.TargetCycles > 0 && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
 				{
 					SaveSlotSnapshot slot = progressionCheckpoint.Slot;
 					if (slot.Index >= 0 && !slot.Empty && slot.Enterable)
@@ -2523,6 +2559,11 @@ internal partial class FsdEngine : IDisposable
 
 	private void RequestProgressionPause()
 	{
+		if (!EurekaOrthosPolicy.AllowsProgressionPause(_configuration.Farming.DungeonId) || (_ddHost?.ActiveFarming?.Session.Plan is { } activePlan && !EurekaOrthosPolicy.AllowsProgressionPause(activePlan.DungeonId)))
+		{
+			_farmingError = "目前地宫暂不开放暂停档案持久化与恢复；请使用正常停止并保留存档。";
+			return;
+		}
 		if (!CanRequestProgressionPause)
 		{
 			return;
@@ -2589,6 +2630,10 @@ internal partial class FsdEngine : IDisposable
 		if ((object)checkpoint == null)
 		{
 			return new FsdControlResult(Ok: false, _checkpointIssue?.Message ?? "没有暂停中的死灵术士任务。");
+		}
+		if (!EurekaOrthosPolicy.AllowsProgressionPause(checkpoint.Plan.DungeonId))
+		{
+			return new FsdControlResult(Ok: false, "目前地宫暂不开放暂停档案持久化与恢复。");
 		}
 		if (!_currentInDeepDungeon)
 		{

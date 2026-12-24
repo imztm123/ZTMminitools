@@ -32,6 +32,9 @@
     <Reference Include="FFXIVClientStructs">
       <HintPath>$(DalamudLibPath)\FFXIVClientStructs.dll</HintPath>
     </Reference>
+    <Reference Include="InteropGenerator.Runtime">
+      <HintPath>$(DalamudLibPath)\InteropGenerator.Runtime.dll</HintPath>
+    </Reference>
     <Reference Include="FFXIVClientStructs.Expansion">
       <HintPath>..\..\libs\FFXIVClientStructs.Expansion.dll</HintPath>
     </Reference>

@@ -81,12 +81,17 @@ internal sealed class RecoveryPotionHelper
 	{
 		foreach (IStatus status in statuses)
 		{
-			if (status.StatusId == 648 && status.RemainingTime >= 3f)
+			if (IsRecoveryBuffStatus(status.StatusId, status.RemainingTime))
 			{
 				return true;
 			}
 		}
 		return false;
+	}
+
+	internal static bool IsRecoveryBuffStatus(uint statusId, float remainingTime)
+	{
+		return statusId == 648u && remainingTime >= 3f;
 	}
 
 	private static bool HasDarkEcho(StatusList statuses)

@@ -11,8 +11,6 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
 internal sealed class GenericRecoveryPotionHelper
 {
-	private const uint GenericRecoveryPotionItemId = 47701u;
-
 	private readonly FsdSettings _configuration;
 
 	private DateTime _nextAttemptAtUtc = DateTime.MinValue;
@@ -61,15 +59,16 @@ internal sealed class GenericRecoveryPotionHelper
 		{
 			return false;
 		}
-		bool hasHq = DeepDungeonLootTracker.TryGetItemCount(GenericRecoveryPotionItemId, isHq: true, out int hqCount, out string hqError) && hqCount > 0;
-		bool hasNq = DeepDungeonLootTracker.TryGetItemCount(GenericRecoveryPotionItemId, isHq: false, out int nqCount, out string nqError) && nqCount > 0;
-		bool hqReady = hasHq && FsdItemExecutor.IsItemReady(GenericRecoveryPotionItemId, isHq: true);
-		bool nqReady = hasNq && FsdItemExecutor.IsItemReady(GenericRecoveryPotionItemId, isHq: false);
+		uint itemId = GenericRecoveryPotionCatalog.NormalizeGenericRecoveryPotionItemId(_configuration.GenericRecoveryPotionItemId);
+		bool hasHq = DeepDungeonLootTracker.TryGetItemCount(itemId, isHq: true, out int hqCount, out string hqError) && hqCount > 0;
+		bool hasNq = DeepDungeonLootTracker.TryGetItemCount(itemId, isHq: false, out int nqCount, out string nqError) && nqCount > 0;
+		bool hqReady = hasHq && FsdItemExecutor.IsItemReady(itemId, isHq: true);
+		bool nqReady = hasNq && FsdItemExecutor.IsItemReady(itemId, isHq: false);
 		if (hqReady || nqReady)
 		{
 			bool useHq = hqReady;
 			_nextAttemptAtUtc = utcNow.AddSeconds(2.0);
-			bool used = FsdItemExecutor.UseItem(GenericRecoveryPotionItemId, useHq);
+			bool used = FsdItemExecutor.UseItem(itemId, useHq);
 			if (!used)
 			{
 				_nextAttemptAtUtc = utcNow.AddSeconds(1.0);
@@ -85,10 +84,10 @@ internal sealed class GenericRecoveryPotionHelper
 			uint? nqStatus = null;
 			if (actionManager != null)
 			{
-				hqStatus = actionManager->GetActionStatus(ActionType.Item, GenericRecoveryPotionItemId + 1000000u, 3758096384uL, checkRecastActive: true, checkCastingActive: true, null);
-				nqStatus = actionManager->GetActionStatus(ActionType.Item, GenericRecoveryPotionItemId, 3758096384uL, checkRecastActive: true, checkCastingActive: true, null);
+				hqStatus = actionManager->GetActionStatus(ActionType.Item, itemId + 1000000u, 3758096384uL, checkRecastActive: true, checkCastingActive: true, null);
+				nqStatus = actionManager->GetActionStatus(ActionType.Item, itemId, 3758096384uL, checkRecastActive: true, checkCastingActive: true, null);
 			}
-			Service.Log.Debug($"[GenericRecoveryPotion] hq={hasHq} hqCount={hqCount} hqReady={hqReady} hqStatus={hqStatus} hqError={hqError} nq={hasNq} nqCount={nqCount} nqReady={nqReady} nqStatus={nqStatus} nqError={nqError}");
+			Service.Log.Debug($"[GenericRecoveryPotion] itemId={itemId} hq={hasHq} hqCount={hqCount} hqReady={hqReady} hqStatus={hqStatus} hqError={hqError} nq={hasNq} nqCount={nqCount} nqReady={nqReady} nqStatus={nqStatus} nqError={nqError}");
 		}
 		return false;
 	}

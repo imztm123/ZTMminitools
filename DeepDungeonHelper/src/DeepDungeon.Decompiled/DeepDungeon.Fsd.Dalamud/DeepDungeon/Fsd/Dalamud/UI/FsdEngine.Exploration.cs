@@ -22,6 +22,7 @@ internal partial class FsdEngine
 		{
 			1u => 1,
 			2u => 2,
+			EurekaOrthosPolicy.DungeonId => 3,
 			_ => 0,
 		};
 		ImGui.BeginDisabled(running);
@@ -33,6 +34,7 @@ internal partial class FsdEngine
 			{
 				1 => 1u,
 				2 => 2u,
+				3 => EurekaOrthosPolicy.DungeonId,
 				_ => 4u,
 			};
 			if (farming.DungeonId != 4)
@@ -249,6 +251,7 @@ internal partial class FsdEngine
 			{
 				1u => "死者宫殿",
 				2u => "天之御柱",
+				EurekaOrthosPolicy.DungeonId => "正统优雷卡",
 				_ => "朝圣交错路",
 			};
 			ImU8String text3 = new ImU8String(24, 3);

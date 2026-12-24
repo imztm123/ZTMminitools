@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip",
-        "LastUpdate": "1798037863",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.1.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.1.zip",
+        "LastUpdate": "1798100276",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.0.9",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip",
-        "Changelog": "新增一键切换迷你悬浮状态条（/ddh mini）与异常停止、角色死亡、全部循环完成提醒；补齐启动前配套防呆体检、同源快捷指令表、快照目录入口与实时动作状态展示；统一 /ddh 命令并精简收获统计。",
+        "AssemblyVersion": "1.0.1.1",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.1.zip",
+        "Changelog": "新增正统优雷卡 1–100 层全量支持（21 张离线底图、真实走廊斜坡窄桥、99→100 传送与 100 层正统神典石终局确认）；补齐柱子避障、亚灵体策略与 8 款通用恢复药单选；开放 U 宫自动删档重开与暂停档案；优化说明页并新增 QQ 群引导与一键复制。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

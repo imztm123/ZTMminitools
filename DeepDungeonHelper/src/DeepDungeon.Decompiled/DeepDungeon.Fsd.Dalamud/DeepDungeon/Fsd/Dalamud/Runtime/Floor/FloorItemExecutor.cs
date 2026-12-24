@@ -1,6 +1,7 @@
 using System;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Runtime;
@@ -105,6 +106,10 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	internal unsafe static bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot))
+		{
+			return false;
+		}
 		if (DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId))
 		{
 			return DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(slot, !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)));
@@ -112,8 +117,40 @@ internal sealed class FloorItemExecutor : IDisposable
 		return false;
 	}
 
+	internal static EurekaOrthosStonePurpose ToOrthosStonePurpose(FloorItemUsePurpose purpose)
+	{
+		return purpose switch
+		{
+			FloorItemUsePurpose.BossDemiclone => EurekaOrthosStonePurpose.BossDemiclone,
+			FloorItemUsePurpose.SilverChestOvercap => EurekaOrthosStonePurpose.SilverChestOvercap,
+			_ => EurekaOrthosStonePurpose.None
+		};
+	}
+
+	internal static bool IsFriendlyDemiclonePresent()
+	{
+		try
+		{
+			foreach (IGameObject gameObject in Service.GameObjects)
+			{
+				if (gameObject is IBattleChara battleChara && !battleChara.IsDead && EurekaOrthosPolicy.IsDemicloneFriendlyNameId(battleChara.NameId))
+				{
+					return true;
+				}
+			}
+		}
+		catch
+		{
+		}
+		return false;
+	}
+
 	public unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex))
+		{
+			return false;
+		}
 		if (_disposed || !CanAttemptPomanderUse() || !CanUsePomanderOnFloor(slotIndex, dd) || !IsPomanderAvailableForFloorUse(slotIndex))
 		{
 			return false;
@@ -168,6 +205,10 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryDispatchFloorStone(byte stoneId, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, ToOrthosStonePurpose(purpose)))
+		{
+			return false;
+		}
 		if (_disposed || !CanAttemptPomanderUse() || !DeepDungeonFloorItemUsePolicy.CanUseStones(dd->DeepDungeonId, dd->DeepDungeonBanId) || GetStoneCountAvailableForFloorUse(stoneId) <= 0)
 		{
 			return false;

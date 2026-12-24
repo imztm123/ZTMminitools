@@ -24,10 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.0.9
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.0.9.zip)
-- 最近修改日期：2026-12-23
-- 1.0.0.9 更新：新增一键切换迷你悬浮状态条（`/ddh mini`）与异常停止、角色死亡、全部循环完成提醒；补齐启动前配套防呆体检、同源快捷指令表、快照目录入口与实时动作状态展示；统一 `/ddh` 命令并精简收获统计。
+- 当前版本：v1.0.1.1
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.1.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.1.zip)
+- 最近修改日期：2026-12-24
+- 1.0.1.1 更新：新增正统优雷卡 1–100 层全量支持（21 张离线底图、真实走廊斜坡窄桥、99→100 传送与 100 层正统神典石终局确认）；补齐柱子避障、亚灵体策略与 8 款通用恢复药单选；开放 U 宫自动删档重开与暂停档案；优化说明页并新增 QQ 群引导与一键复制。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明

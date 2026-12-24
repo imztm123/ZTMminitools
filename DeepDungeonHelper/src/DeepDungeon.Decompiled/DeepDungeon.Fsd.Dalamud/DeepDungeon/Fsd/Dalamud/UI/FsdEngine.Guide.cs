@@ -13,6 +13,7 @@ internal partial class FsdEngine
 	private enum Page { Explore, Map, Treasure, Assist, Settings, Help, Combined }
 	private static readonly string[] Pages = { "探索", "地图", "寻宝", "辅助", "设置", "说明" };
 	private Page _guidePage;
+	private DateTime _qqGroupCopiedUntilUtc;
 
 	internal void DrawGuide(Action<Action<uint>> drawHeight)
 	{
@@ -144,24 +145,50 @@ internal partial class FsdEngine
 		Section("深宫引路人");
 		DrawIcon(21);
 		ImGui.TextWrapped("深层迷宫之中，机遇与危险往往只有一步之遥。无论是寻找埋藏的宝藏、强化聚魔装备，还是挑战「死灵术士」，深宫引路人都将为你的探索之旅提供帮助。");
+		float qqIndent = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
+		ImGui.Indent(qqIndent);
+		if (ImGui.BeginTable("##qqGroupGuide", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoPadOuterX | ImGuiTableFlags.NoPadInnerX))
+		{
+			ImGui.TableSetupColumn("##qqGroupText", ImGuiTableColumnFlags.WidthStretch, 1f);
+			ImGui.TableSetupColumn("##qqGroupCopy", ImGuiTableColumnFlags.WidthFixed, Em * 8.8f);
+			ImGui.TableNextRow();
+			ImGui.TableSetColumnIndex(0);
+			ImGui.AlignTextToFramePadding();
+			ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + MathF.Max(1f, ImGui.GetContentRegionAvail().X));
+			ImGui.TextWrapped("卡点排查、提新需求、抢先体验测试版，欢迎加 QQ 群：1141438784");
+			ImGui.PopTextWrapPos();
+			ImGui.TableSetColumnIndex(1);
+			string copyLabel = DateTime.UtcNow < _qqGroupCopiedUntilUtc ? "已复制##copyDdhQqGroup" : "复制群号##copyDdhQqGroup";
+			if (ImGui.SmallButton(copyLabel))
+			{
+				ImGui.SetClipboardText("1141438784");
+				_qqGroupCopiedUntilUtc = DateTime.UtcNow.AddSeconds(2.0);
+			}
+			ImGui.EndTable();
+		}
+		ImGui.Unindent(qqIndent);
 		Section("出发前请确认");
 		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
 		ImGui.BulletText("请在自动输出插件中开启非战斗时主动攻击。");
 		ImGui.BulletText("请关闭其他插件的自动选取目标功能。");
 		ImGui.BulletText("请关闭其他插件的移动速度修正。");
+		ImGui.BulletText("请关闭 BossMod 插件，防止抢控制权。");
 		ImGui.BulletText("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。");
 		ImGui.PopTextWrapPos();
 		Section("探索配套");
 		DrawCompanions(false);
-		Section("开源与协议");
-		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
-		string releaseDateLine = string.IsNullOrWhiteSpace(_hostReleaseDate)
-			? string.Empty
-			: "；最近修改日期：" + _hostReleaseDate;
-		ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud" + releaseDateLine + "。");
-		ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
-		ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
-		ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");
-		ImGui.PopTextWrapPos();
+		if (ImGui.CollapsingHeader("开源与协议##fsdOpenSourceLicense"))
+		{
+			ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
+			string releaseDateLine = string.IsNullOrWhiteSpace(_hostReleaseDate)
+				? string.Empty
+				: "；最近修改日期：" + _hostReleaseDate;
+			ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud" + releaseDateLine + "。");
+			ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
+			ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
+			ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");
+			ImGui.TextWrapped("独立仓库：https://github.com/imztm123/DeepDungeonHelper");
+			ImGui.PopTextWrapPos();
+		}
 	}
 }

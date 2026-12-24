@@ -9,5 +9,6 @@ public enum FloorItemUsePurpose
 	NaturalPoisonfruit = 6,
 	NaturalPassageMazeroot = 7,
 	BossSerenity = 9,
-	FloorClear = 10
+	FloorClear = 10,
+	BossDemiclone = 11
 }

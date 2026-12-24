@@ -108,6 +108,27 @@
     <None Remove="Fsd.FloorMaps.4-8-1288-1.map.gz" />
     <None Remove="Fsd.FloorMaps.4-9-1289-0.map.gz" />
     <None Remove="Fsd.FloorMaps.4-9-1289-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-1-1099-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-1-1099-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-2-1100-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-2-1100-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-3-1101-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-3-1101-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-4-1102-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-4-1102-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-5-1103-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-5-1103-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-6-1104-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-6-1104-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-7-1105-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-7-1105-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-8-1106-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-8-1106-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-9-1107-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-9-1107-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-10-1108-0.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-10-1108-1.map.gz" />
+    <None Remove="Fsd.FloorMaps.3-10-1108-4.map.gz" />
     <EmbeddedResource Include="Fsd.FloorMaps.1-1-561-0.map.gz" LogicalName="Fsd.FloorMaps.1-1-561-0.map.gz" />
     <EmbeddedResource Include="Fsd.FloorMaps.1-1-561-1.map.gz" LogicalName="Fsd.FloorMaps.1-1-561-1.map.gz" />
     <EmbeddedResource Include="Fsd.FloorMaps.1-10-597-0.map.gz" LogicalName="Fsd.FloorMaps.1-10-597-0.map.gz" />
@@ -201,6 +222,27 @@
     <EmbeddedResource Include="Fsd.FloorMaps.4-8-1288-1.map.gz" LogicalName="Fsd.FloorMaps.4-8-1288-1.map.gz" />
     <EmbeddedResource Include="Fsd.FloorMaps.4-9-1289-0.map.gz" LogicalName="Fsd.FloorMaps.4-9-1289-0.map.gz" />
     <EmbeddedResource Include="Fsd.FloorMaps.4-9-1289-1.map.gz" LogicalName="Fsd.FloorMaps.4-9-1289-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-1-1099-0.map.gz" LogicalName="Fsd.FloorMaps.3-1-1099-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-1-1099-1.map.gz" LogicalName="Fsd.FloorMaps.3-1-1099-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-2-1100-0.map.gz" LogicalName="Fsd.FloorMaps.3-2-1100-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-2-1100-1.map.gz" LogicalName="Fsd.FloorMaps.3-2-1100-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-3-1101-0.map.gz" LogicalName="Fsd.FloorMaps.3-3-1101-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-3-1101-1.map.gz" LogicalName="Fsd.FloorMaps.3-3-1101-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-4-1102-0.map.gz" LogicalName="Fsd.FloorMaps.3-4-1102-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-4-1102-1.map.gz" LogicalName="Fsd.FloorMaps.3-4-1102-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-5-1103-0.map.gz" LogicalName="Fsd.FloorMaps.3-5-1103-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-5-1103-1.map.gz" LogicalName="Fsd.FloorMaps.3-5-1103-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-6-1104-0.map.gz" LogicalName="Fsd.FloorMaps.3-6-1104-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-6-1104-1.map.gz" LogicalName="Fsd.FloorMaps.3-6-1104-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-7-1105-0.map.gz" LogicalName="Fsd.FloorMaps.3-7-1105-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-7-1105-1.map.gz" LogicalName="Fsd.FloorMaps.3-7-1105-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-8-1106-0.map.gz" LogicalName="Fsd.FloorMaps.3-8-1106-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-8-1106-1.map.gz" LogicalName="Fsd.FloorMaps.3-8-1106-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-9-1107-0.map.gz" LogicalName="Fsd.FloorMaps.3-9-1107-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-9-1107-1.map.gz" LogicalName="Fsd.FloorMaps.3-9-1107-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-10-1108-0.map.gz" LogicalName="Fsd.FloorMaps.3-10-1108-0.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-10-1108-1.map.gz" LogicalName="Fsd.FloorMaps.3-10-1108-1.map.gz" />
+    <EmbeddedResource Include="Fsd.FloorMaps.3-10-1108-4.map.gz" LogicalName="Fsd.FloorMaps.3-10-1108-4.map.gz" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\DeepDungeon.Fsd.Core\DeepDungeon.Fsd.Core.csproj" />

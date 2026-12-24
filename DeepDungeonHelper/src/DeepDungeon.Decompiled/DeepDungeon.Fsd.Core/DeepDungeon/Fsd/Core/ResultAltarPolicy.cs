@@ -4,34 +4,33 @@ public static class ResultAltarPolicy
 {
 	public const uint HohAltarBaseId = 2009505u;
 
+	public const uint OrthosAltarBaseId = 2013285u;
+
 	public const uint ExitBaseId = 2005809u;
 
 	public static bool TryGet(uint dungeonId, int floor, out ResultAltarProfile profile)
 	{
-		ResultAltarProfile resultAltarProfile;
-		if (dungeonId != 2)
+		profile = default;
+		if (floor != 100)
 		{
-			if (dungeonId != 4 || floor != 100)
-			{
-				goto IL_0034;
-			}
-			resultAltarProfile = new ResultAltarProfile(2014754u, ResultAltarEvidence.FreshDutyCompletion);
+			return false;
 		}
-		else
+		if (dungeonId == 2)
 		{
-			if (floor != 100)
-			{
-				goto IL_0034;
-			}
-			resultAltarProfile = new ResultAltarProfile(2009505u, ResultAltarEvidence.NewExit);
+			profile = new ResultAltarProfile(HohAltarBaseId, ResultAltarEvidence.NewExit);
+			return true;
 		}
-		goto IL_003e;
-		IL_0034:
-		resultAltarProfile = default;
-		goto IL_003e;
-		IL_003e:
-		profile = resultAltarProfile;
-		return profile.BaseId != 0;
+		if (dungeonId == 3)
+		{
+			profile = new ResultAltarProfile(OrthosAltarBaseId, ResultAltarEvidence.FreshDutyCompletion);
+			return true;
+		}
+		if (dungeonId == 4)
+		{
+			profile = new ResultAltarProfile(2014754u, ResultAltarEvidence.FreshDutyCompletion);
+			return true;
+		}
+		return false;
 	}
 
 	public static bool CanConfirm(in ResultAltarProfile profile, ulong interactedId, ulong observedId, bool targetable, long completionBefore, long completionNow, ulong exitBefore, ulong targetableExitNow, bool failed)

@@ -1,21 +1,27 @@
 # 深宫引路人 / Deep Dungeon Helper
 
-一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
+一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-当前版本：`1.0.0.9`。发布包：[`DeepDungeonHelper-v1.0.0.9.zip`](DeepDungeonHelper-v1.0.0.9.zip)。
+当前版本：`1.0.1.1`。发布包：[`DeepDungeonHelper-v1.0.1.1.zip`](DeepDungeonHelper-v1.0.1.1.zip)。
 
 ## 署名与修改声明
 
 - 本项目基于开源项目 [`transparent-duck/NewFolder3`](https://github.com/transparent-duck/NewFolder3) 二次修改与扩展。
 - 原项目版权声明：`[待确认：transparent-duck/NewFolder3 的版权持有人及年份]`。现有工作区源码、上游 README 与 LICENSE 未提供明确的个人版权行，因此此处保留占位符，未编造版权信息。
 - 修改者：`LeftEarbud`
-- 最近修改日期：`2026-12-23`
+- 最近修改日期：`2026-12-24`
 - 主要改动：
   - 重做全中文界面与「说明」页；
   - 新增/调整深宫移动辅助、自动恢复药、感知宝藏到手即用等辅助功能；
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.1.1 更新
+
+- 新增「正统优雷卡」1–100 层全量支持：接入 21 张离线底图，按实测走廊桩宽与门框轴生成带纵坡的窄桥，补齐真实柱子/障碍碰撞、99→100 传送与 100 层「正统神典石」终局确认。
+- 补齐 U 宫亚灵体 Boss/银箱优先级与同层互斥策略；通用恢复药支持 8 款手动单选、HQ 优先与自动使用。
+- 开放 U 宫 1–100 层深层攻略、自动删档重开与暂停档案；优化说明页并新增 QQ 群引导、群号一键复制与独立仓库链接。
 
 ## 1.0.0.9 更新
 
@@ -71,7 +77,7 @@
 
 ## 源码与构建
 
-完整源码位于 [`src/`](src/)：
+完整源码位于 [`src/`](src/)。独立仓库：[`imztm123/DeepDungeonHelper`](https://github.com/imztm123/DeepDungeonHelper)，由主库 [`imztm123/ZTMminitools`](https://github.com/imztm123/ZTMminitools) 的 `DeepDungeonHelper/` 目录同步，主库为单一事实源；本目录工程只引用目录内项目与 `src/libs/` 外部依赖，不依赖父目录其他文件。
 
 ```text
 src/DeepDungeon.Decompiled/   Core、Runtime、Dalamud 与离线测试工程

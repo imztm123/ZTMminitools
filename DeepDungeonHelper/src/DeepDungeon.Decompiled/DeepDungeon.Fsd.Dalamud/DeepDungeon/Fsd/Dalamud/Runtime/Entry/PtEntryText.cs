@@ -12,7 +12,7 @@ internal sealed class PtEntryText
 {
 	private sealed record EntrySheetSpec(uint DungeonId, string SheetName, string Prefix, IReadOnlyDictionary<string, string> CanonicalKeys, IReadOnlyDictionary<int, string> FloorKeys, string FloorBackKey);
 
-	private static readonly EntrySheetSpec[] Specs = new EntrySheetSpec[3]
+	private static readonly EntrySheetSpec[] Specs = new EntrySheetSpec[4]
 	{
 		new EntrySheetSpec(1u, "custom/008/CtsDdd1Entrance_00821", "TEXT_CTSDDD1ENTRANCE_00821_", new Dictionary<string, string>(StringComparer.Ordinal)
 		{
@@ -48,6 +48,23 @@ internal sealed class PtEntryText
 			[1] = "ENTER_A1",
 			[21] = "ENTER_A2"
 		}, "ENTER_MENU_BACK"),
+		new EntrySheetSpec(3u, "custom/008/CtsDdd3Entrance_00817", "TEXT_CTSDDD3ENTRANCE_00817_", new Dictionary<string, string>(StringComparer.Ordinal)
+		{
+			["START_MENU_ENTER"] = "START_MENU_ENTER",
+			["START_MENU_RESET"] = "START_MENU_RESET",
+			["ENTER_MENU_TITLE"] = "ENTER_MENU_TITLE",
+			["ENTER_MENU_FIXED"] = "ENTER_MENU_FIXED",
+			["ENTER_MENU_MATCHING"] = "ENTER_MENU_MATCHING",
+			["ENTER_MENU_BACK"] = "ENTER_MENU_BACK",
+			["ENTER_FIXED_Q"] = "ENTER_FIXED_Q",
+			["ENTER_SOLO"] = "ENTER_SOLO",
+			["SOLO_EXPLAIN"] = "KHATUN_000_010",
+			["ENTER_WHICH_Q"] = "ENTER_WHICH_Q"
+		}, new Dictionary<int, string>
+		{
+			[1] = "ENTER_A1",
+			[21] = "ENTER_A2"
+		}, "ENTER_A3"),
 		new EntrySheetSpec(4u, "custom/009/CtsDdd4Entrance_00942", "TEXT_CTSDDD4ENTRANCE_00942_", new Dictionary<string, string>(StringComparer.Ordinal)
 		{
 			["START_MENU_ENTER"] = "START_MENU_ENTER",

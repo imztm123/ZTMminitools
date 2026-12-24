@@ -14,6 +14,8 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 
 	public uint DungeonId { get; init; } = 4u;
 
+	public bool IsEurekaOrthos => EurekaOrthosPolicy.IsEurekaOrthos(DungeonId);
+
 	public int MaxFloor
 	{
 		get
@@ -86,13 +88,13 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 	public static bool TryCreate(FarmingMode mode, SaveUse saveUse, int startFloor, int cycles, bool infinite, bool hoard, bool gold, bool silver, bool bronze, out FarmingPlan? plan, out string error, uint dungeonId = 4u)
 	{
 		plan = null;
-		bool flag = (dungeonId == 1 || dungeonId == 2 || dungeonId == 4) && startFloor == 1;
+		bool flag = (dungeonId == 1 || dungeonId == 2 || EurekaOrthosPolicy.IsEurekaOrthos(dungeonId) || dungeonId == 4) && startFloor == 1;
 		object obj;
 		if (!Enum.IsDefined(mode) || !Enum.IsDefined(saveUse))
 		{
 			obj = "未知玩法或存档用途。";
 		}
-		else if (dungeonId != 1 && dungeonId != 2 && dungeonId != 4)
+		else if (dungeonId != 1 && dungeonId != 2 && !EurekaOrthosPolicy.IsEurekaOrthos(dungeonId) && dungeonId != 4)
 		{
 			obj = "不支援此地宫。";
 		}

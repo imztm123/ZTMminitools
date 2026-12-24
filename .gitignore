@@ -3,6 +3,8 @@
 !.gitignore
 !README.md
 !pluginmaster.json
+!scripts/
+!scripts/**
 !MiniToolbox_Combat/
 !MiniToolbox_Combat/**
 !DeepDungeonHelper/

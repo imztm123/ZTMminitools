@@ -19,6 +19,14 @@ public sealed class FsdSettings
 
 	public bool AutoUseGenericRecoveryPotion { get; set; }
 
+	private uint _genericRecoveryPotionItemId = GenericRecoveryPotionCatalog.DefaultGenericRecoveryPotionItemId;
+
+	public uint GenericRecoveryPotionItemId
+	{
+		get => _genericRecoveryPotionItemId;
+		set => _genericRecoveryPotionItemId = GenericRecoveryPotionCatalog.NormalizeGenericRecoveryPotionItemId(value);
+	}
+
 	public int GenericRecoveryPotionHpThresholdPercent { get; set; } = 75;
 
 	public bool PreferSightOverIntuition { get; set; } = true;

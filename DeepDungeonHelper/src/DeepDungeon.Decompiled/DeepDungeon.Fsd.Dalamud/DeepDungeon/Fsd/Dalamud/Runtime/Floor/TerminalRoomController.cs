@@ -81,6 +81,14 @@ internal sealed class TerminalRoomController
 
 	private bool _terminalTransferLandingObserved;
 
+	private DateTime _eoTerminalTransferStarted;
+
+	private DateTime _eoTerminalTransferNextTick;
+
+	private DateTime _eoTerminalTransferArrivedAt;
+
+	private bool _eoTerminalTransferArrivedLogged;
+
 	private string Status
 	{
 		set
@@ -694,5 +702,113 @@ internal sealed class TerminalRoomController
 		default:
 			return true;
 		}
+	}
+
+	public unsafe bool TryUpdateEo99ResultTransfer(InstanceContentDeepDungeon* dd)
+	{
+		if (!Eo99TransitionPolicy.CanApproach(dd->DeepDungeonId, dd->Floor, Service.Condition[ConditionFlag.InCombat], _ctx.Duty.PassageOpen))
+		{
+			return false;
+		}
+		DateTime utcNow = DateTime.UtcNow;
+		if (utcNow < _eoTerminalTransferNextTick)
+		{
+			return _eoTerminalTransferStarted != default(DateTime);
+		}
+		_eoTerminalTransferNextTick = utcNow.AddMilliseconds(500.0);
+		IGameObject gameObject = null;
+		foreach (IGameObject gameObject2 in Service.GameObjects)
+		{
+			if (gameObject2.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && gameObject2.BaseId == Eo99TransitionPolicy.PassageBaseId)
+			{
+				gameObject = gameObject2;
+				break;
+			}
+		}
+		if (gameObject == null)
+		{
+			if (_eoTerminalTransferStarted != default(DateTime))
+			{
+				if ((utcNow - _eoTerminalTransferStarted).TotalSeconds > 60.0)
+				{
+					StopResultReview("99层通关后前往终局房间逾时；已保留副本，请检查传送装置。", utcNow);
+				}
+				return true;
+			}
+			return false;
+		}
+		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		if (localPlayer == null)
+		{
+			return true;
+		}
+		RunContext ctx = _ctx;
+		if (_eoTerminalTransferStarted == default(DateTime))
+		{
+			DestroyFloorRuntime(dd->Floor, "eo99-result-transfer");
+			_navHelper.Cancel();
+			_eoTerminalTransferStarted = utcNow;
+			_eoTerminalTransferArrivedAt = default(DateTime);
+			_eoTerminalTransferArrivedLogged = false;
+			Status = (ctx.StatusLine = "99层已通关：前往传送装置，等待100层");
+			Service.Log.Info($"[EO] 99->100 passage observed: id={gameObject.GameObjectId}, baseId={gameObject.BaseId}, position={gameObject.Position}; awaiting native floor 100.");
+			RecordReplayEvent("eo99-result-passage-observed", new
+			{
+				floor = dd->Floor,
+				GameObjectId = gameObject.GameObjectId,
+				BaseId = gameObject.BaseId,
+				position = new
+				{
+					gameObject.Position.X,
+					gameObject.Position.Y,
+					gameObject.Position.Z
+				}
+			});
+		}
+		if ((utcNow - _eoTerminalTransferStarted).TotalSeconds > 60.0)
+		{
+			StopResultReview("99层通关后前往终局房间逾时；已保留副本，请检查传送装置。", utcNow);
+			return true;
+		}
+		if (localPlayer.IsCasting || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.Jumping] || Service.Condition[ConditionFlag.Jumping61])
+		{
+			_navHelper.Cancel();
+			return true;
+		}
+		NavigationState navigationState = _navHelper.Navigate(ResolvePassageWalkingPosition(gameObject.Position), localPlayer.Position, 0.5f);
+		Status = (ctx.StatusLine = "99层已通关：前往传送装置，等待100层");
+		if (navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed)
+		{
+			if (_eoTerminalTransferStarted != default(DateTime))
+			{
+				Service.Log.Warning($"[EO] 99->100 passage navigation failed state={navigationState}; keeping duty for review.");
+			}
+			StopResultReview("99层终局传送装置导航失败；已保留副本。", utcNow);
+			return true;
+		}
+		if (navigationState == NavigationState.Arrived)
+		{
+			if (_eoTerminalTransferArrivedAt == default(DateTime))
+			{
+				_eoTerminalTransferArrivedAt = utcNow;
+			}
+			if (!_eoTerminalTransferArrivedLogged)
+			{
+				_eoTerminalTransferArrivedLogged = true;
+				Service.Log.Info($"[EO] 99->100 passage reached: id={gameObject.GameObjectId}, player={localPlayer.Position}; awaiting native floor 100.");
+				RecordReplayEvent("eo99-result-passage-reached", new
+				{
+					GameObjectId = gameObject.GameObjectId,
+					BaseId = gameObject.BaseId,
+					player = new
+					{
+						localPlayer.Position.X,
+						localPlayer.Position.Y,
+						localPlayer.Position.Z
+					}
+				});
+			}
+		}
+		return true;
 	}
 }

@@ -48,7 +48,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			if (_entered && !_complete)
 			{
 				FarmingPlan plan = session.Plan;
-				if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
+				if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && EurekaOrthosPolicy.AllowsProgressionPause(plan.DungeonId) && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
 				{
 					RunContext context = _context;
 					if (context != null)
@@ -165,7 +165,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				else if (context.DutyFailureObserved)
 				{
-					if (!context.TryHoldFailedAttempt("攻略失败") && session.Plan.Mode == FarmingMode.DeepProgression)
+					if (!context.TryHoldFailedAttempt("攻略失败") && session.Plan.Mode == FarmingMode.DeepProgression && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 					{
 						_recoverFailure = true;
 						RequestLeave();
@@ -255,7 +255,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					return;
 				}
 			}
-			if (decision.DeleteOwnedSave)
+			if (decision.DeleteOwnedSave && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 			{
 				if (session.OwnedSlot < 0)
 				{
@@ -466,7 +466,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private void ObserveDutyCompletion(RunContext ctx)
 	{
-		if (!ctx.DutyCompletionObserved && !ctx.DutyFailureObserved && ctx.Duty.IsInDuty && ctx.Duty.DungeonId == _dungeon.DutyDungeonId && ctx.Duty.Floor >= _entryFloor && ctx.Duty.Floor < _entryFloor + 10 && ctx.Duty.IsBossFloor && ctx.Duty.PassageOpen && !Service.DutyState.IsDutyStarted && !Service.Condition[ConditionFlag.InCombat])
+		if (!ctx.DutyCompletionObserved && !ctx.DutyFailureObserved && ctx.Duty.IsInDuty && ctx.Duty.DungeonId == _dungeon.DutyDungeonId && ctx.Duty.Floor >= _entryFloor && ctx.Duty.Floor < _entryFloor + 10 && ctx.Duty.IsBossFloor && ctx.Duty.PassageOpen && !Service.DutyState.IsDutyStarted && !Service.Condition[ConditionFlag.InCombat] && !Eo99TransitionPolicy.ShouldDeferDutyCompletion(ctx.TerminalRewardsRequired, ctx.Duty.Floor))
 		{
 			IPlayerCharacter localPlayer = Service.LocalPlayer;
 			if (localPlayer != null && !localPlayer.IsDead)
@@ -488,6 +488,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			1u => "死宫", 
 			2u => "天宫", 
+			EurekaOrthosPolicy.DungeonId => "EO",
 			_ => "PT", 
 		};
 	}

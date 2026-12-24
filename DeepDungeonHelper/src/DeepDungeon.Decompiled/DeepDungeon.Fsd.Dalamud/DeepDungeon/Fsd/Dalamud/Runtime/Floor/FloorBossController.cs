@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Statuses;
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.Encounter;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using DeepDungeon.Fsd.Dalamud.Utilities;
@@ -48,6 +49,8 @@ internal sealed class FloorBossController : IDisposable
 	private readonly Action<byte, IPlayerCharacter> _recordBossSnapshot;
 
 	private DateTime _nextBossDiagnosticAtUtc = DateTime.MinValue;
+
+	private string _lastOrthosDemicloneLog = string.Empty;
 
 	private readonly Func<bool>? _coordEscapeActive;
 
@@ -285,16 +288,20 @@ internal sealed class FloorBossController : IDisposable
 		});
 		if (readiness.Failed)
 		{
-			Service.Log.Error($"[FloorPhase] Boss mechanics {readiness.Kind}: {readiness.Detail}");
+			Service.Log.Error($"[FloorPhase] Boss mechanics {readiness.Kind}: {readiness.Detail}" + (EurekaOrthosPolicy.IsEurekaOrthos(_ctx.Duty.DungeonId) ? $" activeModule={(_ctx.Encounters as EncounterMechanicHost)?.ActiveModuleName ?? "-"}" : ""));
 		}
 		else
 		{
-			Service.Log.Info($"[FloorPhase] Boss mechanics {readiness.Kind}: {readiness.Detail}");
+			Service.Log.Info($"[FloorPhase] Boss mechanics {readiness.Kind}: {readiness.Detail}" + (EurekaOrthosPolicy.IsEurekaOrthos(_ctx.Duty.DungeonId) ? $" activeModule={(_ctx.Encounters as EncounterMechanicHost)?.ActiveModuleName ?? "-"}" : ""));
 		}
 	}
 
 	internal unsafe bool TryPrepareApproach(InstanceContentDeepDungeon* dd)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticBossBuffs(dd->DeepDungeonId))
+		{
+			return false;
+		}
 		ActionManager* ptr = ActionManager.Instance();
 		int num;
 		if (!_ctx.Duty.PassageOpen && !Service.Condition[ConditionFlag.InCombat])
@@ -488,8 +495,12 @@ internal sealed class FloorBossController : IDisposable
 		return 0f;
 	}
 
-	private unsafe bool TryMaintainBossBuffs(InstanceContentDeepDungeon* dd)
+	internal unsafe bool TryMaintainBossBuffs(InstanceContentDeepDungeon* dd)
 	{
+		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticBossBuffs(dd->DeepDungeonId))
+		{
+			return false;
+		}
 		IBossMovementStrategy? movementStrategy = _movementStrategy;
 		if (movementStrategy != null && movementStrategy.SuppressCombatItems && Service.Condition[ConditionFlag.InCombat])
 		{
@@ -507,6 +518,10 @@ internal sealed class FloorBossController : IDisposable
 		{
 			return true;
 		}
+		if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId) && TryMaintainEurekaOrthosDemiclone(dd))
+		{
+			return true;
+		}
 		if (dd->DeepDungeonId == 4 && CombatBuffUsable(11u) && FarmingItemPolicy.NeedsBossRefresh(LocalStatusRemaining(4718u)) && _items.TryUsePomander(11u, dd, "boss haste refresh"))
 		{
 			return true;
@@ -515,6 +530,45 @@ internal sealed class FloorBossController : IDisposable
 		{
 			return _items.TryDispatchFloorStone(3, dd, "boss serenity incense", FloorItemUsePurpose.BossSerenity);
 		}
+		return false;
+	}
+
+	private void LogOrthosDemicloneState(byte floor, byte selected, string state)
+	{
+		string key = floor + "|" + selected + "|" + state;
+		if (string.Equals(_lastOrthosDemicloneLog, key, StringComparison.Ordinal))
+		{
+			return;
+		}
+		_lastOrthosDemicloneLog = key;
+		Service.Log.Info($"[EO] demiclone floor={floor} selectedType={selected} state={state}");
+	}
+
+	private unsafe bool TryMaintainEurekaOrthosDemiclone(InstanceContentDeepDungeon* dd)
+	{
+		if (!EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId) || !_ctx.Duty.IsBossFloor)
+		{
+			return false;
+		}
+		FloorKnowledge? floor = _ctx.Knowledge.Floor;
+		bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneUno) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneDoga) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneOnion));
+		bool hasPending = _items.Session.Pending != null;
+		bool anyDemicloneBlocked = _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneUno) || _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneDoga) || _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneOnion);
+		bool friendly = FloorItemExecutor.IsFriendlyDemiclonePresent();
+		bool forbiddenStatus = LocalStatusRemaining(3489u, zeroMeansPermanent: true) > 0f;
+		byte selected = (forbiddenStatus || anyDemicloneBlocked) ? (byte)0 : EurekaOrthosPolicy.SelectBossDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending, friendly, _items.IsStoneBlockedForFloor);
+		if (selected == 0)
+		{
+			string reason = forbiddenStatus ? "skip-forbidden-status" : (anyDemicloneBlocked ? "skip-blocked" : (dd->DeepDungeonBanId == 6 ? "skip-ban6" : (anyConfirmed ? "skip-confirmed" : (hasPending ? "skip-pending" : (friendly ? "skip-friendly" : "skip-no-stock")))));
+			LogOrthosDemicloneState(dd->Floor, 0, reason);
+			return false;
+		}
+		if (_items.TryDispatchFloorStone(selected, dd, "boss demiclone summon", FloorItemUsePurpose.BossDemiclone))
+		{
+			LogOrthosDemicloneState(dd->Floor, selected, "dispatched");
+			return true;
+		}
+		LogOrthosDemicloneState(dd->Floor, selected, "dispatch-rejected");
 		return false;
 	}
 }

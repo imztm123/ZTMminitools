@@ -21,7 +21,7 @@ public static class FarmingSessionPolicy
 
 	public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result)
 	{
-		bool deleteOwnedSave = plan.SaveUse == SaveUse.Create;
+		bool deleteOwnedSave = EurekaOrthosPolicy.AllowsSaveDeletion(plan.DungeonId) && plan.SaveUse == SaveUse.Create;
 		if (plan.HoldOnFailure && (result.DutyFailed || result.Aborted))
 		{
 			return new FarmingSessionDecision(CountCycle: false, result.EntryFloor, DeleteOwnedSave: false, RecoverFailure: false, "诊断已停止；保留副本与存档，等待人工处理。");
