@@ -24,10 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.1.2
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.2.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.2.zip)
+- 当前版本：v1.0.1.3
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.3.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.3.zip)
 - 最近修改日期：2026-12-24
-- 1.0.1.2 更新：修复团灭退本恢复，仅在最终成绩窗口出现后判定失败，避免重生效果消耗瞬间误删档；新增连续失败 3 次熔断保护并保留现场存档；统一日志导出到运行快照目录并防止重复打包历史 zip。
+- 1.0.1.3 更新：新增「速刷练级」模式，全四宫通用、11 个直接入口、单 10 层新建档循环、全职业常规避障、默认开金银箱且金/银/铜可自由选择、不挖宝；支持安全道具加速、天宫魔石/U 宫普通层亚灵体辅助、团灭自动删档重开与连续失败 3 次熔断；修复暂停失效提示残留及配置重启校验兼容。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明
