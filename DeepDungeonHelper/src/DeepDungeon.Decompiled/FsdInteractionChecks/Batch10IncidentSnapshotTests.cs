@@ -1,3 +1,4 @@
+#nullable enable
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -110,10 +111,9 @@ public sealed class Batch10IncidentSnapshotTests
 		try
 		{
 			string logDirectory = Path.Combine(root, "logs");
-			string destinationDirectory = Path.Combine(root, "desktop");
+			string destinationDirectory = DeepDungeonRunLogExporter.ResolveSnapshotDirectory(logDirectory);
 			string incidentDirectory = Path.Combine(logDirectory, "Incidents");
 			Directory.CreateDirectory(logDirectory);
-			Directory.CreateDirectory(destinationDirectory);
 			Directory.CreateDirectory(incidentDirectory);
 			DateTime now = DateTime.UtcNow;
 			string runLog = Path.Combine(logDirectory, "run-recent.jsonl");
@@ -127,11 +127,83 @@ public sealed class Batch10IncidentSnapshotTests
 			File.SetLastWriteTimeUtc(oldIncident, now.AddDays(-4));
 
 			string zipPath = DeepDungeonRunLogExporter.ExportRecent(logDirectory, destinationDirectory, "Test.Host", now);
+			Assert.Equal(DeepDungeonRunRecorder.GetIncidentDirectory(logDirectory), destinationDirectory);
+			Assert.True(Directory.Exists(destinationDirectory));
+			Assert.Equal(destinationDirectory, Path.GetDirectoryName(zipPath));
 			using ZipArchive archive = ZipFile.OpenRead(zipPath);
 			string[] entries = archive.Entries.Select(entry => entry.FullName).ToArray();
 			Assert.Contains("run-recent.jsonl", entries);
 			Assert.Contains("Incidents/recent-incident.jsonl", entries);
 			Assert.DoesNotContain("Incidents/old-incident.jsonl", entries);
+		}
+		finally
+		{
+			TryDeleteDirectory(root);
+		}
+	}
+
+	[Fact]
+	public void Export_directory_matches_open_snapshot_directory_and_is_created_when_missing()
+	{
+		string root = CreateTempDirectory();
+		try
+		{
+			string logDirectory = Path.Combine(root, "DeepDungeonRuns");
+			string openedDirectory = DeepDungeonRunRecorder.GetIncidentDirectory(logDirectory);
+			string exportDirectory = DeepDungeonRunLogExporter.ResolveSnapshotDirectory(logDirectory);
+			Assert.Equal(Path.Combine(logDirectory, "Incidents"), openedDirectory);
+			Assert.Equal(openedDirectory, exportDirectory);
+			Assert.False(Directory.Exists(exportDirectory));
+			Directory.CreateDirectory(logDirectory);
+			string runLog = Path.Combine(logDirectory, "run.jsonl");
+			File.WriteAllText(runLog, "{\"eventType\":\"test\"}");
+			string zipPath = DeepDungeonRunLogExporter.ExportRecent(logDirectory, exportDirectory, "Test.Host", DateTime.UtcNow);
+			Assert.True(Directory.Exists(exportDirectory));
+			Assert.Equal(exportDirectory, Path.GetDirectoryName(zipPath));
+			Assert.True(File.Exists(zipPath));
+		}
+		finally
+		{
+			TryDeleteDirectory(root);
+		}
+	}
+
+	[Fact]
+	public void Consecutive_exports_to_same_incident_directory_never_nest_previous_zip()
+	{
+		string root = CreateTempDirectory();
+		try
+		{
+			string logDirectory = Path.Combine(root, "DeepDungeonRuns");
+			string snapshotDirectory = DeepDungeonRunLogExporter.ResolveSnapshotDirectory(logDirectory);
+			Directory.CreateDirectory(logDirectory);
+			Directory.CreateDirectory(snapshotDirectory);
+			DateTime now = DateTime.UtcNow;
+			string runLog = Path.Combine(logDirectory, "run.jsonl");
+			File.WriteAllText(runLog, "{\"eventType\":\"run\"}");
+			File.SetLastWriteTimeUtc(runLog, now);
+			string snapshot = Path.Combine(snapshotDirectory, "snapshot.jsonl");
+			File.WriteAllText(snapshot, "{\"eventType\":\"snapshot\"}");
+			File.SetLastWriteTimeUtc(snapshot, now);
+			string legacyZip = Path.Combine(snapshotDirectory, "legacy-export.zip");
+			File.WriteAllText(legacyZip, "not a real archive");
+			File.SetLastWriteTimeUtc(legacyZip, now);
+
+			string firstZip = DeepDungeonRunLogExporter.ExportRecent(logDirectory, snapshotDirectory, "Test.Host", now);
+			Assert.Equal(snapshotDirectory, Path.GetDirectoryName(firstZip));
+			Thread.Sleep(1100);
+			string secondZip = DeepDungeonRunLogExporter.ExportRecent(logDirectory, snapshotDirectory, "Test.Host", now.AddSeconds(1));
+			Assert.Equal(snapshotDirectory, Path.GetDirectoryName(secondZip));
+			Assert.NotEqual(firstZip, secondZip);
+			Assert.True(File.Exists(firstZip));
+			using ZipArchive second = ZipFile.OpenRead(secondZip);
+			string[] entries = second.Entries.Select(entry => entry.FullName).ToArray();
+			Assert.Contains("run.jsonl", entries);
+			Assert.Contains("Incidents/snapshot.jsonl", entries);
+			Assert.DoesNotContain(entries, entry => entry.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+			Assert.DoesNotContain(entries, entry => entry.Contains(Path.GetFileName(firstZip), StringComparison.OrdinalIgnoreCase));
+			Assert.DoesNotContain(entries, entry => entry.Contains("legacy-export.zip", StringComparison.OrdinalIgnoreCase));
+			Assert.DoesNotContain(entries, entry => entry.StartsWith("Incidents/Incidents/", StringComparison.OrdinalIgnoreCase));
 		}
 		finally
 		{

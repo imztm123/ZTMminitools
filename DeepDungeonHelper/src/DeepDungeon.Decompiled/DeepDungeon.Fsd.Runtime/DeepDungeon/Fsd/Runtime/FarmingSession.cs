@@ -1,3 +1,7 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using DeepDungeon.Fsd.Core;
 
@@ -23,6 +27,8 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public int Failures { get; private set; }
 
+	public int ConsecutiveFailures { get; private set; }
+
 	public int Discoveries { get; private set; }
 
 	public Func<SaveSlotSnapshot, string?>? PersistPause { get; set; }
@@ -38,6 +44,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 		NextFloor = slot.StartFloor;
 		OwnedSlot = slot.Index;
 		Failures = failures;
+		ConsecutiveFailures = 0;
 		Source.PinCheckpoint(slot);
 		ConfirmResume = confirmResume;
 		RejectResumeSource = rejectResumeSource;
@@ -88,6 +95,17 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 	{
 		NextFloor = decision.NextFloor;
 		Discoveries += discoveries;
+		if (decision.RecoverFailure)
+		{
+			Failures++;
+		}
+	}
+
+	public void CompleteAttempt(in FarmingAttemptResult result, in FarmingSessionDecision decision, int discoveries)
+	{
+		NextFloor = decision.NextFloor;
+		Discoveries += discoveries;
+		ConsecutiveFailures = FarmingSessionPolicy.AdvanceConsecutiveFailures(ConsecutiveFailures, in result);
 		if (decision.RecoverFailure)
 		{
 			Failures++;

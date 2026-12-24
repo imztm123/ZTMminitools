@@ -1,7 +1,13 @@
+#nullable enable
+// Deep Dungeon Helper modification notice:
+// Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
+// Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 namespace DeepDungeon.Fsd.Core;
 
 public static class FarmingSessionPolicy
 {
+	public const int MaxConsecutiveFailures = 3;
+
 	public static bool ReachedStopBoundary(FarmingPlan plan, in FarmingAttemptResult result)
 	{
 		if (plan.Mode == FarmingMode.DeepProgression)
@@ -21,6 +27,24 @@ public static class FarmingSessionPolicy
 
 	public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result)
 	{
+		return Decide(plan, in result, consecutiveFailures: 0);
+	}
+
+	public static int AdvanceConsecutiveFailures(int consecutiveFailures, in FarmingAttemptResult result)
+	{
+		if (result.DutyFailed)
+		{
+			return consecutiveFailures + 1;
+		}
+		if (result.DutyCompleted && !result.Aborted)
+		{
+			return 0;
+		}
+		return consecutiveFailures;
+	}
+
+	public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result, int consecutiveFailures)
+	{
 		bool deleteOwnedSave = EurekaOrthosPolicy.AllowsSaveDeletion(plan.DungeonId) && plan.SaveUse == SaveUse.Create;
 		if (plan.HoldOnFailure && (result.DutyFailed || result.Aborted))
 		{
@@ -35,6 +59,10 @@ public static class FarmingSessionPolicy
 			if (plan.Mode != FarmingMode.DeepProgression)
 			{
 				return new FarmingSessionDecision(CountCycle: false, plan.StartFloor, deleteOwnedSave, RecoverFailure: false, "本次攻略失败，未计完成次数。");
+			}
+			if (!plan.HoldOnFailure && consecutiveFailures + 1 >= MaxConsecutiveFailures)
+			{
+				return new FarmingSessionDecision(CountCycle: false, result.EntryFloor, DeleteOwnedSave: false, RecoverFailure: false, $"连续失败已达 {MaxConsecutiveFailures} 次，已触发熔断保护并自动停止；保留现场与存档，请检查装备、职业配置或日志后再继续。");
 			}
 			return new FarmingSessionDecision(CountCycle: false, plan.StartFloor, DeleteOwnedSave: true, RecoverFailure: true, string.Empty);
 		}

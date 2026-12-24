@@ -1,3 +1,5 @@
+#nullable enable
+#nullable disable warnings
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -358,6 +360,7 @@ public sealed class FloorPhaseController
 	public void Initialize(RunContext context)
 	{
 		Dispose();
+		ResetDeathObservation();
 		_ctx = context;
 		_intuitionScope = default;
 		_earlyIntuitionResult = null;
@@ -425,6 +428,7 @@ public sealed class FloorPhaseController
 		}
 		if (!_ctx.Duty.IsInDuty)
 		{
+			ResetDeathObservation();
 			DestroyFloorRuntime(0, "outside-duty");
 			_intuitionScope = default;
 			_nativeIntuitionSampleAvailable = false;
@@ -572,6 +576,7 @@ public sealed class FloorPhaseController
 
 	public void Dispose()
 	{
+		ResetDeathObservation();
 		DestroyFloorRuntime(0, "controller-disposed");
 		_terminalRooms = null;
 		CancelActiveMovement();
@@ -1448,11 +1453,16 @@ public sealed class FloorPhaseController
 	private unsafe bool TryMarkPlayerDeathFatal(InstanceContentDeepDungeon* dd)
 	{
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
-		if (localPlayer == null || !localPlayer.IsDead)
+		if (localPlayer == null)
 		{
-			if (localPlayer != null && _waitingForRevival)
+			return false;
+		}
+		if (!localPlayer.IsDead)
+		{
+			bool wasWaitingForRevival = _waitingForRevival;
+			ResetDeathObservation();
+			if (wasWaitingForRevival)
 			{
-				_waitingForRevival = false;
 				RecordReplayEvent("player-revived", new
 				{
 					floor = dd->Floor,
@@ -1463,6 +1473,8 @@ public sealed class FloorPhaseController
 		}
 		if (_ctx?.FarmingPlan != null)
 		{
+			bool raisingActive = dd->Items[14].IsActive;
+			bool resultWindowOpen = DeepDungeonUi.IsAddonOpen("DeepDungeonResult");
 			if (!_waitingForRevival)
 			{
 				_waitingForRevival = true;
@@ -1470,10 +1482,22 @@ public sealed class FloorPhaseController
 				{
 					floor = dd->Floor,
 					hp = localPlayer.CurrentHp,
-					raisingActive = dd->Items[14].IsActive
+					raisingActive = raisingActive
 				});
 			}
-			_status = "Waiting for revival or duty outcome";
+			if (FarmingDeathPolicy.ShouldMarkFailure(_ctx.FarmingPlan, resultWindowOpen))
+			{
+				if (!_ctx.DutyFailureObserved)
+				{
+					_ctx.MarkDutyFailed();
+					_ctx.StatusLine = (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : "角色死亡；退本后清理本任务存档并从第一层重开。");
+				}
+				_status = (_ctx.FarmingPlan.HoldOnFailure ? "Player death observed; retaining duty and save for review" : "Player death observed; leaving duty for save recovery");
+			}
+			else
+			{
+				_status = "Waiting for revival or duty outcome";
+			}
 			SuspendBossMovement();
 			_floorRuntime?.CancelCoordMovement();
 			_navHelper?.Cancel();
@@ -1495,6 +1519,11 @@ public sealed class FloorPhaseController
 		CancelActiveMovement();
 		_chaseHelper.Reset();
 		return true;
+	}
+
+	private void ResetDeathObservation()
+	{
+		_waitingForRevival = false;
 	}
 
 	private RunOptions SnapshotRunOptions()

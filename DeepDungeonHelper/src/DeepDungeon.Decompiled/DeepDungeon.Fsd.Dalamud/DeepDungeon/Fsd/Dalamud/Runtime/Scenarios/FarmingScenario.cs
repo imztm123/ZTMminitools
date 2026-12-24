@@ -1,3 +1,5 @@
+#nullable enable
+#nullable disable warnings
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -220,7 +222,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				Service.Log.Info($"[Farming] Progression stop boundary reached: cleared={_entryFloor + 9}, next={_entryFloor + 10}, ownedSlot={session.OwnedSlot}");
 				return;
 			}
-			FarmingSessionDecision decision = FarmingSessionPolicy.Decide(session.Plan, in result);
+			FarmingSessionDecision decision = FarmingSessionPolicy.Decide(session.Plan, in result, session.ConsecutiveFailures);
 			Func<SaveSlotSnapshot, string> persistPause = session.PersistPause;
 			if (persistPause != null)
 			{
@@ -282,7 +284,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			CountsAsCycle = decision.CountCycle;
 			_recoverFailure = decision.RecoverFailure;
-			session.CompleteAttempt(in decision, context.HoardDiscoveries);
+			session.CompleteAttempt(in result, in decision, context.HoardDiscoveries);
 			if (session.PersistPause != null)
 			{
 				FinishPause(context, "已完成最终层与收尾，任务已停止。");

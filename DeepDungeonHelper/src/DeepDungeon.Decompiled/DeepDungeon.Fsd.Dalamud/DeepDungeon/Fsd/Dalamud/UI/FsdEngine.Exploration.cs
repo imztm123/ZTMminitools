@@ -1,3 +1,5 @@
+#nullable enable
+#nullable disable warnings
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -163,7 +165,7 @@ internal partial class FsdEngine
 		{
 			try
 			{
-				string text = DeepDungeonRunLogExporter.ExportRecentToDesktop(_hostIdentity);
+				string text = DeepDungeonRunLogExporter.ExportRecentToSnapshotDirectory(_hostIdentity);
 				_runLogExportNotice = "日志置于 " + text.Replace('\\', '/');
 				_runLogExportFailed = false;
 			}

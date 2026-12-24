@@ -1,3 +1,4 @@
+#nullable enable
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -71,7 +72,12 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 
 	public static string GetIncidentDirectory()
 	{
-		return Path.Combine(GetLogDirectory(), "Incidents");
+		return GetIncidentDirectory(GetLogDirectory());
+	}
+
+	internal static string GetIncidentDirectory(string logDirectory)
+	{
+		return Path.Combine(logDirectory, "Incidents");
 	}
 
 	internal static void RetainApplicableRunLogFiles(string logDirectory, string activeFilePath, string searchPattern = "*.jsonl")

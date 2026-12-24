@@ -1,3 +1,4 @@
+#nullable enable
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -12,10 +13,15 @@ internal static class DeepDungeonRunLogExporter
 {
 	private static readonly TimeSpan RecentWindow = TimeSpan.FromDays(3);
 
-	public static string ExportRecentToDesktop(string hostIdentity)
+	public static string ExportRecentToSnapshotDirectory(string hostIdentity)
 	{
-		string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-		return ExportRecent(DeepDungeonRunRecorder.GetLogDirectory(), folderPath, hostIdentity, DateTime.UtcNow);
+		string logDirectory = DeepDungeonRunRecorder.GetLogDirectory();
+		return ExportRecent(logDirectory, ResolveSnapshotDirectory(logDirectory), hostIdentity, DateTime.UtcNow);
+	}
+
+	internal static string ResolveSnapshotDirectory(string logDirectory)
+	{
+		return DeepDungeonRunRecorder.GetIncidentDirectory(logDirectory);
 	}
 
 	internal static string ExportRecent(string logDirectory, string destinationDirectory, string hostIdentity, DateTime nowUtc)
@@ -27,10 +33,7 @@ internal static class DeepDungeonRunLogExporter
 		{
 			throw new InvalidOperationException("Deep Dungeon run-log directory does not exist.");
 		}
-		if (!Directory.Exists(destinationDirectory))
-		{
-			throw new InvalidOperationException("Desktop directory does not exist.");
-		}
+		Directory.CreateDirectory(destinationDirectory);
 		DateTime cutoffUtc = nowUtc.ToUniversalTime() - RecentWindow;
 		string[] array = (from path3 in Directory.EnumerateFiles(logDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
 			where File.GetLastWriteTimeUtc(path3) >= cutoffUtc
