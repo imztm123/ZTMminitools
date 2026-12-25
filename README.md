@@ -24,9 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.2.0
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.0.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.0.zip)
+- 当前版本：v1.0.2.1
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.1.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.1.zip)
 - 最近修改日期：2026-12-26
+- 1.0.2.1 更新（兼容性优化）：修复旧版本暂停爬塔后跨版本更新提示「探索设定与暂停时不同」无法续跑的问题；改为仅比对地宫、探索模式、起始层段等核心续跑维度，差异报错具体列明变更项（暂停时 vs 当前）；探索页新增「清除暂停状态」与「取消本组暂停」兜底按钮（仅清理插件本地暂停记录，绝不删除游戏内深宫存档）。
 - 1.0.2.0 更新（重磅更新）：**全四宫挖宝模式上线**——死宫（1–10 / 51–60 层）、天宫（1–10 / 21–30 层）、U 宫（1–10 / 21–30 层）均开放独立入口单段 10 层挖宝循环，使用 Palantir 地图点位盲踩并配合「感知宝藏」（支持「寻宝」页切换到手即用或原生常规判定），全职业开放、通关自动删档重开；去除死宫/天宫/U宫的非妖宫分段宝藏上限，U 宫挖宝同步避让 3 只精英怪并正常统计宝藏；同时**修复动态偏移贴边回弹与 DoT 期间连报看不到目标迟滞**。
 - 1.0.1.9 更新（效率与稳定性优化）：新增连通通道中段锚点（`OpenCorridorMidpoints`），拉怪优先直奔通道正中薄地板，避免在多门洞外沿来回折返；到达通道中段后怪物主动靠近时自动延长等待至最多 4.5s 且不被 3.5m 位移提前打断；修复申请/步进战斗偏移租约后内部 `CancelAttack` 回调 `Suspend()` 误释放自身租约导致的原地停顿。
 - 1.0.1.8 更新（稳定优化）：大房间门洞拉扯扩搜至 95m（带最近门洞提前终止）并新增窄门洞单格吸附兜底；奔向门洞途中不被 3.5m 位移提前打断，远门洞按路程放宽单锚点超时至最多 16s；负偏移下攻击站位搜索设 1.5s 上限，彻底消除墙角长时间僵直。

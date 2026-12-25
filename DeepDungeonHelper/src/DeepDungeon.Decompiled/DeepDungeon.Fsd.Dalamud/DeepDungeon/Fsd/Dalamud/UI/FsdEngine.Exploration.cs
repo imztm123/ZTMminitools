@@ -395,6 +395,31 @@ internal partial class FsdEngine
 		{
 			ImGui.TextWrapped(checkpointIssue.GetValueOrDefault().Item1);
 		}
+		if (!active && ((object)checkpoint != null || checkpointIssue.HasValue))
+		{
+			if (ImGui.Button("清除暂停状态##fsf_clear_pause"))
+			{
+				FsdControlResult clearResult = DiscardProgressionPauseCheckpoint();
+				if (!clearResult.Ok)
+				{
+					_farmingError = clearResult.Error;
+				}
+			}
+			if (ImGui.IsItemHovered())
+			{
+				ImGui.SetTooltip("仅清除插件本地暂停记录（FsdProgressionPause.json），不会删除游戏内深宫存档。");
+			}
+			ImGui.SameLine();
+			ImGui.TextDisabled("仅清除本地暂停记录，不删游戏存档");
+		}
+		else if (active && _ddHost?.ActiveFarming?.Session.PersistPause != null)
+		{
+			if (ImGui.Button("取消本组暂停##fsf_cancel_pending_pause"))
+			{
+				_ddHost.ActiveFarming.Session.PersistPause = null;
+				_farmingError = null;
+			}
+		}
 		if (_ddHost?.FsdActive == true)
 		{
 			if (ProgressionPauseLocked)

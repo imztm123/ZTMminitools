@@ -2632,12 +2632,8 @@ internal partial class FsdEngine : IDisposable
 						string rowFingerprint = slot.RowFingerprint;
 						if (rowFingerprint != null && rowFingerprint.Length == 64)
 						{
-							string settingsFingerprint = progressionCheckpoint.SettingsFingerprint;
-							if (settingsFingerprint != null && settingsFingerprint.Length == 64)
-							{
-								flag = true;
-								goto IL_00f3;
-							}
+							flag = true;
+							goto IL_00f3;
 						}
 					}
 				}
@@ -2661,9 +2657,9 @@ internal partial class FsdEngine : IDisposable
 		File.Move(text, _checkpointPath, overwrite);
 	}
 
-	private string SettingsFingerprint()
+	private string SettingsFingerprint(FarmingPlan plan)
 	{
-		return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(_configuration)));
+		return ProgressionPauseResumePolicy.ComputeCoreFingerprint(plan);
 	}
 
 	private void RequestProgressionPause()
@@ -2704,7 +2700,7 @@ internal partial class FsdEngine : IDisposable
 			OpenBronze = session.OpenBronze
 		};
 		int completedCycles = ddHost.CompletedLoops;
-		string settings = SettingsFingerprint();
+		string settings = SettingsFingerprint(plan);
 		session.PersistPause = (SaveSlotSnapshot slot) => PersistProgressionCheckpoint(new ProgressionCheckpoint(character, plan, slot, completedCycles, session.Failures, settings));
 		_farmingError = null;
 	}
@@ -2763,9 +2759,10 @@ internal partial class FsdEngine : IDisposable
 						return new FsdControlResult(Ok: false, "死宫／天宫死灵术士模式仅支援机工士、吟游诗人、舞者。");
 					}
 				}
-				if (SettingsFingerprint() != checkpoint.SettingsFingerprint)
+				ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
+				if (!pauseValidation.IsCompatible)
 				{
-					return new FsdControlResult(Ok: false, "探索设定与暂停时不同。请还原原本的设定后重试。");
+					return new FsdControlResult(Ok: false, pauseValidation.ErrorMessage);
 				}
 				FarmingSession session = new FarmingSession(checkpoint.Plan);
 				session.RestoreCheckpoint(checkpoint.Slot, checkpoint.Failures, checkpoint.Character, ConfirmProgressionResume, (string reason) =>
@@ -2813,9 +2810,14 @@ internal partial class FsdEngine : IDisposable
 	private string? ConfirmProgressionResume()
 	{
 		ProgressionCheckpoint checkpoint = _checkpoint;
-		if ((object)checkpoint == null || Service.PlayerState.ContentId != checkpoint.Character || SettingsFingerprint() != checkpoint.SettingsFingerprint)
+		if ((object)checkpoint == null || Service.PlayerState.ContentId != checkpoint.Character)
 		{
-			return "入场期间角色或探索设定已变更，请检查暂停纪录。";
+			return "入场期间角色已变更，请检查暂停纪录。";
+		}
+		ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
+		if (!pauseValidation.IsCompatible)
+		{
+			return "入场期间探索设定已变更：" + string.Join("；", pauseValidation.Mismatches) + "。";
 		}
 		try
 		{
@@ -2833,6 +2835,38 @@ internal partial class FsdEngine : IDisposable
 			Service.Log.Error(exception, "[FSD] Progression checkpoint could not be consumed");
 			return "已入场，但无法清除暂停纪录。探索已停止。";
 		}
+	}
+
+	internal FsdControlResult DiscardProgressionPauseCheckpoint()
+	{
+		if (_ddHost?.ActiveFarming?.Session is { } activeSession && activeSession.PersistPause != null)
+		{
+			activeSession.PersistPause = null;
+		}
+		try
+		{
+			if (!string.IsNullOrWhiteSpace(_checkpointPath) && File.Exists(_checkpointPath))
+			{
+				File.Delete(_checkpointPath);
+			}
+			string tempPath = string.IsNullOrWhiteSpace(_checkpointPath) ? string.Empty : (_checkpointPath + ".tmp");
+			if (!string.IsNullOrWhiteSpace(tempPath) && File.Exists(tempPath))
+			{
+				File.Delete(tempPath);
+			}
+		}
+		catch (Exception ex)
+		{
+			string error = "清除本地暂停记录失败：" + ex.Message;
+			_farmingError = error;
+			Service.Log?.Error(ex, "[FSD] Failed to discard local progression pause checkpoint");
+			return new FsdControlResult(Ok: false, error);
+		}
+		_checkpoint = null;
+		_checkpointIssue = null;
+		_farmingError = null;
+		Service.Log?.Info("[FSD] Discarded local progression pause checkpoint (in-game deep dungeon saves untouched).");
+		return new FsdControlResult(Ok: true, string.Empty);
 	}
 
 	private unsafe RoomPresentationScope GetRoomPresentationScope(InstanceContentDeepDungeon* deepDungeon)
@@ -4219,6 +4253,10 @@ internal partial class FsdEngine : IDisposable
 	{
 		try
 		{
+			if (_ddHost?.ActiveFarming?.Session is { } stoppingSession && stoppingSession.PersistPause != null)
+			{
+				stoppingSession.PersistPause = null;
+			}
 			_ddHost?.StopFsd("requested", null, "StopFullSelfDelving");
 			_lastRunCompleted = false;
 			if (!_currentInDeepDungeon)
