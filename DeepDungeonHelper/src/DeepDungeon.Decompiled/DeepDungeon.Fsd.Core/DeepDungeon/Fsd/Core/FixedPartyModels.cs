@@ -752,6 +752,19 @@ public static class CombatOffsetRaisePolicy
 		return targetAggroed && currentOffset < RaiseOffset && completedAnchors >= 1 && targetDriftMeters < PullStationaryDriftThreshold;
 	}
 
+	public static bool CanReturnFromFallbackKill(TimeSpan elapsed, float playerMovedMeters, float targetMovedMeters, bool enteredFromStall)
+	{
+		if (elapsed < TimeSpan.FromSeconds(3.0))
+		{
+			return false;
+		}
+		if (enteredFromStall && playerMovedMeters < 3.0f && targetMovedMeters < 3.0f)
+		{
+			return false;
+		}
+		return true;
+	}
+
 	public static bool ShouldRaise(float currentOffset, bool hasCombatTarget, bool normalClear, bool offsetBlocked)
 	{
 		return hasCombatTarget && currentOffset < RaiseOffset && normalClear && offsetBlocked;

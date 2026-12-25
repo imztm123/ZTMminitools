@@ -45,6 +45,15 @@ internal partial class FsdEngine
 			{
 				farming.ResetSpeedLevelingEntranceOnDungeonChange();
 			}
+			else if (farming.Mode == FarmingMode.Hoard)
+			{
+				farming.ResetHoardEntranceOnDungeonChange(newDungeonId);
+				if (newDungeonId == 4u)
+				{
+					_fsfScenarioIndex = 0;
+					_configuration.NecromancerFsdScenarioIndex = 0;
+				}
+			}
 			else if (farming.DungeonId != 4)
 			{
 				farming.Mode = FarmingMode.DeepProgression;
@@ -57,10 +66,10 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		FarmingMode[] availableModes = (farming.DungeonId == 4)
 			? new[] { FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling }
-			: new[] { FarmingMode.DeepProgression, FarmingMode.SpeedLeveling };
+			: new[] { FarmingMode.Hoard, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling };
 		string[] availableLabels = (farming.DungeonId == 4)
 			? FarmingModeLabels
-			: new[] { "死灵术士", "速刷练级" };
+			: new[] { "挖宝藏", "死灵术士", "速刷练级" };
 		int currentModeIndex = Array.IndexOf(availableModes, farming.Mode);
 		if (currentModeIndex < 0)
 		{
@@ -77,6 +86,10 @@ internal partial class FsdEngine
 			{
 				farming.NormalizeSpeedLevelingEntrance(farming.DungeonId);
 			}
+			else if (farming.Mode == FarmingMode.Hoard)
+			{
+				farming.NormalizeHoardEntrance(farming.DungeonId);
+			}
 			_configuration.Save();
 			ClearStalePauseFeedback();
 		}
@@ -86,19 +99,49 @@ internal partial class FsdEngine
 		{
 			case FarmingMode.Hoard:
 				{
-					int currentItem3 = _fsfScenarioIndex;
-					DrawField("起始层段", 102);
-					if (ImGui.Combo("##fsdFloorset", ref currentItem3, HoardFloorsetLabels, HoardFloorsetLabels.Length))
+					if (farming.DungeonId == 4u)
 					{
-						_fsfScenarioIndex = currentItem3;
-						_configuration.NecromancerFsdScenarioIndex = currentItem3;
-						_configuration.Save();
-						ClearStalePauseFeedback();
+						int currentItem3 = _fsfScenarioIndex;
+						DrawField("起始层段", 102);
+						if (ImGui.Combo("##fsdFloorset", ref currentItem3, HoardFloorsetLabels, HoardFloorsetLabels.Length))
+						{
+							_fsfScenarioIndex = currentItem3;
+							_configuration.NecromancerFsdScenarioIndex = currentItem3;
+							farming.HoardStartFloor = currentItem3 switch { 0 => 21, 1 => 31, 2 => 71, _ => 21 };
+							_configuration.Save();
+							ClearStalePauseFeedback();
+						}
+						if (_fsfScenarioIndex == 2)
+						{
+							ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.65f, 0.15f, 1f));
+							ImGui.TextWrapped("提示：71–80 层效率很差，非满强化翻车机率高，慎选。");
+							ImGui.PopStyleColor();
+						}
 					}
-					if (_fsfScenarioIndex == 2)
+					else
 					{
-						ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.65f, 0.15f, 1f));
-						ImGui.TextWrapped("提示：71–80 层效率很差，非满强化翻车机率高，慎选。");
+						IReadOnlyList<int> hoardEntries = HoardEntryPolicy.GetEntryFloors(farming.DungeonId);
+						string[] hoardEntryLabels = new string[hoardEntries.Count];
+						int currentHoardIndex = 0;
+						int selectedHoardFloor = farming.NormalizeHoardEntrance(farming.DungeonId);
+						for (int i = 0; i < hoardEntries.Count; i++)
+						{
+							hoardEntryLabels[i] = HoardEntryPolicy.GetEntryLabel(hoardEntries[i]);
+							if (hoardEntries[i] == selectedHoardFloor)
+							{
+								currentHoardIndex = i;
+							}
+						}
+						DrawField("起始层段", 102);
+						if (ImGui.Combo("##fsdHoardEntry", ref currentHoardIndex, hoardEntryLabels, hoardEntryLabels.Length))
+						{
+							farming.HoardStartFloor = hoardEntries[currentHoardIndex];
+							_configuration.Save();
+							ClearStalePauseFeedback();
+						}
+						ImGui.TextWrapped("新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。");
+						ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+						ImGui.TextWrapped("全职业开放并走常规避障；使用近战职业时请勿开启偏移。");
 						ImGui.PopStyleColor();
 					}
 					break;
@@ -195,7 +238,9 @@ internal partial class FsdEngine
 		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
 		DrawFarmingSelection(running || ProgressionPauseLocked);
 
-		FarmingMode farmingMode = _configuration.Farming.Mode == FarmingMode.SpeedLeveling ? FarmingMode.SpeedLeveling : ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = (_configuration.Farming.Mode == FarmingMode.SpeedLeveling || _configuration.Farming.Mode == FarmingMode.Hoard)
+			? _configuration.Farming.Mode
+			: ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		DrawCycleOptions(preferences);

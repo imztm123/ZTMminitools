@@ -562,7 +562,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		RoomSitePlanner.CandidateModel model = _model;
 		bool modelAvailable = model.ModelAvailable;
 		DeepDungeonFloorsetTracker.TryGetCurrentFloorsetState(dd->Floor, out var state);
-		FloorsetHoardOpportunity floorsetHoardOpportunity = FloorsetHoardDistributionPolicy.Decide(in state, dd->Floor);
+		FloorsetHoardOpportunity floorsetHoardOpportunity = FloorsetHoardDistributionPolicy.DecideForDungeon(dd->DeepDungeonId, in state, dd->Floor);
 		HoardEvidenceState hoardEvidenceState = HoardEvidencePolicy.Resolve(new HoardEvidenceSnapshot
 		{
 			BandedEnabled = floorWorkPolicy.SearchHoard,

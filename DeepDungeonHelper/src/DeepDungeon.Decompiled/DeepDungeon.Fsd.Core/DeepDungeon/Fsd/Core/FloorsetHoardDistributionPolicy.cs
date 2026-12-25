@@ -25,6 +25,17 @@ public static class FloorsetHoardDistributionPolicy
 		return FloorsetHoardOpportunity.ExcludedByDistribution;
 	}
 
+	public static FloorsetHoardOpportunity DecideForDungeon(uint dungeonId, in FloorsetHoardDistributionState state, byte floorNumber)
+	{
+		// Only Pilgrim's Traverse (dungeonId == 4) uses the 3-segment / max-5 floorset distribution rule.
+		// PotD (1), HoH (2), and Eureka Orthos (3) roll Accursed Hoard independently on every non-boss floor.
+		if (dungeonId != 4u)
+		{
+			return FloorsetHoardOpportunity.Possible;
+		}
+		return Decide(in state, floorNumber);
+	}
+
 	public static bool AllowsHoardPomander(FloorsetHoardOpportunity opportunity)
 	{
 		return opportunity == FloorsetHoardOpportunity.Possible;

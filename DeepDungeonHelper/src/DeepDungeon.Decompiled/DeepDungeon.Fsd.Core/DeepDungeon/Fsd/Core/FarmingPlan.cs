@@ -68,7 +68,7 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 	{
 		get
 		{
-			if (Mode == FarmingMode.Hoard)
+			if (DungeonId == 4u && Mode == FarmingMode.Hoard)
 			{
 				return BandedEnabled;
 			}
@@ -109,9 +109,9 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		{
 			obj = "不支援此地宫。";
 		}
-		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling)
+		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling && mode != FarmingMode.Hoard)
 		{
-			obj = "此地宫目前只支援深层攻略模式。";
+			obj = "此地宫目前只支援深层攻略、速刷练级与挖宝模式。";
 		}
 		else if (mode == FarmingMode.SpeedLeveling && saveUse != SaveUse.Create)
 		{
@@ -145,7 +145,9 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 			}
 			else
 			{
-				obj = ((mode == FarmingMode.Hoard && saveUse == SaveUse.Create && startFloor != 21 && startFloor != 31 && startFloor != 71) ? "目前固定层段挖宝支援 PT 21–30、31–40、71–80。" : string.Empty);
+				obj = ((mode == FarmingMode.Hoard && saveUse == SaveUse.Create && !HoardEntryPolicy.IsValidEntry(dungeonId, startFloor))
+					? (dungeonId == 4u ? "目前固定层段挖宝支援 PT 21–30、31–40、71–80。" : "此挖宝入口层段与地宫设定不符。")
+					: string.Empty);
 			}
 		}
 		else

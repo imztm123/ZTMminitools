@@ -411,4 +411,28 @@ public sealed class OffsetSyncFinalTests
 			FixedPartyOffsetBridge.Unregister(acquire, release);
 		}
 	}
+
+	[Fact]
+	public void Fallback_kill_return_guard_blocks_instant_bounce_and_detects_dot_masked_unanswered_actions()
+	{
+		Assert.False(CombatOffsetRaisePolicy.CanReturnFromFallbackKill(TimeSpan.FromMilliseconds(20), 0f, 0f, enteredFromStall: false));
+		Assert.False(CombatOffsetRaisePolicy.CanReturnFromFallbackKill(TimeSpan.FromSeconds(5), 0.5f, 1.0f, enteredFromStall: true));
+		Assert.True(CombatOffsetRaisePolicy.CanReturnFromFallbackKill(TimeSpan.FromSeconds(5), 3.2f, 0f, enteredFromStall: true));
+		Assert.True(CombatOffsetRaisePolicy.CanReturnFromFallbackKill(TimeSpan.FromSeconds(5), 0f, 3.1f, enteredFromStall: true));
+		Assert.True(CombatOffsetRaisePolicy.CanReturnFromFallbackKill(TimeSpan.FromSeconds(3.5), 0f, 0f, enteredFromStall: false));
+
+		using var evidence = new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence(null);
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		evidence.Observe(new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence.ActionCall(
+			t0.AddSeconds(0.5), false, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, 123u, 200uL, 200uL, null, false, true, null, null, null));
+		Assert.False(evidence.HasUnansweredTargetedActionsSince(200uL, t0, minCalls: 2));
+
+		evidence.Observe(new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence.ActionCall(
+			t0.AddSeconds(1.5), false, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, 123u, 200uL, 200uL, null, false, true, null, null, null));
+		Assert.True(evidence.HasUnansweredTargetedActionsSince(200uL, t0, minCalls: 2));
+
+		evidence.Observe(new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence.EffectReceipt(
+			t0.AddSeconds(2.0), 1u, 1, 123u, 200uL, 1u, 1u, Array.Empty<MasterPlayer.MechanicRuntime.MechanicActionEffectTarget>()));
+		Assert.False(evidence.HasUnansweredTargetedActionsSince(200uL, t0, minCalls: 2));
+	}
 }

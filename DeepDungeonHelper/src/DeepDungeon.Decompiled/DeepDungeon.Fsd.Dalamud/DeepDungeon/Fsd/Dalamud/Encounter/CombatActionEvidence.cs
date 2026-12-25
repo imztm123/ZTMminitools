@@ -102,6 +102,47 @@ internal sealed class CombatActionEvidence : IDisposable
 		}
 	}
 
+	internal bool HasUnansweredTargetedActionsSince(ulong targetId, DateTime since, int minCalls = 2)
+	{
+		if (targetId == 0uL || since == default(DateTime) || minCalls <= 0)
+		{
+			return false;
+		}
+		lock (_sync)
+		{
+			int calls = 0;
+			DateTime earliest = DateTime.MaxValue;
+			foreach (ActionCall call in _calls)
+			{
+				if (call.At < since || call.BlockedByMechanic || call.Type != ActionType.Action)
+				{
+					continue;
+				}
+				if (call.TargetId != targetId && call.HardTargetId != targetId)
+				{
+					continue;
+				}
+				calls++;
+				if (call.At < earliest)
+				{
+					earliest = call.At;
+				}
+			}
+			if (calls < minCalls)
+			{
+				return false;
+			}
+			foreach (EffectReceipt effect in _effects)
+			{
+				if (effect.At >= earliest && effect.MainTargetId == targetId)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+
 	internal object Snapshot(DateTime since)
 	{
 		ActionCall[] calls;

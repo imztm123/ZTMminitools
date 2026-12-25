@@ -1499,7 +1499,7 @@ internal sealed class FloorExplorationController : IDisposable
 			IntuitionActive: _pomanderManager.IsActive(HoardIntuitionImmediatePolicy.SlotIndex),
 			AwaitingInheritedIntuition: Survey.AwaitingInheritedIntuition,
 			HasCurrentFloorIntuitionUse: floor?.HasCurrentFloorIntuitionUse ?? false,
-			HoardOpportunity: DeepDungeonFloorsetTracker.GetCurrentOpportunity(dd->Floor),
+			HoardOpportunity: DeepDungeonFloorsetTracker.GetCurrentOpportunity(dd->DeepDungeonId, dd->Floor),
 			HoardAcquired: floor?.HoardAcquired ?? false,
 			HasPendingHoardChest: floor?.HasPendingHoardChest ?? false,
 			HoardRetryResolvedOrExhausted: floor?.HoardChestRetry.HasResolvedOrExhausted ?? false,
@@ -1655,7 +1655,7 @@ internal sealed class FloorExplorationController : IDisposable
 			CanAttemptPomanderUse = CanAttemptPomanderUse(),
 			BandedEnabled = SnapshotRunOptions().BandedEnabled,
 			HasOpenedHoardThisFloor = HasFoundHoardThisFloor(floorKnowledge),
-			HoardOpportunity = DeepDungeonFloorsetTracker.GetCurrentOpportunity(dd->Floor),
+			HoardOpportunity = DeepDungeonFloorsetTracker.GetCurrentOpportunity(dd->DeepDungeonId, dd->Floor),
 			IntuitionActive = _nativeIntuitionActive,
 			UsedIntuitionThisFloor = (floorKnowledge?.HasCurrentFloorIntuitionUse ?? false),
 			SightUseBlocked = IsSightUseBlocked(),
@@ -1747,7 +1747,7 @@ internal sealed class FloorExplorationController : IDisposable
 		if (_chatWatchers != null && !IsPomanderBlockedForFloor(slotIndex) && SnapshotRunOptions().BandedEnabled)
 		{
 			FloorKnowledge? floor = _ctx.Knowledge.Floor;
-			if ((floor == null || !floor.HoardAcquired) && FloorsetHoardDistributionPolicy.AllowsHoardPomander(DeepDungeonFloorsetTracker.GetCurrentOpportunity(_ctx?.Duty.Floor ?? 0)))
+			if ((floor == null || !floor.HoardAcquired) && FloorsetHoardDistributionPolicy.AllowsHoardPomander(DeepDungeonFloorsetTracker.GetCurrentOpportunity(_ctx?.Duty.DungeonId ?? 4u, _ctx?.Duty.Floor ?? 0)))
 			{
 				return slotIndex switch
 				{
@@ -1770,8 +1770,8 @@ internal sealed class FloorExplorationController : IDisposable
 			CanAttemptPomanderUse = CanAttemptPomanderUse(),
 			BandedEnabled = SnapshotRunOptions().BandedEnabled,
 			HasOpenedHoardThisFloor = HasFoundHoardThisFloor(floorKnowledge),
-			FloorsetBandedCount = state.TotalHoardCount,
-			HoardOpportunity = FloorsetHoardDistributionPolicy.Decide(in state, dd->Floor),
+			FloorsetBandedCount = (dd->DeepDungeonId == 4u ? state.TotalHoardCount : 0),
+			HoardOpportunity = FloorsetHoardDistributionPolicy.DecideForDungeon(dd->DeepDungeonId, in state, dd->Floor),
 			IntuitionActive = _nativeIntuitionActive,
 			UsedIntuitionThisFloor = (floorKnowledge?.HasCurrentFloorIntuitionUse ?? false),
 			SightUseBlocked = IsSightUseBlocked(),

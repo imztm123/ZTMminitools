@@ -16,6 +16,8 @@ public sealed class FarmingSettings
 
 	public int SpeedLevelingStartFloor { get; set; } = 1;
 
+	public int HoardStartFloor { get; set; } = 21;
+
 	public bool SpeedLevelingFixedPartyEnabled { get; set; }
 
 	public FixedPartyRole SpeedLevelingFixedPartyRole { get; set; } = FixedPartyRole.Leader;
@@ -31,6 +33,17 @@ public sealed class FarmingSettings
 	public void ResetSpeedLevelingEntranceOnDungeonChange()
 	{
 		SpeedLevelingStartFloor = 1;
+	}
+
+	public int NormalizeHoardEntrance(uint dungeonId)
+	{
+		HoardStartFloor = HoardEntryPolicy.NormalizeEntry(dungeonId, HoardStartFloor);
+		return HoardStartFloor;
+	}
+
+	public void ResetHoardEntranceOnDungeonChange(uint dungeonId)
+	{
+		HoardStartFloor = HoardEntryPolicy.DefaultEntry(dungeonId);
 	}
 
 	public FarmingPreferences GetPreferences(FsdSettings legacy, FarmingMode? modeOverride = null)

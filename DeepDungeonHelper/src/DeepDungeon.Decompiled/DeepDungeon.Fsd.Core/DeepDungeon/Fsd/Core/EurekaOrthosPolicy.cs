@@ -152,6 +152,15 @@ public static class EurekaOrthosPolicy
 
 	public static bool SuppressesLegacyHoardEvent(uint dungeonId, string? eventType)
 	{
+		return SuppressesLegacyHoardEvent(dungeonId, eventType, null);
+	}
+
+	public static bool SuppressesLegacyHoardEvent(uint dungeonId, string? eventType, FarmingMode? mode)
+	{
+		if (mode == FarmingMode.Hoard)
+		{
+			return false;
+		}
 		return IsEurekaOrthos(dungeonId) && (eventType == "hoard-acquired" || eventType == "hoard-abandoned");
 	}
 }

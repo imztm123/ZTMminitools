@@ -37,7 +37,13 @@ internal static class DeepDungeonFloorsetTracker
 	public static FloorsetHoardOpportunity GetCurrentOpportunity(byte floor)
 	{
 		TryGetCurrentFloorsetState(floor, out var state);
-		return FloorsetHoardDistributionPolicy.Decide(in state, floor);
+		return FloorsetHoardDistributionPolicy.DecideForDungeon(_lastDungeonId == 0u ? 4u : _lastDungeonId, in state, floor);
+	}
+
+	public static FloorsetHoardOpportunity GetCurrentOpportunity(uint dungeonId, byte floor)
+	{
+		TryGetCurrentFloorsetState(floor, out var state);
+		return FloorsetHoardDistributionPolicy.DecideForDungeon(dungeonId, in state, floor);
 	}
 
 	public static void Reset()

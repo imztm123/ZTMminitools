@@ -1461,7 +1461,7 @@ internal partial class FsdEngine : IDisposable
 	private int GetEffectiveScenarioIndex()
 	{
 		int necromancerFsdScenarioIndex = _configuration.NecromancerFsdScenarioIndex;
-		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling)
+		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling && _configuration.Farming.Mode != FarmingMode.Hoard)
 		{
 			_configuration.Farming.DungeonId = ((_configuration.NecromancerFsdScenarioIndex == 4) ? 1u : 2u);
 			_configuration.Farming.Mode = FarmingMode.DeepProgression;
@@ -2003,16 +2003,24 @@ internal partial class FsdEngine : IDisposable
 		{
 			return new FsdControlResult(Ok: false, "妖宫受控采集已移除。");
 		}
-		FarmingMode farmingMode = (farming.Mode == FarmingMode.SpeedLeveling) ? FarmingMode.SpeedLeveling : (flag ? farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard)
+			? farming.Mode
+			: (flag ? farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = farming.GetPreferences(_configuration, farmingMode);
 		bool flag2 = farmingMode == FarmingMode.Aetherpool || farmingMode == FarmingMode.HoardDiscovery;
-		int startFloor = farmingMode == FarmingMode.SpeedLeveling ? farming.NormalizeSpeedLevelingEntrance(num) : ((farmingMode == FarmingMode.DeepProgression) ? 1 : (_fsfScenarioIndex switch
-		{
-			0 => 21, 
-			1 => 31, 
-			2 => 71, 
-			_ => 21, 
-		}));
+		int startFloor = farmingMode == FarmingMode.SpeedLeveling
+			? farming.NormalizeSpeedLevelingEntrance(num)
+			: ((farmingMode == FarmingMode.DeepProgression)
+				? 1
+				: (num == 4u
+					? (_fsfScenarioIndex switch
+					{
+						0 => 21, 
+						1 => 31, 
+						2 => 71, 
+						_ => 21, 
+					})
+					: farming.NormalizeHoardEntrance(num)));
 		FixedPartyOptions fixedParty = farmingMode == FarmingMode.SpeedLeveling
 			? new FixedPartyOptions(farming.SpeedLevelingFixedPartyEnabled, farming.SpeedLevelingFixedPartyRole)
 			: FixedPartyOptions.Disabled;
@@ -2262,13 +2270,17 @@ internal partial class FsdEngine : IDisposable
 			ClearStalePauseFeedback();
 			_farmingError = null;
 			_configuration.Farming.DungeonId = num6;
-			if (num6 == 4 || farmingMode2 == FarmingMode.SpeedLeveling)
+			if (num6 == 4 || farmingMode2 == FarmingMode.SpeedLeveling || farmingMode2 == FarmingMode.Hoard)
 			{
 				_configuration.Farming.Mode = farmingMode2;
 			}
 			if (farmingMode2 == FarmingMode.SpeedLeveling)
 			{
 				_configuration.Farming.SpeedLevelingStartFloor = plan.StartFloor;
+			}
+			else if (farmingMode2 == FarmingMode.Hoard)
+			{
+				_configuration.Farming.HoardStartFloor = plan.StartFloor;
 			}
 			if (farmingMode2 != FarmingMode.SpeedLeveling)
 			{

@@ -21,7 +21,7 @@ public static class DeepDungeonBossPolicy
 
 	public static bool UsesSpin(uint dungeonId, int floor, DeepDungeon.Fsd.Core.FarmingMode? mode)
 	{
-		if (mode == DeepDungeon.Fsd.Core.FarmingMode.SpeedLeveling)
+		if (mode == DeepDungeon.Fsd.Core.FarmingMode.SpeedLeveling || mode == DeepDungeon.Fsd.Core.FarmingMode.Hoard)
 		{
 			return false;
 		}

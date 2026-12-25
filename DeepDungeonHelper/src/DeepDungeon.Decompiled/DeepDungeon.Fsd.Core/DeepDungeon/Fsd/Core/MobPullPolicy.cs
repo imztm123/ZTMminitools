@@ -22,6 +22,10 @@ public static class MobPullPolicy
 
 	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId, string? name = null)
 	{
+		if (dungeonId == 3u && mode == FarmingMode.Hoard && IsEurekaOrthosExcludedName(name))
+		{
+			return false;
+		}
 		if (mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling)
 		{
 			return true;

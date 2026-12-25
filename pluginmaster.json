@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.9.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.9.zip",
-        "LastUpdate": "1798227131",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.0.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.0.zip",
+        "LastUpdate": "1798229545",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.1.9",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.9.zip",
-        "Changelog": "效率与稳定性优化：1）优化拉扯落点选择，优先直奔房间连接通道中段（地板最薄位置），减少在多门洞房间外沿来回折返；2）优化通道等待节奏，怪物向通道移动期间自适应等待进位，尽量保持深层偏移安全击杀；3）优化开怪与偏移步进切换衔接，减少厚地板房间内的原地停顿，整体探索与清怪更流畅。",
+        "AssemblyVersion": "1.0.2.0",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.0.zip",
+        "Changelog": "v1.0.2.0 重磅更新：1）全四宫挖宝模式正式开放！死宫（1–10 / 51–60 层）、天宫（1–10 / 21–30 层）、U 宫（1–10 / 21–30 层）现均已支持独立入口单段 10 层挖宝循环，自动使用 Palantir 地图点位盲踩并配合「感知宝藏」（支持在「寻宝」页自由选择到手即用或原生常规判定），全职业开放、通关自动删档重开；同时自动适配死宫/天宫/U宫独立宝藏刷新规则与 U 宫精英怪避让；2）战斗动态偏移稳定性再升级：消除贴地板边缘时兜底上浮瞬间回弹及挂 DoT 期间连报「看不到目标」迟滞，整体清怪与挖宝更稳更流畅。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

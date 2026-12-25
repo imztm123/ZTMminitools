@@ -964,7 +964,7 @@ public sealed class FloorPhaseController
 				roomFlags = array,
 				floorsetHoardCount = state.TotalHoardCount,
 				floorsetSegmentMask = state.SatisfiedSegmentMask,
-				floorsetHoardOpportunity = FloorsetHoardDistributionPolicy.Decide(in state, _floorRuntime.Floor).ToString()
+				floorsetHoardOpportunity = FloorsetHoardDistributionPolicy.DecideForDungeon(dd->DeepDungeonId, in state, _floorRuntime.Floor).ToString()
 			});
 		}
 		return true;
@@ -1340,7 +1340,7 @@ public sealed class FloorPhaseController
 	internal void RecordReplayEvent(string eventType, object data)
 	{
 		uint replayDungeonId = ResolveReplayDungeonId(_floorRuntime?.DungeonId, _ctx?.Duty?.DungeonId, _ctx?.FarmingPlan?.DungeonId);
-		if (EurekaOrthosPolicy.SuppressesLegacyHoardEvent(replayDungeonId, eventType))
+		if (EurekaOrthosPolicy.SuppressesLegacyHoardEvent(replayDungeonId, eventType, _ctx?.FarmingPlan?.Mode))
 		{
 			return;
 		}

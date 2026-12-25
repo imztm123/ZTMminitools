@@ -277,14 +277,14 @@ public sealed class FixedPartyFeatureTests
 	}
 
 	[Fact]
-	public void Eureka_elite_names_are_excluded_only_for_speed_and_deep_progression_in_eureka()
+	public void Eureka_elite_names_are_excluded_for_speed_deep_progression_and_hoard_in_eureka()
 	{
 		string[] names = { "美拉西迪亚复制体", "亚灵智慧之灵", "拉米亚女王" };
 		foreach (string name in names)
 		{
 			Assert.False(MobPullPolicy.CanInitiate(FarmingMode.SpeedLeveling, 3u, 1, 0u, name));
 			Assert.False(MobPullPolicy.CanInitiate(FarmingMode.DeepProgression, 3u, 1, 0u, " " + name + " "));
-			Assert.True(MobPullPolicy.CanInitiate(FarmingMode.Hoard, 3u, 1, 0u, name));
+			Assert.False(MobPullPolicy.CanInitiate(FarmingMode.Hoard, 3u, 1, 0u, name));
 			Assert.True(MobPullPolicy.CanInitiate(FarmingMode.SpeedLeveling, 2u, 1, 0u, name));
 			Assert.True(MobPullPolicy.CanInitiate(FarmingMode.SpeedLeveling, 3u, 1, 0u, "普通怪"));
 		}

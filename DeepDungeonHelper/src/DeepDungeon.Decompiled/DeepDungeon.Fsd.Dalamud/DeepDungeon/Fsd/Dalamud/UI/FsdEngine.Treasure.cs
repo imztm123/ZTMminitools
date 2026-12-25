@@ -17,7 +17,9 @@ internal partial class FsdEngine
 	{
 		Section("埋藏的宝藏");
 		bool num = _ddHost?.FsdActive ?? false;
-		FarmingMode farmingMode = _configuration.Farming.Mode == FarmingMode.SpeedLeveling ? FarmingMode.SpeedLeveling : ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = (_configuration.Farming.Mode == FarmingMode.SpeedLeveling || _configuration.Farming.Mode == FarmingMode.Hoard)
+			? _configuration.Farming.Mode
+			: ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		RunOptions obj = ((!num) ? null : _ddHost?.RunOptionsProvider?.Current);
 		bool v = obj?.BandedEnabled ?? (preferences.BandedEnabled == true);
