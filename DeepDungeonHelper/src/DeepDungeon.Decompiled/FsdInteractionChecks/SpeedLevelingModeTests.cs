@@ -116,7 +116,8 @@ public sealed class SpeedLevelingModeTests
 		FloorWorkPolicy work = FloorWorkPolicyBuilder.Build(created, new RunOptions { BandedEnabled = true, OpenGold = gold, OpenSilver = silver, OpenBronze = bronze });
 		Assert.False(work.SearchHoard);
 		Assert.False(work.DiscoveryOnly);
-		Assert.False(work.HarvestChests);
+		Assert.Equal(gold || silver || bronze, work.HarvestChests);
+		Assert.False(work.AllowBandedOnHarvest);
 		Assert.True(work.OpenGold == gold);
 		Assert.True(work.OpenSilver == silver);
 		Assert.True(work.OpenBronze == bronze);
@@ -413,7 +414,8 @@ public sealed class SpeedLevelingModeTests
 		FloorWorkPolicy work = FloorWorkPolicyBuilder.Build(plan, new RunOptions { BandedEnabled = true, OpenGold = true, OpenSilver = true, OpenBronze = false });
 		Assert.False(work.SearchHoard);
 		Assert.False(work.DiscoveryOnly);
-		Assert.False(work.HarvestChests);
+		Assert.True(work.HarvestChests);
+		Assert.False(work.AllowBandedOnHarvest);
 		Assert.True(work.OpenGold);
 		Assert.True(work.OpenSilver);
 		Assert.False(work.OpenBronze);

@@ -127,4 +127,117 @@ public sealed class OffsetSyncFinalTests
 			FixedPartyOffsetBridge.Unregister((lease, target) => { }, lease => { });
 		}
 	}
+
+	[Fact]
+	public void Overlay_policy_hides_zero_offset_outside_deep_dungeon_and_shows_active_lease_inside()
+	{
+		Assert.False(YAxisOverlayPolicy.ShouldDraw(0f, inDeepDungeon: false, hasTemporaryLease: false));
+		Assert.False(YAxisOverlayPolicy.ShouldDraw(0f, inDeepDungeon: false, hasTemporaryLease: true));
+		Assert.False(YAxisOverlayPolicy.ShouldDraw(0f, inDeepDungeon: true, hasTemporaryLease: false));
+		Assert.True(YAxisOverlayPolicy.ShouldDraw(0f, inDeepDungeon: true, hasTemporaryLease: true));
+		Assert.True(YAxisOverlayPolicy.ShouldDraw(-7f, inDeepDungeon: true, hasTemporaryLease: false));
+		Assert.True(YAxisOverlayPolicy.ShouldDraw(-3.2f, inDeepDungeon: true, hasTemporaryLease: true));
+		Assert.True(YAxisOverlayPolicy.ShouldDraw(-7f, inDeepDungeon: false, hasTemporaryLease: false));
+		Assert.False(YAxisOverlayPolicy.ShouldDraw(float.NaN, inDeepDungeon: true, hasTemporaryLease: true));
+		Assert.False(YAxisOverlayPolicy.ShouldDraw(float.PositiveInfinity, inDeepDungeon: true, hasTemporaryLease: false));
+	}
+
+	[Fact]
+	public void Combat_offset_policy_separates_pull_aggro_doorway_pull_and_fallback_kill()
+	{
+		Assert.True(CombatOffsetRaisePolicy.ShouldRaiseForAggroPull(-7f, hasCombatTarget: true, targetAggroed: false, normalClear: true, offsetBlocked: true, attackRegionUnreachable: false));
+		Assert.True(CombatOffsetRaisePolicy.ShouldRaiseForAggroPull(-7f, hasCombatTarget: true, targetAggroed: false, normalClear: false, offsetBlocked: false, attackRegionUnreachable: true));
+		Assert.False(CombatOffsetRaisePolicy.ShouldRaiseForAggroPull(-7f, hasCombatTarget: true, targetAggroed: true, normalClear: true, offsetBlocked: true, attackRegionUnreachable: true));
+		Assert.False(CombatOffsetRaisePolicy.ShouldRaiseForAggroPull(0f, hasCombatTarget: true, targetAggroed: false, normalClear: true, offsetBlocked: true, attackRegionUnreachable: true));
+
+		Assert.True(CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(CombatOffsetLeasePhase.PullAggro, targetAggroed: true, targetHpDropped: false));
+		Assert.True(CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(CombatOffsetLeasePhase.PullAggro, targetAggroed: false, targetHpDropped: true));
+		Assert.False(CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(CombatOffsetLeasePhase.PullAggro, targetAggroed: false, targetHpDropped: false));
+		Assert.False(CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(CombatOffsetLeasePhase.FallbackKill, targetAggroed: true, targetHpDropped: true));
+		Assert.False(CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(CombatOffsetLeasePhase.None, targetAggroed: true, targetHpDropped: true));
+
+		Assert.True(CombatOffsetRaisePolicy.ShouldTryDoorwayPullBeforeFallback(targetAggroed: true, currentOffset: -7f, pullExhausted: false));
+		Assert.False(CombatOffsetRaisePolicy.ShouldTryDoorwayPullBeforeFallback(targetAggroed: true, currentOffset: -7f, pullExhausted: true));
+		Assert.False(CombatOffsetRaisePolicy.ShouldTryDoorwayPullBeforeFallback(targetAggroed: false, currentOffset: -7f, pullExhausted: false));
+
+		Assert.True(CombatOffsetRaisePolicy.ShouldUseFallbackKillLease(targetAggroed: true, currentOffset: -7f, pullExhausted: true));
+		Assert.False(CombatOffsetRaisePolicy.ShouldUseFallbackKillLease(targetAggroed: true, currentOffset: -7f, pullExhausted: false));
+		Assert.False(CombatOffsetRaisePolicy.ShouldUseFallbackKillLease(targetAggroed: true, currentOffset: 0f, pullExhausted: true));
+	}
+
+	[Fact]
+	public void Near_chest_and_combat_probe_points_clamp_far_players_near_target()
+	{
+		Vector3 chest = new Vector3(10f, 1.5f, 20f);
+		Vector3 farPlayer = new Vector3(50f, 0.2f, 20f);
+		Vector3 probe = ChestOffsetFallbackPolicy.ComputeNearChestProbePoint(farPlayer, chest, 1.2f);
+		Assert.Equal(11.2f, probe.X, 3);
+		Assert.Equal(1.5f, probe.Y, 3);
+		Assert.Equal(20f, probe.Z, 3);
+
+		Vector3 nearPlayer = new Vector3(10.5f, 1.4f, 20f);
+		Assert.Equal(nearPlayer, ChestOffsetFallbackPolicy.ComputeNearChestProbePoint(nearPlayer, chest, 1.2f));
+
+		Vector3 farCombatProbe = DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPositionRecoveryController.ComputeSightProbeOrigin(
+			new Vector3(40f, 0f, 0f), new Vector3(0f, 2f, 0f), 25f);
+		Assert.Equal(10f, farCombatProbe.X, 3);
+		Assert.Equal(2f, farCombatProbe.Y, 3);
+		Assert.Equal(0f, farCombatProbe.Z, 3);
+
+		Vector3 inRangePlayer = new Vector3(12f, 2f, 0f);
+		Assert.Equal(inRangePlayer, DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPositionRecoveryController.ComputeSightProbeOrigin(
+			inRangePlayer, new Vector3(0f, 2f, 0f), 25f));
+	}
+
+	[Fact]
+	public void Chest_interact_retry_offset_steps_quickly_into_vertical_interact_range_and_zero()
+	{
+		Assert.Equal(-2.0f, ChestOffsetFallbackPolicy.NextInteractRetryOffset(-7.0f), 3);
+		Assert.Equal(-2.0f, ChestOffsetFallbackPolicy.NextInteractRetryOffset(-3.8f), 3);
+		Assert.Equal(-1.0f, ChestOffsetFallbackPolicy.NextInteractRetryOffset(-2.0f), 3);
+		Assert.Equal(0.0f, ChestOffsetFallbackPolicy.NextInteractRetryOffset(-1.0f), 3);
+		Assert.Equal(0.0f, ChestOffsetFallbackPolicy.NextInteractRetryOffset(0.0f), 3);
+	}
+
+	[Fact]
+	public void Offset_stall_timers_and_stationary_pull_escalation_speed_up_recovery_without_changing_zero_mode()
+	{
+		TimeSpan defInit = TimeSpan.FromSeconds(15);
+		TimeSpan defRec = TimeSpan.FromSeconds(6);
+		Assert.Equal(defInit, CombatOffsetRaisePolicy.GetNoProgressLimit(false, false, false, defInit, defRec));
+		Assert.Equal(defRec, CombatOffsetRaisePolicy.GetNoProgressLimit(false, true, true, defInit, defRec));
+		Assert.Equal(TimeSpan.FromSeconds(3.5), CombatOffsetRaisePolicy.GetNoProgressLimit(true, false, false, defInit, defRec));
+		Assert.Equal(TimeSpan.FromSeconds(2.5), CombatOffsetRaisePolicy.GetNoProgressLimit(true, true, false, defInit, defRec));
+		Assert.Equal(TimeSpan.FromSeconds(2.0), CombatOffsetRaisePolicy.GetNoProgressLimit(true, false, true, defInit, defRec));
+		Assert.Equal(TimeSpan.FromSeconds(2.0), CombatOffsetRaisePolicy.GetNoProgressLimit(true, true, true, defInit, defRec));
+
+		Assert.Equal(-2.4f, CombatOffsetRaisePolicy.NextStallStep(-3.2f), 3);
+		Assert.Equal(0.0f, CombatOffsetRaisePolicy.NextStallStep(-0.5f), 3);
+
+		Assert.True(CombatOffsetRaisePolicy.ShouldEscalateStationaryPullToFallback(true, -7f, 0.3f, 1));
+		Assert.False(CombatOffsetRaisePolicy.ShouldEscalateStationaryPullToFallback(true, -7f, 1.4f, 1));
+		Assert.False(CombatOffsetRaisePolicy.ShouldEscalateStationaryPullToFallback(true, -7f, 0.2f, 0));
+		Assert.False(CombatOffsetRaisePolicy.ShouldEscalateStationaryPullToFallback(false, -7f, 0.2f, 1));
+		Assert.False(CombatOffsetRaisePolicy.ShouldEscalateStationaryPullToFallback(true, 0f, 0.2f, 1));
+	}
+
+	[Fact]
+	public void Action_evidence_detects_rejected_targeted_actions_without_effects()
+	{
+		using DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence evidence = new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence(null);
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		Assert.False(evidence.HasRejectedTargetedActionSince(100uL, t0));
+
+		evidence.Observe(new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence.ActionCall(
+			t0.AddMilliseconds(500), false, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, 123u, 100uL, 100uL, null, BlockedByMechanic: true, ClientResult: false, null, null, null));
+		Assert.False(evidence.HasRejectedTargetedActionSince(100uL, t0));
+
+		evidence.Observe(new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence.ActionCall(
+			t0.AddSeconds(1), false, FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action, 123u, 100uL, 100uL, null, BlockedByMechanic: false, ClientResult: false, null, null, null));
+		Assert.True(evidence.HasRejectedTargetedActionSince(100uL, t0));
+
+		evidence.Observe(new DeepDungeon.Fsd.Dalamud.Encounter.CombatActionEvidence.EffectReceipt(
+			t0.AddSeconds(1.5), 1u, 1, 123u, 100uL, 1u, 1u, Array.Empty<MasterPlayer.MechanicRuntime.MechanicActionEffectTarget>()));
+		Assert.False(evidence.HasRejectedTargetedActionSince(100uL, t0));
+	}
 }

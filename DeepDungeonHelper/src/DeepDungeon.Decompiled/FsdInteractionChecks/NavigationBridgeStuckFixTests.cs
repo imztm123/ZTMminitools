@@ -409,6 +409,11 @@ public sealed class NavigationBridgeStuckFixTests
 		Assert.Equal(1, cleanupBoundary.BeginTemporaryZeroOffsetCalls);
 		Assert.Equal(OpStatus.Running, cleanupOp.Tick(Facts(new Vector3(10.5f, 0f, 0f), inCombat: true, dead: false), cleanupBoundary, T0.AddSeconds(0.2), Authority()));
 		Assert.Equal(1, cleanupBoundary.EndTemporaryZeroOffsetCalls);
+
+		// Once combat ends, the interrupted ordinary chest retry can be re-acquired instead of permanently exhausting.
+		Assert.Equal(OpStatus.Running, cleanupOp.Tick(Facts(new Vector3(10.5f, 0f, 0f), inCombat: false, dead: false), cleanupBoundary, T0.AddSeconds(0.4), Authority()));
+		Assert.Equal(2, cleanupBoundary.BeginTemporaryZeroOffsetCalls);
+		Assert.Null(cleanupOp.Failure);
 	}
 
 	[Fact]
@@ -443,6 +448,27 @@ public sealed class NavigationBridgeStuckFixTests
 		Assert.Equal(1, boundary.ResetChestRegionCalls);
 		Assert.Equal(1, boundary.EndTemporaryZeroOffsetCalls);
 		Assert.Contains(events, e => e.Event == "chest-fallback-state" && JsonSerializer.Serialize(e.Data).Contains("nav-unreachable-temp-zero-retry-exhausted", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void Ordinary_chest_behind_wall_with_offset_retries_on_nav_unreachable_before_giving_up()
+	{
+		List<(string Event, object Data)> events = new List<(string, object)>();
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Blocked, CombatSight.Blocked, hasYOffset: true, sightBlocked: true)
+		};
+		OpenChestOp op = CreateOp(FloorChestKind.Gold, hoardMode: false, events);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(58f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.Equal(0, boundary.BeginTemporaryZeroOffsetCalls);
+
+		// Region search exhausted before 2s while player is in another room behind a wall:
+		// ordinary chest must retry with temporary offset instead of immediately failing as Unreachable.
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.5), boundary, inCombat: false, playerDead: false));
+		Assert.Equal(1, boundary.BeginTemporaryZeroOffsetCalls);
+		Assert.Equal(1, boundary.ResetChestRegionCalls);
+		Assert.Null(op.Failure);
+		Assert.Contains(events, e => e.Event == "chest-fallback-state" && JsonSerializer.Serialize(e.Data).Contains("nav-unreachable-temp-zero-retry", StringComparison.Ordinal));
 	}
 
 	[Fact]

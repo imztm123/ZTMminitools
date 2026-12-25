@@ -47,6 +47,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private bool _suspended;
 	private bool _combatRaiseLease;
 	private float _combatLeaseTarget;
+	private float _combatBaseOffset;
+	private CombatOffsetLeasePhase _combatRaisePhase;
 
 	private DateTime _attackWindowStartedAt;
 
@@ -72,6 +74,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	internal void ResetPullRecovery(string reason = "manual")
 	{
+		ReleaseCombatRaise();
 		bool hadState = _pullRecovery.HasTransientState;
 		_pullRecovery.ClearAll();
 		_availabilitySnapshotAt = DateTime.MinValue;
@@ -237,18 +240,6 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		{
 			ReleaseCombatRaise();
 		}
-		CombatAttackCheck initialCheck = CombatPositionNavigation.CheckAttack(player, targetPosition, range);
-		if (CombatOffsetRaisePolicy.ShouldRaise(CombatPositionNavigation.CurrentYOffset, gameObjectId != 0uL, initialCheck.Sight == CombatSight.Clear, initialCheck.OffsetSight == CombatSight.Blocked))
-		{
-			float? stableOffset = CombatOffsetRaisePolicy.FindStableOffset(CombatPositionNavigation.CurrentYOffset, offset => CombatPositionNavigation.CheckAttack(player, targetPosition, range, offset, 0f, 0f).Allowed);
-			if (stableOffset.HasValue && !_combatRaiseLease)
-			{
-				_combatRaiseLease = true;
-				_combatLeaseTarget = stableOffset.Value;
-				FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-				Service.Log.Info($"[FixedParty] combat raise-offset lease acquired target={_combatLeaseTarget:F1} from={CombatPositionNavigation.CurrentYOffset:F1}");
-			}
-		}
 		if (gameObjectId != _id)
 		{
 			_pullRecovery.CancelMotionKeepCooldowns();
@@ -273,6 +264,39 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 				return NavOutcome.Pending;
 			}
 		}
+		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
+		if (targetAggroed)
+		{
+			_aggroObserved = true;
+		}
+		bool targetHpDropped = target.CurrentHp < _hp;
+		if (CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(_combatRaisePhase, targetAggroed, targetHpDropped))
+		{
+			ReleaseCombatRaise();
+			surface.AttackRegion.ClearRejected();
+			surface.CancelAttack(gameObjectId);
+			ResetAttackRecoveryTimers(gameObjectId);
+			_hp = target.CurrentHp;
+			_lastUpdate = now;
+			CombatAttackCheck deepCheck = CombatPositionNavigation.CheckAttack(player, targetPosition, range);
+			if (!deepCheck.Allowed
+				&& CombatPositionNavigation.HasYOffset(CombatPositionNavigation.CurrentYOffset)
+				&& !surface.NeedsSafetyPlan
+				&& TryStartPullRecovery(surface, target, player, targetPosition, range, now))
+			{
+				return NavOutcome.Pending;
+			}
+		}
+		else if (_combatRaisePhase == CombatOffsetLeasePhase.FallbackKill
+			&& _combatBaseOffset < CombatOffsetRaisePolicy.RaiseOffset
+			&& CombatPositionNavigation.CheckAttack(player, targetPosition, range, _combatBaseOffset, 0f, 0f).Allowed)
+		{
+			ReleaseCombatRaise();
+			surface.AttackRegion.ClearRejected();
+			surface.CancelAttack(gameObjectId);
+			ResetAttackRecoveryTimers(gameObjectId);
+			Service.Log.Info($"[FixedParty] combat fallback-kill returned to deep offset={_combatBaseOffset:F1}");
+		}
 		if (_pullRecovery.Phase != CombatPullPhase.Idle && _pullRecovery.TargetId == gameObjectId)
 		{
 			_hp = target.CurrentHp;
@@ -283,7 +307,6 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		NavigationRegionGoal attackRegion = surface.AttackRegion;
 		TimeSpan timeSpan = TimeSpan.FromSeconds(Math.Clamp((now - _lastUpdate).TotalSeconds, 0.0, 0.5));
 		_lastUpdate = now;
-		bool targetHpDropped = target.CurrentHp < _hp;
 		bool inCombat = Service.Condition[ConditionFlag.InCombat];
 		if (targetHpDropped)
 		{
@@ -340,12 +363,20 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		{
 			_attackNoProgress.Reset(gameObjectId);
 		}
-		TimeSpan timeSpan2 = (_recovering ? TimeSpan.FromSeconds(6L) : CombatPositionPolicy.UnknownNoProgressLimit);
+		bool hasOffsetOrLease = _combatRaiseLease || CombatPositionNavigation.CurrentYOffset < CombatOffsetRaisePolicy.RaiseOffset;
+		bool rejectedAction = hasOffsetOrLease && flag && _attackTime >= CombatOffsetRaisePolicy.OffsetActionRejectedLimit
+			&& actionEvidence.HasRejectedTargetedActionSince(gameObjectId, _attackWindowStartedAt);
+		TimeSpan timeSpan2 = CombatOffsetRaisePolicy.GetNoProgressLimit(
+			hasOffsetOrLease,
+			_recovering,
+			rejectedAction,
+			CombatPositionPolicy.UnknownNoProgressLimit,
+			TimeSpan.FromSeconds(6L));
 		if (flag && _attackTime >= timeSpan2)
 		{
 			if (_recovering)
 			{
-				AdvanceOffsetOnStall();
+				AdvanceOffsetOnStall(surface);
 				record("sight-recovery-position-rejected", new
 				{
 					targetId = gameObjectId,
@@ -366,7 +397,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			}
 			else
 			{
-				AdvanceOffsetOnStall();
+				AdvanceOffsetOnStall(surface);
 				RecordStalledAttack(target, player, attackRegion.Holding, now);
 				telemetry?.ObserveStalledEngageRecoveryStarted();
 				record("sight-recovery-started", new
@@ -409,6 +440,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			if (!EnemyChaseHelper.IsAggroedToPlayer(_entityId))
 			{
 				return FailTarget(surface, text, _hp);
+			}
+			if (_combatRaisePhase == CombatOffsetLeasePhase.FallbackKill && _combatLeaseTarget < 0f)
+			{
+				StepCombatRaiseShallower(surface, "fallback-kill-unreachable");
+				return NavOutcome.Pending;
 			}
 			string obj = "已交战，等待可攻击站位：" + text;
 			if (BlockedAggroId != gameObjectId)
@@ -532,9 +568,14 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			surface.CurrentBitmap,
 			player,
 			targetPosition);
+		PrioritizeAnchorsAwayFromExcludedElites(anchors);
 		if (anchors.Count == 0
 			|| !_pullRecovery.TryBeginPull(targetId, targetPosition, anchors, now))
 		{
+			if (TryEnterFallbackKillOnPullExhausted(surface, target, player, targetPosition, range, now, anchors.Count == 0 ? "no-anchor" : "cycle-limit"))
+			{
+				return true;
+			}
 			CoolAndRelease(surface, target, player, now, anchors.Count == 0 ? "no-anchor" : "cycle-limit", 0, markExhausted: true);
 			return true;
 		}
@@ -554,7 +595,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		RecordCurrentAnchorSelected(player, targetPosition);
 		if (DriveCurrentAnchor(surface, player, target, now) == CombatPullNavigationAction.Exhausted)
 		{
-			CoolAndRelease(surface, target, player, now, "anchor-navigation-exhausted", 0, markExhausted: true);
+			if (!TryEnterFallbackKillOnPullExhausted(surface, target, player, targetPosition, range, now, "anchor-navigation-exhausted"))
+			{
+				CoolAndRelease(surface, target, player, now, "anchor-navigation-exhausted", 0, markExhausted: true);
+			}
 		}
 		return true;
 	}
@@ -604,8 +648,21 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 				action == CombatPullTickAction.FinishedDrift ? "target-drift" : "stand-clear",
 				pullStartedAt, origin);
 		case CombatPullTickAction.Exhausted:
+			if (TryEnterFallbackKillOnPullExhausted(surface, target, player, targetPosition, range, now, "anchors-exhausted"))
+			{
+				return NavOutcome.Pending;
+			}
 			return CoolAndRelease(surface, target, player, now, "anchors-exhausted", anchorIndex, origin, markExhausted: true);
 		case CombatPullTickAction.RotateAnchor:
+			if (CombatOffsetRaisePolicy.ShouldEscalateStationaryPullToFallback(
+				EnemyChaseHelper.IsAggroedToPlayer(_entityId),
+				CombatPositionNavigation.CurrentYOffset,
+				XZDistance(targetPosition, origin),
+				anchorIndex + 1)
+				&& TryEnterFallbackKillOnPullExhausted(surface, target, player, targetPosition, range, now, "stationary-target"))
+			{
+				return NavOutcome.Pending;
+			}
 			record("combat-pull-anchor-rotated", new
 			{
 				targetId,
@@ -624,11 +681,19 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		default:
 			if (_pullRecovery.Phase == CombatPullPhase.Idle)
 			{
+				if (TryEnterFallbackKillOnPullExhausted(surface, target, player, targetPosition, range, now, "anchors-exhausted"))
+				{
+					return NavOutcome.Pending;
+				}
 				return CoolAndRelease(surface, target, player, now, "anchors-exhausted", anchorIndex, origin, markExhausted: true);
 			}
 			CombatPullNavigationAction navigationAction = DriveCurrentAnchor(surface, player, target, now);
 			if (navigationAction == CombatPullNavigationAction.Exhausted)
 			{
+				if (TryEnterFallbackKillOnPullExhausted(surface, target, player, targetPosition, range, now, "anchor-navigation-exhausted"))
+				{
+					return NavOutcome.Pending;
+				}
 				return CoolAndRelease(surface, target, player, now, "anchor-navigation-exhausted", _pullRecovery.AnchorIndex, origin, markExhausted: true);
 			}
 			return NavOutcome.Pending;
@@ -861,26 +926,18 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private NavOutcome FailTarget(NavigationSurface surface, string reason, uint hp)
 	{
+		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
 		if (!_combatRaiseLease)
 		{
-			float? scanned = CombatOffsetRaisePolicy.FindStableOffset(CombatPositionNavigation.CurrentYOffset, offset => CombatPositionNavigation.CheckAttack(_diagPlayerPosition, _diagTargetPosition, _diagRange, offset, 0f, 0f).Allowed);
-			if (scanned.HasValue)
+			CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
+			if (TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "fail-target:" + reason))
 			{
-				_combatRaiseLease = true;
-				_combatLeaseTarget = scanned.Value;
-				FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-				Service.Log.Info($"[FixedParty] combat sight-failure scan lease target={_combatLeaseTarget:F1}");
-				ResetAttackRecoveryTimers(_id);
 				return NavOutcome.Pending;
 			}
 		}
 		else if (_combatLeaseTarget < 0f)
 		{
-			float next = CombatOffsetRaisePolicy.NextShallower(_combatLeaseTarget);
-			_combatLeaseTarget = next;
-			FixedPartyOffsetBridge.AcquireOrUpdate(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-			Service.Log.Info($"[FixedParty] combat sight-failure step lease target={_combatLeaseTarget:F1}");
-			ResetAttackRecoveryTimers(_id);
+			StepCombatRaiseShallower(surface, "fail-target-step:" + reason);
 			return NavOutcome.Pending;
 		}
 		else
@@ -929,34 +986,180 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	{
 		if (_combatRaiseLease)
 		{
+			CombatOffsetLeasePhase previousPhase = _combatRaisePhase;
 			_combatRaiseLease = false;
 			_combatLeaseTarget = 0f;
+			_combatBaseOffset = 0f;
+			_combatRaisePhase = CombatOffsetLeasePhase.None;
 			FixedPartyOffsetBridge.Release(FixedPartyOffsetBridge.CombatRaiseLease);
-			Service.Log.Info("[FixedParty] combat raise-offset lease released");
+			Service.Log.Info($"[FixedParty] combat raise-offset lease released phase={previousPhase}");
 		}
 	}
 
-	private void AdvanceOffsetOnStall()
+	private bool TryAcquireCombatRaiseLease(
+		CombatOffsetLeasePhase phase,
+		NavigationSurface surface,
+		Vector3 player,
+		Vector3 targetPosition,
+		float range,
+		string reason)
+	{
+		float currentOffset = CombatPositionNavigation.CurrentYOffset;
+		if (currentOffset >= CombatOffsetRaisePolicy.RaiseOffset)
+		{
+			return false;
+		}
+		Vector3 probeOrigin = ComputeSightProbeOrigin(player, targetPosition, range);
+		float? scanned = CombatOffsetRaisePolicy.FindStableOffset(
+			currentOffset,
+			offset => CombatPositionNavigation.CheckAttack(probeOrigin, targetPosition, range, offset, 0f, 0f).Allowed);
+		if (!scanned.HasValue)
+		{
+			return false;
+		}
+		_combatBaseOffset = currentOffset;
+		_combatRaiseLease = true;
+		_combatLeaseTarget = scanned.Value;
+		_combatRaisePhase = phase;
+		FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
+		Service.Log.Info($"[FixedParty] combat raise-offset lease acquired phase={phase} reason={reason} target={_combatLeaseTarget:F1} from={_combatBaseOffset:F1}");
+		surface.AttackRegion.ClearRejected();
+		surface.CancelAttack(_id);
+		ResetAttackRecoveryTimers(_id);
+		return true;
+	}
+
+	private void StepCombatRaiseShallower(NavigationSurface surface, string reason, bool fastStallStep = false)
+	{
+		float previousOffset = _combatLeaseTarget;
+		float next = fastStallStep
+			? CombatOffsetRaisePolicy.NextStallStep(_combatLeaseTarget)
+			: CombatOffsetRaisePolicy.NextShallower(_combatLeaseTarget);
+		_combatLeaseTarget = next;
+		FixedPartyOffsetBridge.AcquireOrUpdate(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
+		Service.Log.Info($"[FixedParty] combat raise-offset step phase={_combatRaisePhase} reason={reason} from={previousOffset:F1} target={_combatLeaseTarget:F1}");
+		surface.AttackRegion.ClearRejected();
+		surface.CancelAttack(_id);
+		ResetAttackRecoveryTimers(_id);
+	}
+
+	private bool TryEnterFallbackKillOnPullExhausted(
+		NavigationSurface surface,
+		IBattleChara target,
+		Vector3 player,
+		Vector3 targetPosition,
+		float range,
+		DateTime now,
+		string reason)
+	{
+		if (HasAlternativeAggroTarget(target.GameObjectId, player, range, now))
+		{
+			return false;
+		}
+		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
+		if (!CombatOffsetRaisePolicy.ShouldUseFallbackKillLease(targetAggroed, CombatPositionNavigation.CurrentYOffset, pullExhausted: true))
+		{
+			return false;
+		}
+		_pullRecovery.CancelMotionKeepCooldowns();
+		CancelSurfaceNavigation(surface, target.GameObjectId);
+		if (TryAcquireCombatRaiseLease(CombatOffsetLeasePhase.FallbackKill, surface, player, targetPosition, range, "pull-exhausted:" + reason))
+		{
+			BlockedAggroId = 0uL;
+			return true;
+		}
+		return false;
+	}
+
+	private void AdvanceOffsetOnStall(NavigationSurface surface)
 	{
 		if (_combatRaiseLease)
 		{
 			if (_combatLeaseTarget < 0f)
 			{
-				float previousOffset = _combatLeaseTarget;
-				float next = CombatOffsetRaisePolicy.NextShallower(_combatLeaseTarget);
-				_combatLeaseTarget = next;
-				FixedPartyOffsetBridge.AcquireOrUpdate(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-				Service.Log.Info($"[FixedParty] early attack-stall offset step from={previousOffset:F1} target={_combatLeaseTarget:F1}");
+				StepCombatRaiseShallower(surface, "attack-stall", fastStallStep: true);
 			}
 			return;
 		}
-		float? scanned = CombatOffsetRaisePolicy.FindStableOffset(CombatPositionNavigation.CurrentYOffset, offset => CombatPositionNavigation.CheckAttack(_diagPlayerPosition, _diagTargetPosition, _diagRange, offset, 0f, 0f).Allowed);
-		if (scanned.HasValue)
+		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
+		CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
+		TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "early-attack-stall");
+	}
+
+	internal static Vector3 ComputeSightProbeOrigin(Vector3 player, Vector3 target, float range)
+	{
+		if (CombatPositionPolicy.WithinRange(player, target, range, 0f, 0f))
 		{
-			_combatRaiseLease = true;
-			_combatLeaseTarget = scanned.Value;
-			FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-			Service.Log.Info($"[FixedParty] early attack-stall scan lease target={_combatLeaseTarget:F1}");
+			return player;
+		}
+		float dx = player.X - target.X;
+		float dz = player.Z - target.Z;
+		float distSq = dx * dx + dz * dz;
+		if (distSq < 0.0001f)
+		{
+			return player;
+		}
+		float probeDistance = MathF.Min(MathF.Max(2f, range - 3f), 10f);
+		float scale = probeDistance / MathF.Sqrt(distSq);
+		return new Vector3(target.X + dx * scale, target.Y, target.Z + dz * scale);
+	}
+
+	private void PrioritizeAnchorsAwayFromExcludedElites(List<CombatPullAnchor> anchors)
+	{
+		if (anchors.Count <= 1)
+		{
+			return;
+		}
+		List<Vector3>? excludedPositions = null;
+		foreach (IGameObject gameObject in Service.GameObjects)
+		{
+			if (gameObject is IBattleChara actor
+				&& gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc
+				&& gameObject.SubKind == 5
+				&& !actor.IsDead
+				&& actor.CurrentHp > 0
+				&& context.IsPullExcluded(actor)
+				&& !EnemyChaseHelper.IsAggroedToPlayer(actor.GameObjectId))
+			{
+				excludedPositions ??= new List<Vector3>();
+				excludedPositions.Add(actor.Position);
+			}
+		}
+		if (excludedPositions == null || excludedPositions.Count == 0)
+		{
+			return;
+		}
+		const float safeClearanceSq = 17f * 17f;
+		List<CombatPullAnchor> safe = new List<CombatPullAnchor>(anchors.Count);
+		List<CombatPullAnchor> risky = new List<CombatPullAnchor>(anchors.Count);
+		for (int i = 0; i < anchors.Count; i++)
+		{
+			CombatPullAnchor anchor = anchors[i];
+			bool nearExcluded = false;
+			for (int j = 0; j < excludedPositions.Count; j++)
+			{
+				float dx = anchor.Position.X - excludedPositions[j].X;
+				float dz = anchor.Position.Z - excludedPositions[j].Z;
+				if (dx * dx + dz * dz < safeClearanceSq)
+				{
+					nearExcluded = true;
+					break;
+				}
+			}
+			if (nearExcluded)
+			{
+				risky.Add(anchor);
+			}
+			else
+			{
+				safe.Add(anchor);
+			}
+		}
+		if (safe.Count > 0 && risky.Count > 0)
+		{
+			anchors.Clear();
+			anchors.AddRange(safe);
+			anchors.AddRange(risky);
 		}
 	}
 

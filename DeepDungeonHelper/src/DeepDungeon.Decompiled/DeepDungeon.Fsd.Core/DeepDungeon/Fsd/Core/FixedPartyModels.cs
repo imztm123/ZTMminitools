@@ -686,13 +686,37 @@ public sealed class TemporaryOffsetLeaseSet
 	}
 }
 
+public static class YAxisOverlayPolicy
+{
+	public static bool ShouldDraw(float appliedOffset, bool inDeepDungeon, bool hasTemporaryLease)
+	{
+		if (!float.IsFinite(appliedOffset))
+		{
+			return false;
+		}
+		return Math.Abs(appliedOffset) > 0.0001f || (inDeepDungeon && hasTemporaryLease);
+	}
+}
+
+public enum CombatOffsetLeasePhase
+{
+	None = 0,
+	PullAggro = 1,
+	FallbackKill = 2
+}
+
 public static class CombatOffsetRaisePolicy
 {
 	public const float RaiseOffset = -0.0001f;
 	public const float StartFloor = -4.0f;
 	public const float Step = 0.4f;
+	public const float StallStep = 0.8f;
 	public const float ScanStep = 0.2f;
 	public const float SafetyMargin = 0.2f;
+	public const float PullStationaryDriftThreshold = 1.0f;
+	public static readonly TimeSpan OffsetFirstStallLimit = TimeSpan.FromSeconds(3.5);
+	public static readonly TimeSpan OffsetRepeatStallLimit = TimeSpan.FromSeconds(2.5);
+	public static readonly TimeSpan OffsetActionRejectedLimit = TimeSpan.FromSeconds(2.0);
 
 	public static float StartOffset(float configuredOffset)
 	{
@@ -704,9 +728,53 @@ public static class CombatOffsetRaisePolicy
 		return Math.Min(0f, currentOffset + Step);
 	}
 
+	public static float NextStallStep(float currentOffset)
+	{
+		return Math.Min(0f, currentOffset + StallStep);
+	}
+
+	public static TimeSpan GetNoProgressLimit(bool hasOffsetOrRaiseLease, bool recovering, bool hasRejectedActionForTarget, TimeSpan defaultInitialLimit, TimeSpan defaultRecoveringLimit)
+	{
+		if (!hasOffsetOrRaiseLease)
+		{
+			return recovering ? defaultRecoveringLimit : defaultInitialLimit;
+		}
+		if (hasRejectedActionForTarget)
+		{
+			return OffsetActionRejectedLimit;
+		}
+		return recovering ? OffsetRepeatStallLimit : OffsetFirstStallLimit;
+	}
+
+	public static bool ShouldEscalateStationaryPullToFallback(bool targetAggroed, float currentOffset, float targetDriftMeters, int completedAnchors)
+	{
+		return targetAggroed && currentOffset < RaiseOffset && completedAnchors >= 1 && targetDriftMeters < PullStationaryDriftThreshold;
+	}
+
 	public static bool ShouldRaise(float currentOffset, bool hasCombatTarget, bool normalClear, bool offsetBlocked)
 	{
 		return hasCombatTarget && currentOffset < RaiseOffset && normalClear && offsetBlocked;
+	}
+
+	public static bool ShouldRaiseForAggroPull(float currentOffset, bool hasCombatTarget, bool targetAggroed, bool normalClear, bool offsetBlocked, bool attackRegionUnreachable)
+	{
+		return hasCombatTarget && !targetAggroed && currentOffset < RaiseOffset
+			&& ((normalClear && offsetBlocked) || attackRegionUnreachable);
+	}
+
+	public static bool ShouldReleasePullAggroLease(CombatOffsetLeasePhase phase, bool targetAggroed, bool targetHpDropped)
+	{
+		return phase == CombatOffsetLeasePhase.PullAggro && (targetAggroed || targetHpDropped);
+	}
+
+	public static bool ShouldTryDoorwayPullBeforeFallback(bool targetAggroed, float currentOffset, bool pullExhausted)
+	{
+		return targetAggroed && currentOffset < RaiseOffset && !pullExhausted;
+	}
+
+	public static bool ShouldUseFallbackKillLease(bool targetAggroed, float currentOffset, bool pullExhausted)
+	{
+		return targetAggroed && currentOffset < RaiseOffset && pullExhausted;
 	}
 
 	public static float? FindStableOffset(float configuredOffset, Func<float, bool> isOffsetClear)
@@ -731,11 +799,44 @@ public static class CombatOffsetRaisePolicy
 
 public static class ChestOffsetFallbackPolicy
 {
+	public const float ChestInteractScanFloor = -2.0f;
+
 	public static float? ChooseFirstOffset(float currentOffset, bool normalClear, bool offsetBlocked)
 	{
 		if (currentOffset < CombatOffsetRaisePolicy.RaiseOffset && normalClear && offsetBlocked)
 			return CombatOffsetRaisePolicy.StartOffset(currentOffset);
 		return 0f;
+	}
+
+	public static float NextInteractRetryOffset(float currentOffset)
+	{
+		if (!float.IsFinite(currentOffset) || currentOffset >= CombatOffsetRaisePolicy.RaiseOffset)
+		{
+			return 0f;
+		}
+		if (currentOffset < ChestInteractScanFloor - 0.05f)
+		{
+			return ChestInteractScanFloor;
+		}
+		if (currentOffset < -1.05f)
+		{
+			return -1.0f;
+		}
+		return 0f;
+	}
+
+	public static Vector3 ComputeNearChestProbePoint(Vector3 playerPosition, Vector3 chestPosition, float probeRadius = 1.2f)
+	{
+		float dx = playerPosition.X - chestPosition.X;
+		float dz = playerPosition.Z - chestPosition.Z;
+		float distSq = dx * dx + dz * dz;
+		if (distSq <= probeRadius * probeRadius)
+		{
+			return playerPosition;
+		}
+		float dist = MathF.Sqrt(distSq);
+		float scale = probeRadius / dist;
+		return new Vector3(chestPosition.X + dx * scale, chestPosition.Y, chestPosition.Z + dz * scale);
 	}
 }
 

@@ -46,6 +46,8 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private string _overlayLabel = string.Empty;
 
+	private bool _inDeepDungeon;
+
 	private volatile float _appliedOffset;
 
 	internal bool TemporaryZeroOffsetActive => _temporaryZeroOffsetActive;
@@ -74,6 +76,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	public void Update(in DeepDungeonStateSnapshot state)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
+		_inDeepDungeon = state.IsValid && state.IsInDeepDungeonTerritory && state.IsInDuty;
 		ExpireTemporaryZeroOffsetIfNeeded(DateTime.UtcNow);
 		if (_temporaryZeroOffsetActive)
 		{
@@ -191,12 +194,8 @@ internal sealed class YAxisAdjustController : IDisposable
 			_hook = null;
 			_unavailable = false;
 		}
-		else
+		else if (_hook == null && !_unavailable)
 		{
-			if (_hook != null || _unavailable)
-			{
-				return;
-			}
 			try
 			{
 				if (UpstreamOpcode.PositionUpdateOpcode <= 0 || UpstreamOpcode.PositionUpdateInstanceOpcode <= 0 || UpstreamOpcode.PositionUpdateOpcode == UpstreamOpcode.PositionUpdateInstanceOpcode)
@@ -271,7 +270,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	public void DrawOverlay()
 	{
 		float movementYSubtract = ActualYOffset;
-		if (_disposed || !float.IsFinite(movementYSubtract))
+		if (_disposed || !YAxisOverlayPolicy.ShouldDraw(movementYSubtract, _inDeepDungeon, _temporaryZeroOffsetActive))
 		{
 			return;
 		}
@@ -319,17 +318,17 @@ internal sealed class YAxisAdjustController : IDisposable
 		float buttonWidth = (width - ImGui.GetStyle().ItemSpacing.X * 2) / 3;
 		if (GuideTheme.Bevel("##zero", "归零", buttonWidth, v == 0))
 		{
-			SetOffset(0f);
+			SetOffset(0f, persist: true);
 		}
 		ImGui.SameLine();
 		if (GuideTheme.Bevel("##height-7", "-7", buttonWidth, v == -7))
 		{
-			SetOffset(-7f);
+			SetOffset(-7f, persist: true);
 		}
 		ImGui.SameLine();
 		if (GuideTheme.Bevel("##height+11", "+11", buttonWidth, v == +11))
 		{
-			SetOffset(11f);
+			SetOffset(11f, persist: true);
 		}
 		ImGui.Spacing();
 		ImGui.Separator();
@@ -361,6 +360,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		if (!_disposed)
 		{
 			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.StopOffsetSyncPulse();
+			_appliedOffset = 0f;
 			_temporaryZeroLeases.Clear();
 			_hook?.Dispose();
 			_hook = null;

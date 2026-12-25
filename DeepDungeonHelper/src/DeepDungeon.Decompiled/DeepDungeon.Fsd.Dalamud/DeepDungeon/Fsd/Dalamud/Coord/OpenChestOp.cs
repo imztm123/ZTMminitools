@@ -99,6 +99,7 @@ internal sealed class OpenChestOp : FloorOperation
 	private bool _chestRaiseLeaseRequested;
 	private bool _chestForceZeroFallback;
 	private bool _chestRaiseAtZero;
+	private int _lastInteractOffsetRaiseDispatchCount;
 
 	private DateTime _ordinaryOffsetSearchStartedAtUtc;
 
@@ -224,6 +225,7 @@ internal sealed class OpenChestOp : FloorOperation
 		_postFallbackTemporaryZeroAttempted = false;
 		_postVerifyZeroOffsetSyncStepUsed = false;
 		_ordinaryTempZeroRetried = false;
+		_lastInteractOffsetRaiseDispatchCount = 0;
 		ResetOrdinaryOffsetSearchWait();
 		_postVerifyMicroStepNav = null;
 		_postVerifyMicroStepStartedAtUtc = default(DateTime);
@@ -255,7 +257,7 @@ internal sealed class OpenChestOp : FloorOperation
 			bool temporaryZeroStarted = false;
 			if (!ordinaryChest || !_ordinaryTempZeroRetried || _chestRaiseLeaseRequested)
 			{
-				temporaryZeroStarted = TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
+				temporaryZeroStarted = TryBeginTemporaryZeroOffset(native, inCombat, playerDead, requireClearNormalSight: !ordinaryChest);
 			}
 			if (ordinaryChest && temporaryZeroStarted)
 			{
@@ -419,7 +421,7 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		if (_temporaryZeroOffsetRequested)
 		{
-			if (_chestRaiseLeaseRequested && _lastChestObservation.NormalSight == CombatSight.Clear)
+			if (_chestRaiseLeaseRequested && (_lastChestObservation.NormalSight == CombatSight.Clear || ordinaryChest))
 			{
 				if (_chestRaiseAtZero)
 				{
@@ -469,9 +471,11 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			preferred = 0f;
 		}
-		else if (_lastChestObservation.NormalSight == CombatSight.Clear && _lastChestObservation.OffsetSight == CombatSight.Blocked && currentOffset < CombatOffsetRaisePolicy.RaiseOffset && Service.LocalPlayer is { } localPlayer)
+		else if ((_lastChestObservation.NormalSight == CombatSight.Clear || ordinaryChest) && _lastChestObservation.OffsetSight == CombatSight.Blocked && currentOffset < CombatOffsetRaisePolicy.RaiseOffset && Service.LocalPlayer is { } localPlayer)
 		{
-			preferred = CombatOffsetRaisePolicy.FindStableOffset(currentOffset, offset => CombatPositionNavigation.Sight(localPlayer.Position, _lastChestObservation.Position, offset, out _) == CombatSight.Clear) ?? 0f;
+			Vector3 nearChestProbe = ChestOffsetFallbackPolicy.ComputeNearChestProbePoint(localPlayer.Position, _lastChestObservation.Position);
+			float chestScanStart = Math.Max(currentOffset, ChestOffsetFallbackPolicy.ChestInteractScanFloor);
+			preferred = CombatOffsetRaisePolicy.FindStableOffset(chestScanStart, offset => CombatPositionNavigation.Sight(nearChestProbe, _lastChestObservation.Position, offset, out _) == CombatSight.Clear) ?? 0f;
 		}
 		else
 		{
@@ -507,6 +511,39 @@ internal sealed class OpenChestOp : FloorOperation
 		_temporaryZeroOffsetNative?.EndTemporaryZeroOffset();
 		_temporaryZeroOffsetNative = null;
 		_lastTemporaryZeroOffsetReason = "ended";
+	}
+
+	private bool TryStepChestOffsetOnInteractRetry(INativeBoundary native, in FloorFacts facts, in ChestPositionObservation observation, DateTime now)
+	{
+		if (_attempt.NativeDispatchCount <= 0
+			|| _attempt.NativeDispatchCount <= _lastInteractOffsetRaiseDispatchCount
+			|| now < _attempt.NextInteractAt
+			|| facts.InCombat
+			|| facts.PlayerDead)
+		{
+			return false;
+		}
+		float currentOffset = CombatPositionNavigation.CurrentYOffset;
+		if (!float.IsFinite(currentOffset) || currentOffset >= CombatOffsetRaisePolicy.RaiseOffset)
+		{
+			return false;
+		}
+		float nextOffset = ChestOffsetFallbackPolicy.NextInteractRetryOffset(currentOffset);
+		_lastInteractOffsetRaiseDispatchCount = _attempt.NativeDispatchCount;
+		_temporaryZeroOffsetNative ??= native;
+		_temporaryZeroOffsetRequested = true;
+		_chestRaiseLeaseRequested = true;
+		_chestRaiseAtZero = nextOffset >= CombatOffsetRaisePolicy.RaiseOffset;
+		DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.AcquireOrUpdate(DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.ChestRaiseLease, nextOffset);
+		_lastTemporaryZeroOffsetReason = $"interact-retry-raise:{nextOffset:F1}";
+		RecordFallbackState("interact-retry-offset-raise", facts.PlayerPosition, observation.Position);
+		if (native.TryFindNearbyStandPoint(facts.PlayerPosition, observation.Position, NearbyStandMinDistance, NearbyStandMaxDistance, out Vector3 nearbyPoint))
+		{
+			_postVerifyMicroStepNav = new NavigateOp(nearbyPoint, OpPriority, 1, 0.1f);
+			_postVerifyMicroStepStartedAtUtc = now;
+			Claim = MoveClaim.None;
+		}
+		return true;
 	}
 
 	private void StopUnreachableFallback()
@@ -587,6 +624,10 @@ internal sealed class OpenChestOp : FloorOperation
 		LastInterruptionFlags = BuildInterruptionFlags(in facts, in authority);
 		if (paused || facts.InCombat || facts.PlayerDead)
 		{
+			if (_temporaryZeroOffsetRequested)
+			{
+				_ordinaryTempZeroRetried = false;
+			}
 			EndTemporaryZeroOffset();
 			ResetOrdinaryOffsetSearchWait();
 		}
@@ -742,13 +783,16 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			ResetOrdinaryOffsetSearchWait();
 		}
-		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify)
+		if (_postVerifyMicroStepNav != null)
 		{
 			OpStatus? microStepStatus = TickPostVerifyMicroStep(in facts, native, now, in authority);
 			if (microStepStatus.HasValue)
 			{
 				return microStepStatus.Value;
 			}
+		}
+		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify)
+		{
 			OpStatus? verifyStatus = VerifyPostFallback(facts, native, chestPositionObservation, arrived, now);
 			if (verifyStatus.HasValue)
 			{
@@ -886,6 +930,10 @@ internal sealed class OpenChestOp : FloorOperation
 		case ChestOvercapProgress.Ready:
 			if (facts.Evidence != null)
 			{
+				if (TryStepChestOffsetOnInteractRetry(native, in facts, chestPositionObservation, now))
+				{
+					return OpStatus.Running;
+				}
 				native.TryChestInteract(_attempt, facts.Evidence, out snapshot, out var _);
 			}
 			break;

@@ -24,9 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.1.6
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip)
-- 最近修改日期：2026-12-25
+- 当前版本：v1.0.1.7
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip)
+- 最近修改日期：2026-12-26
+- 1.0.1.7 更新：**动态偏移失效根因修复**（刷新发包偏移缓存，显示与实际一致，深宫外隐藏零偏移悬浮条）；**动态偏移+门洞拉扯闭环**（浅层拉仇恨后立即回深层、进仇恨秒回深层拉去门洞/薄地板，拉不动或耗尽再兜底上浮，非零偏移停滞上浮提速至 3.5s/2.5s，动作被拒 2s 触发，门洞怪不跟随时提前兜底）；**速刷练级全图开箱**（必须开完本层已勾选的金/银/铜箱子再进传送点，仍不挖宝，修复隔墙箱子被误判不可达）；**开箱稳定性修复**（先深偏移走到箱旁，再以 -2.0/-1.0/0m 细扫上浮，修复目标位置过高后不再上浮、进战打断后漏箱与远距离误抬）。
 - 1.0.1.6 更新：**新增固定队组队模式**（队长/队员、ContentId 握手、自动排本与手动进本接管、队员确认进本与安全删档循环）与**高度偏移自动调整**（四宫逐级变浅细扫/失败补退、实时显示、安全同步脉冲、战斗/开箱自动临时抬升并恢复），并含 Boss 兜圈暂停加速、U 宫机制与日志精简。
 - 1.0.1.5 更新：修复非零高度偏移战斗拉扯脱困与临时冷却切怪，保持当前偏移不归零；新增可达门洞/走廊锚点、耗尽收敛与 DoT 不中断拉扯，高优先级抢占/死亡/切层安全清理，降低贴门框导航失败与重复目标扫描。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)

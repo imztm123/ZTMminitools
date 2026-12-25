@@ -649,7 +649,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			flag2 = flag3;
 		}
 		bool flag4 = flag2 || fk.HoardChestRetry.HasResolvedOrExhausted;
-		bool bandedFilter = !floorWorkPolicy.DiscoveryOnly && (floorWorkPolicy.SearchHoard || floorWorkPolicy.HarvestChests) && (!flag4 || fk.HoardChestRetry.HasPending);
+		bool bandedFilter = !floorWorkPolicy.DiscoveryOnly && (floorWorkPolicy.SearchHoard || (floorWorkPolicy.HarvestChests && floorWorkPolicy.AllowBandedOnHarvest)) && (!flag4 || fk.HoardChestRetry.HasPending);
 		ObjectiveSiteSource.ObjectiveSiteFilter filter = new ObjectiveSiteSource.ObjectiveSiteFilter(floorWorkPolicy.OpenBronze, floorWorkPolicy.OpenSilver, floorWorkPolicy.OpenGold, bandedFilter, HuntMobs: true, ProbeRooms: true, Exit: true);
 		List<ObjectiveSite> list2 = ObjectiveSiteSource.Produce(evidence, filter, playerRoom, spawnRoom, _anchors, list, intel);
 		list2.RemoveAll((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.HoardIndicator);

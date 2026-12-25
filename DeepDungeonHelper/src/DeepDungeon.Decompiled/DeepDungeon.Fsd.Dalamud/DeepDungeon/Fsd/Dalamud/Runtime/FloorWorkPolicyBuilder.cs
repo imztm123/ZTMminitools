@@ -12,12 +12,14 @@ internal static class FloorWorkPolicyBuilder
 	internal static FloorWorkPolicy Build(FarmingPlan? plan, RunOptions options)
 	{
 		FarmingMode farmingMode = plan?.Mode ?? FarmingMode.Hoard;
-		bool flag = farmingMode == FarmingMode.Aetherpool || options.HarvestChestsRequired;
-		bool flag2 = farmingMode == FarmingMode.HoardDiscovery || options.DiscoveryOnly;
-		bool searchHoard = options.BandedEnabled && !flag && farmingMode != FarmingMode.DeepProgression && farmingMode != FarmingMode.SpeedLeveling;
-		bool openGold = !flag2 && options.OpenGold;
-		bool openSilver = !flag2 && options.OpenSilver;
-		bool openBronze = !flag2 && options.OpenBronze;
-		return new FloorWorkPolicy(searchHoard, flag2, flag, openGold, openSilver, openBronze);
+		bool discoveryOnly = farmingMode == FarmingMode.HoardDiscovery || options.DiscoveryOnly;
+		bool openGold = !discoveryOnly && options.OpenGold;
+		bool openSilver = !discoveryOnly && options.OpenSilver;
+		bool openBronze = !discoveryOnly && options.OpenBronze;
+		bool speedLevelingHarvestChests = farmingMode == FarmingMode.SpeedLeveling && (openGold || openSilver || openBronze);
+		bool harvestChests = farmingMode == FarmingMode.Aetherpool || options.HarvestChestsRequired || speedLevelingHarvestChests;
+		bool searchHoard = options.BandedEnabled && !harvestChests && farmingMode != FarmingMode.DeepProgression && farmingMode != FarmingMode.SpeedLeveling;
+		bool allowBandedOnHarvest = farmingMode != FarmingMode.SpeedLeveling;
+		return new FloorWorkPolicy(searchHoard, discoveryOnly, harvestChests, openGold, openSilver, openBronze, allowBandedOnHarvest);
 	}
 }

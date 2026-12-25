@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip",
-        "LastUpdate": "1798211457",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip",
+        "LastUpdate": "1798222649",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.1.6",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip",
-        "Changelog": "重磅更新：1）新增固定队组队模式（队长/队员双角色、小队频道 ContentId 双向握手、队长自动排本与手动进本接管、队员自动确认进本与退本安全删档循环）；2）新增高度偏移自动调整（四宫统一逐级变浅细扫与 +0.4m 补退、实时生效偏移显示、静止同步脉冲、战斗/开箱自动临时抬升并在结束后恢复用户配置，死亡/拉人/Boss 兜圈联动保护）。同时包含 U 宫亚灵体留 Boss 房、大漩涡到手即用、精英怪索敌排除、不死鸟之尾拉人与日志精简。",
+        "AssemblyVersion": "1.0.1.7",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip",
+        "Changelog": "动态偏移与练级全图开箱重磅优化：1）根治发包偏移缓存未刷新导致的显示与实际不一致/拉滑块失效，深宫外隐藏零偏移悬浮条；2）动态偏移改为浅层拉仇恨后立即回深层并接门洞/薄地板拉扯，进仇恨秒回深层、拉不动或耗尽时自动兜底上浮，非零偏移停滞上浮提速至 3.5s/2.5s（动作被拒 2s 即触发，步进 +0.8m），门洞怪不跟随时提前进入兜底击杀；3）速刷练级开启全图探索并必须开完本层已勾选的金/银/铜箱子再进传送点（仍不误挖宝），修复隔墙箱子被提前判不可达；4）修复开箱远距离误抬、目标位置过高后不再上浮、进战打断后漏箱等问题，开箱先保持深偏移到箱旁再以 -2.0/-1.0/0m 细扫解锁。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

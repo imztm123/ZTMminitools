@@ -63,6 +63,45 @@ internal sealed class CombatActionEvidence : IDisposable
 		}
 	}
 
+	internal bool HasRejectedTargetedActionSince(ulong targetId, DateTime since)
+	{
+		if (targetId == 0uL || since == default(DateTime))
+		{
+			return false;
+		}
+		lock (_sync)
+		{
+			bool sawRejectedCall = false;
+			foreach (ActionCall call in _calls)
+			{
+				if (call.At < since || call.BlockedByMechanic || call.Type != ActionType.Action)
+				{
+					continue;
+				}
+				if (call.TargetId != targetId && call.HardTargetId != targetId)
+				{
+					continue;
+				}
+				if (!call.ClientResult)
+				{
+					sawRejectedCall = true;
+				}
+			}
+			if (!sawRejectedCall)
+			{
+				return false;
+			}
+			foreach (EffectReceipt effect in _effects)
+			{
+				if (effect.At >= since && effect.MainTargetId == targetId)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+
 	internal object Snapshot(DateTime since)
 	{
 		ActionCall[] calls;
