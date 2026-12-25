@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip",
-        "LastUpdate": "1798146591",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip",
+        "LastUpdate": "1798179285",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.1.4",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip",
-        "Changelog": "正统优雷卡全部21张v2底图重烘替换，修复房间障碍、高台立面与墙外装饰台面缺失；100层结果图扩展并补齐圆形Boss房与外部通道；同步合入导航桥面r1–r6与并发热修。",
+        "AssemblyVersion": "1.0.1.5",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip",
+        "Changelog": "修复非零高度偏移下战斗攻击站位全空导致的 hold fire：保持当前高度偏移，新增门洞/走廊拉扯脱困、临时冷却切怪、PullExhausted 收敛、DoT 不中断拉扯、玩家死亡/切层/抢占清理与 3×3 门洞净空吸附；同步统一帧时钟与目标可用性快照。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

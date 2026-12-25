@@ -98,6 +98,8 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private static readonly TimeSpan ImmediateIntuitionSkipLogInterval = TimeSpan.FromSeconds(5.0);
 
+	private DateTime _selectionNowUtc = DateTime.UtcNow;
+
 	private CoordPipeline? _coordPipeline;
 
 	private readonly FloorNoProgressWatchdog _floorNoProgressWatchdog = new FloorNoProgressWatchdog();
@@ -324,7 +326,9 @@ internal sealed class FloorExplorationController : IDisposable
 		_pomanderManager = pomanders;
 		_chatWatchers = watchers;
 		context.ClearingTargetId = null;
-		chase.IsTargetBlocked = context.IsCombatTargetSuppressed;
+		chase.IsTargetBlocked = id =>
+			context.IsCombatTargetSuppressed(id)
+			|| (_coordRecoveryController?.IsPullTargetUnavailable(id, _selectionNowUtc) ?? false);
 		_runTelemetryObserver = telemetryObserver;
 		_passageDestination = passageDestination;
 		_getPhase = getPhase;
@@ -366,6 +370,7 @@ internal sealed class FloorExplorationController : IDisposable
 			_navigation?.Cancel();
 			_navigation?.Dispose();
 			_siteDriver?.Dispose();
+			_coordRecoveryController?.ResetPullRecovery("dispose");
 			_coordRecoveryController = null;
 			_combatActionEvidence?.Dispose();
 			_combatActionEvidence = null;
@@ -424,6 +429,10 @@ internal sealed class FloorExplorationController : IDisposable
 				AttackSuspended = () =>
 				{
 					_coordRecoveryController?.Suspend();
+				},
+				MovementCancelled = () =>
+				{
+					_coordRecoveryController?.CancelPullMotionKeepCooldowns("external-preempt");
 				}
 			};
 		}
@@ -506,12 +515,22 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew)
 	{
-		ulong blockedAggroId = _coordRecoveryController?.BlockedAggroId ?? 0;
 		float range = _ctx.CombatAssist.GetEngageRange();
-		EnemyChaseTarget? enemyChaseTarget = _chaseHelper.GetClearingTarget(_ctx, _scopeDd, NormalGraph, LastObservedRoomIndex, position, out var acquisitionFailure, allowNew, (blockedAggroId != 0L) ? ((Func<IBattleChara, bool>)((IBattleChara actor) => actor.GameObjectId != blockedAggroId)) : null);
+		DateTime utcNow = DateTime.UtcNow;
+		_selectionNowUtc = utcNow;
+		ulong blockedAggroId = _coordRecoveryController?.BlockedAggroId ?? 0uL;
+		bool excludeBlockedAggro = _coordRecoveryController?.ShouldExcludeBlockedAggro(
+			blockedAggroId,
+			position,
+			range,
+			utcNow) ?? false;
+		Func<IBattleChara, bool>? canEngage = excludeBlockedAggro
+			? ((IBattleChara actor) => actor.GameObjectId != blockedAggroId)
+			: null;
+		EnemyChaseTarget? enemyChaseTarget = _chaseHelper.GetClearingTarget(_ctx, _scopeDd, NormalGraph, LastObservedRoomIndex, position, out var acquisitionFailure, allowNew, canEngage);
 		if ((!enemyChaseTarget.HasValue & allowNew) && (acquisitionFailure == EnemyChaseAcquisitionFailure.PlayerRoomUnavailable || acquisitionFailure == EnemyChaseAcquisitionFailure.TargetRoomUnavailable))
 		{
-			IBattleChara battleChara = CombatTargetingHelpers.PickNearestHostile(range, out var _, (IBattleChara actor) => !_ctx.IsCombatTargetSuppressed(actor.GameObjectId) && _ctx.IsNewCombatTargetAllowed(actor) && CombatPositionNavigation.CheckAttack(position, actor.Position, range).Allowed);
+			IBattleChara battleChara = CombatTargetingHelpers.PickNearestHostile(range, out var _, (IBattleChara actor) => !_ctx.IsCombatTargetSuppressed(actor.GameObjectId) && !(_coordRecoveryController?.IsPullTargetUnavailable(actor.GameObjectId, actor.Position, utcNow) ?? false) && _ctx.IsNewCombatTargetAllowed(actor) && CombatPositionNavigation.CheckAttack(position, actor.Position, range).Allowed);
 			if (battleChara != null)
 			{
 				enemyChaseTarget = new EnemyChaseTarget(battleChara.GameObjectId, battleChara.Position);
@@ -790,6 +809,11 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
+		if (localPlayer.IsDead)
+		{
+			_coordRecoveryController?.ResetPullRecovery("player-dead");
+			_navigation?.Cancel();
+		}
 		_coverage?.Update(localPlayer.Position);
 		Vector3? passageDestination = null;
 		Vector3? passageRoomCenter = null;
@@ -960,6 +984,7 @@ internal sealed class FloorExplorationController : IDisposable
 
 	internal void CancelCoordMovement()
 	{
+		_coordRecoveryController?.ResetPullRecovery("manual-cancel");
 		_navigation?.Cancel();
 		if (UsesEncounterCoordination || _coordPipeline?.CurrentEncounterOp != null)
 		{

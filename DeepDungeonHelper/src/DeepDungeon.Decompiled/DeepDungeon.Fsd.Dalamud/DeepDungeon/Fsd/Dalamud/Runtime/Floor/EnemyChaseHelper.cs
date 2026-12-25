@@ -39,11 +39,10 @@ internal sealed class EnemyChaseHelper
 	public unsafe EnemyChaseTarget? GetClearingTarget(RunContext? context, InstanceContentDeepDungeon* dd, NormalFloorGraphSnapshot? normalGraph, int playerRoomIndex, Vector3 playerPosition, out EnemyChaseAcquisitionFailure acquisitionFailure, bool allowNewTargets = true, Func<IBattleChara, bool>? canEngage = null)
 	{
 		acquisitionFailure = EnemyChaseAcquisitionFailure.None;
-		IBattleChara battleChara = CombatTargetingHelpers.PickExcludedAggroTarget(context, canEngage ?? ((Func<IBattleChara, bool>)((IBattleChara _) => true))) ?? PickAggroedHostileAnyRange(playerPosition, canEngage);
-		if (battleChara == null && canEngage != null)
-		{
-			battleChara = CombatTargetingHelpers.PickExcludedAggroTarget(context, (IBattleChara _) => true) ?? PickAggroedHostileAnyRange(playerPosition, null);
-		}
+		Func<IBattleChara, bool> eligible = (IBattleChara actor) =>
+			(canEngage == null || canEngage(actor)) && !IsDeprioritized(actor.GameObjectId);
+		IBattleChara battleChara = CombatTargetingHelpers.PickExcludedAggroTarget(context, eligible)
+			?? PickAggroedHostileAnyRange(playerPosition, eligible);
 		if (battleChara != null)
 		{
 			return TrackAndReturn(battleChara);

@@ -24,10 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.1.4
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.4.zip)
+- 当前版本：v1.0.1.5
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip)
 - 最近修改日期：2026-12-24
-- 1.0.1.4 更新：正统优雷卡全部 21 张 v2 底图重烘替换，修复房间内部障碍/高台立面/墙外装饰台面/桥面宽度问题；100 层结果图扩展并补齐圆形 Boss 房与外部通道；同步合入导航桥面 r1–r6 与并发热修。
+- 1.0.1.5 更新：修复非零高度偏移战斗拉扯脱困与临时冷却切怪，保持当前偏移不归零；新增可达门洞/走廊锚点、耗尽收敛与 DoT 不中断拉扯，高优先级抢占/死亡/切层安全清理，降低贴门框导航失败与重复目标扫描。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明

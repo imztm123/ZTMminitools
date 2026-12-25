@@ -2,6 +2,7 @@
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -45,18 +46,158 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private readonly CombatAttackNoProgressTracker _attackNoProgress = new CombatAttackNoProgressTracker();
 
+	private readonly CombatPullRecoveryState _pullRecovery = new CombatPullRecoveryState();
+
+	private DateTime _pullProgressLoggedAtUtc;
+
+	private DateTime _availabilitySnapshotAt = DateTime.MinValue;
+
+	private readonly Dictionary<ulong, (bool Alive, bool Targetable, uint Hp, Vector3 Position)> _availabilitySnapshot = new();
+
 	internal ulong BlockedAggroId { get; private set; }
 
 	internal void Suspend()
 	{
 		_suspended = true;
 		_hadAttackOpportunity = (_wasDriving = false);
+		_pullRecovery.HandleAttackSuspended();
+	}
+
+	internal void ResetPullRecovery(string reason = "manual")
+	{
+		bool hadState = _pullRecovery.HasTransientState;
+		_pullRecovery.ClearAll();
+		_availabilitySnapshotAt = DateTime.MinValue;
+		_availabilitySnapshot.Clear();
+		BlockedAggroId = 0uL;
+		_recovering = false;
+		_attackTime = default;
+		_attackWindowStartedAt = default;
+		if (hadState)
+		{
+			record("combat-pull-reset", new
+			{
+				floor = context.Duty.Floor,
+				reason,
+				currentYOffset = CombatPositionNavigation.CurrentYOffset,
+				temporaryZeroUsed = false
+			});
+		}
+	}
+
+	internal void CancelPullMotionKeepCooldowns(string reason = "external-cancel")
+	{
+		if (_pullRecovery.SuppressAttackSuspendedReset)
+		{
+			return;
+		}
+		if (_pullRecovery.Phase == CombatPullPhase.Idle)
+		{
+			return;
+		}
+		_pullRecovery.CancelMotionKeepCooldowns();
+		BlockedAggroId = 0uL;
+		record("combat-pull-motion-cancelled", new
+		{
+			floor = context.Duty.Floor,
+			reason,
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			temporaryZeroUsed = false
+		});
+	}
+
+	internal bool IsPullCooldownActive(ulong targetId, Vector3 currentPosition, DateTime now)
+	{
+		return _pullRecovery.IsCooldownActive(targetId, currentPosition, now);
+	}
+
+	internal bool IsPullTargetUnavailable(ulong targetId, Vector3 currentPosition, DateTime now)
+	{
+		return _pullRecovery.IsTargetUnavailable(targetId, currentPosition, now);
+	}
+
+	internal bool IsPullTargetUnavailable(ulong targetId, DateTime now)
+	{
+		if (targetId == 0L)
+		{
+			return false;
+		}
+		EnsureAvailabilitySnapshot(now);
+		if (!_availabilitySnapshot.TryGetValue(targetId, out var snapshot)
+			|| !ShouldKeepPullState(found: true, snapshot.Alive, snapshot.Targetable, snapshot.Hp))
+		{
+			_pullRecovery.ForgetTarget(targetId);
+			return false;
+		}
+		// A live but temporarily untargetable actor keeps its cooldown/exhausted state.
+		return _pullRecovery.IsTargetUnavailable(targetId, snapshot.Position, now);
+	}
+
+	internal static bool ShouldKeepPullState(bool found, bool alive, bool targetable, uint hp)
+	{
+		// Targetable is intentionally not required: live-but-temporarily-untargetable
+		// actors must not lose their cooldown/exhausted record.
+		return found && alive && hp > 0;
+	}
+
+	private void EnsureAvailabilitySnapshot(DateTime now)
+	{
+		if (_availabilitySnapshotAt == now)
+		{
+			return;
+		}
+		_availabilitySnapshotAt = now;
+		_availabilitySnapshot.Clear();
+		foreach (IGameObject gameObject in Service.GameObjects)
+		{
+			if (gameObject is IBattleChara battleChara)
+			{
+				_availabilitySnapshot[battleChara.GameObjectId] =
+					(!battleChara.IsDead, battleChara.IsTargetable, battleChara.CurrentHp, battleChara.Position);
+			}
+		}
+	}
+
+	internal bool ShouldExcludeBlockedAggro(
+		ulong blockedAggroId,
+		Vector3 player,
+		float range,
+		DateTime now)
+	{
+		bool hasYOffset = CombatPositionNavigation.HasYOffset(CombatPositionNavigation.CurrentYOffset);
+		if (hasYOffset || blockedAggroId == 0L)
+		{
+			return false;
+		}
+		bool hasAlternative = HasAlternativeAggroTarget(blockedAggroId, player, range, now);
+		return CombatPullRecoveryState.ShouldExcludeBlockedAggro(false, blockedAggroId, hasAlternative);
 	}
 
 	internal void ObserveTargetEngagement(NavigationSurface surface)
 	{
+		if (!Service.Condition[ConditionFlag.InCombat] && _pullRecovery.HasTransientState)
+		{
+			_pullRecovery.ClearAll();
+			CancelSurfaceNavigation(surface, 0uL);
+		}
 		if (_id == 0L || _suspended)
 		{
+			return;
+		}
+		if (Service.GameObjects.SearchById(_id) is not IBattleChara current
+			|| current.IsDead || current.CurrentHp == 0)
+		{
+			ulong missingId = _id;
+			_pullRecovery.ForgetTarget(missingId);
+			if (BlockedAggroId == missingId)
+			{
+				BlockedAggroId = 0uL;
+			}
+			CancelSurfaceNavigation(surface, missingId);
+			_id = 0uL;
+			_recovering = false;
+			_attackTime = default;
+			_attackWindowStartedAt = default;
 			return;
 		}
 		bool? flag = EnemyChaseHelper.ReadAggro(_entityId);
@@ -83,6 +224,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		ulong gameObjectId = target.GameObjectId;
 		if (gameObjectId != _id)
 		{
+			_pullRecovery.CancelMotionKeepCooldowns();
 			_id = gameObjectId;
 			_entityId = target.EntityId;
 			_hp = target.CurrentHp;
@@ -104,6 +246,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 				return NavOutcome.Pending;
 			}
 		}
+		if (_pullRecovery.Phase != CombatPullPhase.Idle && _pullRecovery.TargetId == gameObjectId)
+		{
+			_hp = target.CurrentHp;
+			return UpdatePullRecovery(surface, target, player, targetPosition, range, now);
+		}
 		bool needsSafetyPlan = surface.NeedsSafetyPlan;
 		NavigationState navigationState = surface.NavigateToAttack(gameObjectId, targetPosition, player, range);
 		NavigationRegionGoal attackRegion = surface.AttackRegion;
@@ -113,6 +260,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		bool inCombat = Service.Condition[ConditionFlag.InCombat];
 		if (targetHpDropped)
 		{
+			_pullRecovery.OnTargetProgress(gameObjectId);
 			if (BlockedAggroId == gameObjectId)
 			{
 				BlockedAggroId = 0uL;
@@ -217,6 +365,15 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 		_wasDriving = flag2;
 		bool flag3 = flag2 && _stalledMovementTime >= CombatPositionPolicy.AttemptLimit;
+		bool pullEligible = attackRegion.Unreachable
+			&& EnemyChaseHelper.IsAggroedToPlayer(_entityId)
+			&& CombatPositionNavigation.HasYOffset(CombatPositionNavigation.CurrentYOffset)
+			&& !needsSafetyPlan;
+		if (_pullRecovery.ObserveAttackBlocked(gameObjectId, pullEligible, attackRegion.Searching, now)
+			&& TryStartPullRecovery(surface, target, player, targetPosition, range, now))
+		{
+			return NavOutcome.Pending;
+		}
 		if (!needsSafetyPlan && ((attackRegion.Unreachable || navigationState == NavigationState.Failed) | flag3))
 		{
 			string text = (attackRegion.Unreachable ? "no-reachable-standing-position" : (surface.Failure ?? "combat-position-no-progress"));
@@ -285,6 +442,394 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 	}
 
+	internal static CombatPullNavigationResult ToPullNavigationResult(NavigationState state)
+	{
+		return state switch
+		{
+			NavigationState.Arrived => CombatPullNavigationResult.Arrived,
+			NavigationState.Failed or NavigationState.StuckGiveUp => CombatPullNavigationResult.Failed,
+			_ => CombatPullNavigationResult.Moving
+		};
+	}
+
+	internal bool HasAlternativeAggroTarget(
+		ulong currentTargetId,
+		Vector3 player,
+		float range,
+		DateTime now)
+	{
+		foreach (IGameObject gameObject in Service.GameObjects)
+		{
+			if (gameObject is not IBattleChara actor
+				|| gameObject.ObjectKind != global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc
+				|| gameObject.SubKind != 5
+				|| actor.GameObjectId == currentTargetId
+				|| actor.IsDead
+				|| actor.CurrentHp == 0
+				|| !actor.IsTargetable)
+			{
+				continue;
+			}
+			if (!EnemyChaseHelper.IsAggroedToPlayer(actor.GameObjectId)
+				|| !context.IsNewCombatTargetAllowed(actor)
+				|| context.IsCombatTargetSuppressed(actor.GameObjectId)
+				|| _pullRecovery.IsTargetUnavailable(actor.GameObjectId, actor.Position, now))
+			{
+				continue;
+			}
+			if (CombatPositionNavigation.CheckAttack(player, actor.Position, range).Allowed)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private bool TryStartPullRecovery(
+		NavigationSurface surface,
+		IBattleChara target,
+		Vector3 player,
+		Vector3 targetPosition,
+		float range,
+		DateTime now)
+	{
+		ulong targetId = target.GameObjectId;
+		if (HasAlternativeAggroTarget(target.GameObjectId, player, range, now))
+		{
+			CoolAndRelease(surface, target, player, now, "alternate-aggro", 0, markExhausted: false);
+			return true;
+		}
+		List<CombatPullAnchor> anchors = CombatPullAnchorSelector.Select(
+			surface.CurrentBitmap,
+			player,
+			targetPosition);
+		if (anchors.Count == 0
+			|| !_pullRecovery.TryBeginPull(targetId, targetPosition, anchors, now))
+		{
+			CoolAndRelease(surface, target, player, now, anchors.Count == 0 ? "no-anchor" : "cycle-limit", 0, markExhausted: true);
+			return true;
+		}
+		BlockedAggroId = 0uL;
+		_pullProgressLoggedAtUtc = now;
+		record("combat-pull-started", new
+		{
+			floor = context.Duty.Floor,
+			targetId,
+			targetPosition = Position(targetPosition),
+			playerPosition = Position(player),
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			blocks = anchors.Count,
+			cycle = _pullRecovery.CyclesForTarget(targetId),
+			temporaryZeroUsed = false
+		});
+		RecordCurrentAnchorSelected(player, targetPosition);
+		if (DriveCurrentAnchor(surface, player, target, now) == CombatPullNavigationAction.Exhausted)
+		{
+			CoolAndRelease(surface, target, player, now, "anchor-navigation-exhausted", 0, markExhausted: true);
+		}
+		return true;
+	}
+
+	private NavOutcome UpdatePullRecovery(
+		NavigationSurface surface,
+		IBattleChara target,
+		Vector3 player,
+		Vector3 targetPosition,
+		float range,
+		DateTime now)
+	{
+		ulong targetId = target.GameObjectId;
+		DateTime pullStartedAt = _pullRecovery.PullStartedAtUtc;
+		Vector3 origin = _pullRecovery.TargetOriginPosition;
+		int anchorIndex = _pullRecovery.AnchorIndex;
+		if (now - _pullProgressLoggedAtUtc >= CombatPullRecoveryState.ProbeInterval)
+		{
+			_pullProgressLoggedAtUtc = now;
+			record("combat-pull-progress", new
+			{
+				floor = context.Duty.Floor,
+				targetId,
+				anchorIndex,
+				anchorKind = _pullRecovery.TryGetCurrentAnchor(out CombatPullAnchor progressAnchor)
+					? progressAnchor.Kind
+					: "",
+				elapsedMs = (long)Math.Max(0.0, (now - pullStartedAt).TotalMilliseconds),
+				targetDriftMeters = XZDistance(targetPosition, origin),
+				playerToAnchorMeters = _pullRecovery.TryGetCurrentAnchor(out CombatPullAnchor progressAnchor2)
+					? XZDistance(player, progressAnchor2.Position)
+					: 0f,
+				currentYOffset = CombatPositionNavigation.CurrentYOffset,
+				temporaryZeroUsed = false
+			});
+		}
+		CombatPullTickAction action = _pullRecovery.Tick(
+			targetPosition,
+			() => surface.ProbeAttackStand(player, targetPosition, range),
+			now);
+		switch (action)
+		{
+		case CombatPullTickAction.FinishedStandClear:
+		case CombatPullTickAction.FinishedDrift:
+			return FinishPullAndResume(
+				surface, target, player, targetPosition, range, now,
+				action == CombatPullTickAction.FinishedDrift ? "target-drift" : "stand-clear",
+				pullStartedAt, origin);
+		case CombatPullTickAction.Exhausted:
+			return CoolAndRelease(surface, target, player, now, "anchors-exhausted", anchorIndex, origin, markExhausted: true);
+		case CombatPullTickAction.RotateAnchor:
+			record("combat-pull-anchor-rotated", new
+			{
+				targetId,
+				reason = now - pullStartedAt >= CombatPullRecoveryState.PullTotalTimeout
+					? "total-timeout"
+					: (_pullRecovery.Phase == CombatPullPhase.WaitingAtAnchor ? "dwell" : "anchor-timeout"),
+				anchorIndex = _pullRecovery.AnchorIndex,
+				cycle = _pullRecovery.CyclesForTarget(targetId),
+				temporaryZeroUsed = false
+			});
+			RecordCurrentAnchorSelected(player, targetPosition);
+			DriveCurrentAnchor(surface, player, target, now);
+			return NavOutcome.Pending;
+		case CombatPullTickAction.None:
+			return NavOutcome.Pending;
+		default:
+			if (_pullRecovery.Phase == CombatPullPhase.Idle)
+			{
+				return CoolAndRelease(surface, target, player, now, "anchors-exhausted", anchorIndex, origin, markExhausted: true);
+			}
+			CombatPullNavigationAction navigationAction = DriveCurrentAnchor(surface, player, target, now);
+			if (navigationAction == CombatPullNavigationAction.Exhausted)
+			{
+				return CoolAndRelease(surface, target, player, now, "anchor-navigation-exhausted", _pullRecovery.AnchorIndex, origin, markExhausted: true);
+			}
+			return NavOutcome.Pending;
+		}
+	}
+
+	private CombatPullNavigationAction DriveCurrentAnchor(
+		NavigationSurface surface,
+		Vector3 player,
+		IBattleChara target,
+		DateTime now)
+	{
+		if (!_pullRecovery.TryGetCurrentAnchor(out CombatPullAnchor anchor))
+		{
+			return CombatPullNavigationAction.None;
+		}
+		bool previousSuppress = _pullRecovery.SuppressAttackSuspendedReset;
+		_pullRecovery.SuppressAttackSuspendedReset = true;
+		NavigationState state;
+		try
+		{
+			state = surface.Navigate(anchor.Position, player, CombatPullRecoveryState.AnchorArrivalRadius);
+		}
+		finally
+		{
+			_pullRecovery.SuppressAttackSuspendedReset = previousSuppress;
+		}
+		CombatPullNavigationResult result = ToPullNavigationResult(state);
+		CombatPullNavigationAction action = _pullRecovery.ObserveAnchorNavigation(result, now);
+		if (action == CombatPullNavigationAction.Arrived)
+		{
+			record("combat-pull-anchor-arrived", new
+			{
+				targetId = target.GameObjectId,
+				anchorIndex = _pullRecovery.AnchorIndex,
+				anchorKind = anchor.Kind,
+				anchorPosition = Position(anchor.Position),
+				playerPosition = Position(player),
+				dwellMs = (long)CombatPullRecoveryState.AnchorDwellAfterArrival.TotalMilliseconds,
+				currentYOffset = CombatPositionNavigation.CurrentYOffset,
+				temporaryZeroUsed = false
+			});
+		}
+		else if (action == CombatPullNavigationAction.Rotated)
+		{
+			record("combat-pull-anchor-rotated", new
+			{
+				targetId = target.GameObjectId,
+				reason = "navigation-failed",
+				anchorIndex = _pullRecovery.AnchorIndex,
+				cycle = _pullRecovery.CyclesForTarget(target.GameObjectId),
+				temporaryZeroUsed = false
+			});
+			RecordCurrentAnchorSelected(player, target.Position);
+		}
+		else if (action == CombatPullNavigationAction.Exhausted)
+		{
+			record("combat-pull-anchor-rotated", new
+			{
+				targetId = target.GameObjectId,
+				reason = "navigation-failed-exhausted",
+				anchorIndex = _pullRecovery.AnchorIndex,
+				cycle = _pullRecovery.CyclesForTarget(target.GameObjectId),
+				temporaryZeroUsed = false
+			});
+		}
+		return action;
+	}
+
+	private NavOutcome FinishPullAndResume(
+		NavigationSurface surface,
+		IBattleChara target,
+		Vector3 player,
+		Vector3 targetPosition,
+		float range,
+		DateTime now,
+		string reason,
+		DateTime pullStartedAt = default,
+		Vector3 origin = default)
+	{
+		ulong targetId = target.GameObjectId;
+		if (pullStartedAt == default)
+		{
+			pullStartedAt = now;
+		}
+		CancelSurfaceNavigation(surface, 0uL);
+		surface.AttackRegion.ClearRejected();
+		_recovering = false;
+		_attackTime = default;
+		_attackWindowStartedAt = default;
+		_stalledMovementTime = default;
+		_wasDriving = false;
+		record("combat-pull-recovered", new
+		{
+			floor = context.Duty.Floor,
+			targetId,
+			reason,
+			elapsedMs = (long)Math.Max(0.0, (now - pullStartedAt).TotalMilliseconds),
+			targetDriftMeters = XZDistance(targetPosition, origin),
+			playerPosition = Position(player),
+			targetPosition = Position(targetPosition),
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			temporaryZeroUsed = false
+		});
+		NavigationState resumed = surface.NavigateToAttack(
+			targetId,
+			target.Position,
+			player,
+			range);
+		_lastUpdate = now;
+		return resumed == NavigationState.Arrived ? NavOutcome.Arrived : NavOutcome.Moving;
+	}
+
+	private NavOutcome CoolAndRelease(
+		NavigationSurface surface,
+		IBattleChara target,
+		Vector3 player,
+		DateTime now,
+		string reason,
+		int anchorIndex,
+		Vector3? originOverride = null,
+		bool markExhausted = false)
+	{
+		ulong targetId = target.GameObjectId;
+		Vector3 origin = originOverride ?? (_pullRecovery.Phase == CombatPullPhase.Idle
+			? target.Position
+			: _pullRecovery.TargetOriginPosition);
+		int cycle = _pullRecovery.CyclesForTarget(targetId);
+		bool newlyExhausted = markExhausted && _pullRecovery.TryMarkPullExhausted(targetId, origin);
+		_pullRecovery.Cool(targetId, origin, now);
+		_pullRecovery.CancelMotionKeepCooldowns();
+		if (BlockedAggroId == targetId)
+		{
+			BlockedAggroId = 0uL;
+		}
+		CancelSurfaceNavigation(surface, targetId);
+		chase.ReleaseTarget(targetId);
+		context.ClearingTargetId = null;
+		_id = 0uL;
+		_attackWindowStartedAt = default;
+		_attackNoProgress.Reset(targetId);
+		_recovering = false;
+		_attackTime = default;
+		_stalledMovementTime = default;
+		record("combat-pull-cooldown", new
+		{
+			floor = context.Duty.Floor,
+			targetId,
+			reason,
+			anchorIndex,
+			cycle,
+			originPosition = Position(origin),
+			targetPosition = Position(target.Position),
+			playerPosition = Position(player),
+			cooldownSeconds = CombatPullRecoveryState.CooldownDuration.TotalSeconds,
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			temporaryZeroUsed = false
+		});
+		if (newlyExhausted)
+		{
+			record("combat-pull-exhausted", new
+			{
+				floor = context.Duty.Floor,
+				targetId,
+				reason,
+				cycle,
+				anchorIndex,
+				originPosition = Position(origin),
+				currentYOffset = CombatPositionNavigation.CurrentYOffset,
+				temporaryZeroUsed = false
+			});
+		}
+		setStatus("Switching target after pull recovery cooldown");
+		return NavOutcome.Pending;
+	}
+
+	private void RecordCurrentAnchorSelected(Vector3 player, Vector3 targetPosition)
+	{
+		if (!_pullRecovery.TryGetCurrentAnchor(out CombatPullAnchor anchor))
+		{
+			return;
+		}
+		record("combat-pull-anchor-selected", new
+		{
+			floor = context.Duty.Floor,
+			targetId = _pullRecovery.TargetId,
+			anchorIndex = _pullRecovery.AnchorIndex,
+			kind = anchor.Kind,
+			roomIndex = anchor.RoomIndex,
+			doorCell = anchor.DoorCell,
+			anchorPosition = Position(anchor.Position),
+			playerPosition = Position(player),
+			targetPosition = Position(targetPosition),
+			pathDistanceMeters = anchor.PathDistanceMeters,
+			targetDistanceMeters = anchor.TargetDistanceMeters,
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			temporaryZeroUsed = false
+		});
+	}
+
+	private void CancelSurfaceNavigation(NavigationSurface surface, ulong attackTargetId)
+	{
+		bool previousSuppress = _pullRecovery.SuppressAttackSuspendedReset;
+		_pullRecovery.SuppressAttackSuspendedReset = true;
+		try
+		{
+			if (attackTargetId != 0uL)
+			{
+				surface.CancelAttack(attackTargetId);
+			}
+			surface.Cancel();
+		}
+		finally
+		{
+			_pullRecovery.SuppressAttackSuspendedReset = previousSuppress;
+		}
+	}
+
+	private static object Position(Vector3 p)
+	{
+		return new { p.X, p.Y, p.Z };
+	}
+
+	private static float XZDistance(Vector3 a, Vector3 b)
+	{
+		float dx = a.X - b.X;
+		float dz = a.Z - b.Z;
+		return MathF.Sqrt(dx * dx + dz * dz);
+	}
+
 	private NavOutcome FailTarget(NavigationSurface surface, string reason, uint hp)
 	{
 		ulong id = _id;
@@ -300,10 +845,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		{
 			BlockedAggroId = 0uL;
 		}
+		_pullRecovery.ForgetTarget(id);
 		context.SuppressCombatTarget(id);
 		chase.ReleaseTarget(id);
 		context.ClearingTargetId = null;
-		surface.CancelAttack(id);
+		CancelSurfaceNavigation(surface, id);
 		_id = 0uL;
 		_attackWindowStartedAt = default;
 		_attackNoProgress.Reset(id);

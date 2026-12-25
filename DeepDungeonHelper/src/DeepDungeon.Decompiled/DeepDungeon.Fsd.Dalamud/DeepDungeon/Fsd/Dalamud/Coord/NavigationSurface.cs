@@ -287,6 +287,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	internal Action? AttackSuspended { get; init; }
 
+	internal Action? MovementCancelled { get; init; }
+
 	internal NavigationRegionGoal AttackRegion => _attackRegion ?? (_attackRegion = AttackRegionGoal.Create((INavigationGrid map, Vector3 seed) => CombatPositionNavigation.BitmapGroundPoint(map, seed), CheckAttackStand));
 
 	internal NavigationSurface(Func<NavBitmap?> mapProvider, Action<string, object>? record, Func<EncounterPlanningSnapshot?> snapshotProvider, Func<ulong>? playerId = null, Func<float>? movementSpeed = null)
@@ -358,6 +360,11 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		return combatAttackCheck.AvailableResult;
 	}
 
+	internal bool? ProbeAttackStand(Vector3 stand, Vector3 target, float range)
+	{
+		return CheckAttackStand(stand, target, range, 0f);
+	}
+
 	internal NavigationState NavigateToAttack(ulong id, Vector3 target, Vector3 player, float range)
 	{
 		CombatChaseRanges combatChaseRanges = CombatChaseRanges.ForAction(range);
@@ -403,6 +410,10 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	private NavigationState NavigateRegion(NavigationRegionGoal region, ulong id, Vector3 target, Vector3 player, float approach, float hold)
 	{
+		if (region != _attackRegion)
+		{
+			MovementCancelled?.Invoke();
+		}
 		if (_activeRegion != region || region.TargetId != id)
 		{
 			Cancel();
@@ -414,6 +425,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	public NavigationState Navigate(Vector3 dest, Vector3 playerPos, float arrivalRadius, NavigationPath? path = null)
 	{
+		MovementCancelled?.Invoke();
 		if (_activeRegion != null)
 		{
 			Cancel();
@@ -423,6 +435,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	internal NavigationState PositionForEncounter(ulong encounterId, Vector3 position, Vector3 playerPos, float attackRange)
 	{
+		MovementCancelled?.Invoke();
 		if (_activeRegion != null)
 		{
 			Cancel();
@@ -1197,6 +1210,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	public void Cancel()
 	{
+		MovementCancelled?.Invoke();
 		NavigationRegionGoal activeRegion = _activeRegion;
 		if (activeRegion != null)
 		{

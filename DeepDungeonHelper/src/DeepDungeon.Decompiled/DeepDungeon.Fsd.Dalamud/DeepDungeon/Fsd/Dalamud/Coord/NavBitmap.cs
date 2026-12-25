@@ -10,6 +10,8 @@ namespace DeepDungeon.Fsd.Dalamud.Coord;
 
 internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 {
+	internal readonly record struct DoorAnchor(int Cell, Vector3 Pos);
+
 	private readonly byte[] _blocked;
 
 	private readonly Func<int, int, bool> _cellFree;
@@ -29,6 +31,8 @@ internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 	internal int ClosedBoxes { get; }
 
 	public List<(int Room, Vector3 Pos)> RoomAnchors { get; } = new List<(int, Vector3)>();
+
+	internal List<DoorAnchor> OpenDoorAnchors { get; } = new List<DoorAnchor>();
 
 	internal List<PassageSearchPoint> PassageObservationPoints { get; } = new List<PassageSearchPoint>();
 
@@ -106,6 +110,7 @@ internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 				}
 			}
 		}
+		OpenDoorAnchors.AddRange(CollectOpenDoorAnchors(map.Doors, map.Centers, RoomFlags));
 		FloorMap.Door[] doors = map.Doors;
 		for (int j = 0; j < doors.Length; j++)
 		{
@@ -135,6 +140,25 @@ internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 				}
 			}
 		}
+	}
+
+	internal static List<DoorAnchor> CollectOpenDoorAnchors(
+		FloorMap.Door[] doors,
+		Vector3?[] centers,
+		ushort[] roomFlags)
+	{
+		List<DoorAnchor> anchors = new List<DoorAnchor>();
+		foreach (FloorMap.Door door in doors)
+		{
+			if ((roomFlags[door.Cell] & door.Connection) != 0 && centers[door.Cell].HasValue)
+			{
+				Vector3 center = centers[door.Cell]!.Value;
+				anchors.Add(new DoorAnchor(
+					door.Cell,
+					new Vector3(door.Box.M41, center.Y, door.Box.M43)));
+			}
+		}
+		return anchors;
 	}
 
 	internal unsafe bool Matches(FloorMapKey? key, InstanceContentDeepDungeon* dd)
