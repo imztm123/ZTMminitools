@@ -85,7 +85,7 @@
         "LoadRequiredState": 0,
         "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip",
         "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip",
-        "LastUpdate": "1798211184",
+        "LastUpdate": "1798211457",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -98,7 +98,7 @@
         "LoadSync": false,
         "AssemblyVersion": "1.0.1.6",
         "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip",
-        "Changelog": "固定队 ContentId 握手与手动进本接管、四宫统一偏移细扫/补退与安全同步脉冲、Boss 兜圈暂停加速、U 宫大漩涡/亚灵体/精英怪策略、日志自动清理与精简。",
+        "Changelog": "重磅更新：1）新增固定队组队模式（队长/队员双角色、小队频道 ContentId 双向握手、队长自动排本与手动进本接管、队员自动确认进本与退本安全删档循环）；2）新增高度偏移自动调整（四宫统一逐级变浅细扫与 +0.4m 补退、实时生效偏移显示、静止同步脉冲、战斗/开箱自动临时抬升并在结束后恢复用户配置，死亡/拉人/Boss 兜圈联动保护）。同时包含 U 宫亚灵体留 Boss 房、大漩涡到手即用、精英怪索敌排除、不死鸟之尾拉人与日志精简。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [
