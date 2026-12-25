@@ -143,7 +143,7 @@ public sealed class RunContext : IDisposable
 
 	internal bool IsPullExcluded(IBattleChara target)
 	{
-		return !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId);
+		return !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, target.Name?.TextValue);
 	}
 
 	internal bool IsNewCombatTargetAllowed(IBattleChara target)

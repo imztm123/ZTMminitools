@@ -27,6 +27,8 @@ public sealed class GenericDeleteSaveFlow
 
 	private readonly int _slotIndex;
 
+	private readonly bool _reuseOpenSaveData;
+
 	private readonly Dictionary<string, DateTime> _cooldowns = new Dictionary<string, DateTime>();
 
 	private readonly Dictionary<string, DateTime> _seenSince = new Dictionary<string, DateTime>();
@@ -67,7 +69,7 @@ public sealed class GenericDeleteSaveFlow
 
 	private static readonly TimeSpan DeleteVerificationWindow = TimeSpan.FromSeconds(10L);
 
-	public GenericDeleteSaveFlow(DungeonData dungeon, int slotIndex, Func<IReadOnlyList<SaveSlotSnapshot>, string?>? validateSource = null)
+	public GenericDeleteSaveFlow(DungeonData dungeon, int slotIndex, Func<IReadOnlyList<SaveSlotSnapshot>, string?>? validateSource = null, bool reuseOpenSaveData = false)
 	{
 		_dungeon = dungeon;
 		_validateSource = validateSource;
@@ -76,6 +78,7 @@ public sealed class GenericDeleteSaveFlow
 			throw new ArgumentOutOfRangeException("slotIndex");
 		}
 		_slotIndex = slotIndex;
+		_reuseOpenSaveData = reuseOpenSaveData;
 	}
 
 	public void Prepare(RunContext context)
@@ -124,7 +127,13 @@ public sealed class GenericDeleteSaveFlow
 		{
 			return false;
 		}
-		if (!_cleanup.Ready(_ctx))
+		bool reusePreopenedDeleteList = false;
+		if (_reuseOpenSaveData && DeepDungeonUi.TryGetAddon("DeepDungeonSaveData", out var preopenedSaveData) && DeepDungeonUi.IsSaveListForDeletion(preopenedSaveData))
+		{
+			reusePreopenedDeleteList = true;
+			_freshListRequested = true;
+		}
+		if (!reusePreopenedDeleteList && !_cleanup.Ready(_ctx))
 		{
 			return false;
 		}

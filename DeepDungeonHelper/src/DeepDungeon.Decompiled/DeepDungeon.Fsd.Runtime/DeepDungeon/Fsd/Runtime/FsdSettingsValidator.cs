@@ -1,4 +1,5 @@
 using System;
+using DeepDungeon.Fsd.Core;
 
 namespace DeepDungeon.Fsd.Runtime;
 
@@ -37,6 +38,14 @@ public static class FsdSettingsValidator
 		if (settings.Farming == null || !Enum.IsDefined(settings.Farming.Mode) || settings.Farming.Preferences == null)
 		{
 			throw new InvalidOperationException("Farming configuration is invalid.");
+		}
+		if (settings.Farming.SpeedLevelingFixedPartyEnabled && settings.Farming.Mode != FarmingMode.SpeedLeveling)
+		{
+			throw new InvalidOperationException("Fixed-party mode is only supported for SpeedLeveling.");
+		}
+		if (settings.Farming.SpeedLevelingFixedPartyEnabled && !Enum.IsDefined(settings.Farming.SpeedLevelingFixedPartyRole))
+		{
+			throw new InvalidOperationException("Fixed-party role is invalid.");
 		}
 		foreach (FarmingPreferences value in settings.Farming.Preferences.Values)
 		{

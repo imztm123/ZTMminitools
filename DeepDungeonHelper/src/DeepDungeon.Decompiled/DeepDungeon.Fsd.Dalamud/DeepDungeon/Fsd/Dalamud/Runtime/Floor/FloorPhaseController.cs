@@ -21,6 +21,7 @@ using DeepDungeon.Fsd.Dalamud.Map;
 using DeepDungeon.Fsd.Dalamud.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
 using DeepDungeon.Fsd.Runtime;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
@@ -548,7 +549,15 @@ public sealed class FloorPhaseController
 					return;
 				}
 				floorRuntime.RefreshObjectiveDecision(instanceContentDeepDungeon);
-				switch (_phase)
+				if (DeepDungeon.Fsd.Dalamud.Coord.FixedPartyRuntimeBridge.BlocksFloorExploration
+					&& (_phase == FloorPhase.FloorSetup || _phase == FloorPhase.FloorActive))
+				{
+					// Fixed-party raise has taken over movement. Pause only the
+					// normal exploration/transition driver and cancel leftover
+					// movement; floor state, result listeners and combat mode stay alive.
+					CancelActiveMovement();
+				}
+				else switch (_phase)
 				{
 				case FloorPhase.FloorSetup:
 					floorRuntime.UpdateFloorSetup(instanceContentDeepDungeon);
@@ -945,6 +954,10 @@ public sealed class FloorPhaseController
 				floor = _floorRuntime.Floor,
 				floorGeneration = _floorRuntime.Generation,
 				dungeonId = dd->DeepDungeonId,
+				playerPos = Service.LocalPlayer is { } player ? new { player.Position.X, player.Position.Y, player.Position.Z } : null,
+				currentYOffset = CombatPositionNavigation.CurrentYOffset,
+				playerRoomLookupValid = RoomGraph.GetLocalPlayerRoomIndex(dd) >= 0,
+				navmeshReady = VNav.NavmeshReady(),
 				homeRoomIndex = graph.HomeRoomIndex,
 				initialPlayerRoomIndex = graph.InitialPlayerRoomIndex,
 				reachableRoomCount = graph.ReachableRooms.Count,

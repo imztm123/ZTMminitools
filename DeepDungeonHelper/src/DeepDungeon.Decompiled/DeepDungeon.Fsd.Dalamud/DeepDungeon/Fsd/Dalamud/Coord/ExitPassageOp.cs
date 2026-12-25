@@ -32,6 +32,8 @@ internal sealed class ExitPassageOp : FloorOperation
 
 	private bool _pushCompleted;
 
+	private bool _partyWaitLogged;
+
 	private float _unobservedSeconds;
 
 	private long? _evidenceWhenUnobserved;
@@ -124,6 +126,18 @@ internal sealed class ExitPassageOp : FloorOperation
 				goto case Stage.Approach;
 			}
 			Claim = MoveClaim.Hold(Priority);
+			if (FixedPartyRuntimeBridge.PassageWaitingForLivingPartyMembers?.Invoke(target) == true)
+			{
+				// Fixed-party members still alive elsewhere in the duty are not a
+				// navigation failure. Do not accumulate the solo 8s push/fail timer.
+				if (!_partyWaitLogged)
+				{
+					_partyWaitLogged = true;
+					SetStatusForLog("fixed-party-passage-wait");
+				}
+				return OpStatus.Running;
+			}
+			_partyWaitLogged = false;
 			if (!vector2.HasValue)
 			{
 				FloorObjectEvidenceSnapshot evidence2 = facts.Evidence;
@@ -190,6 +204,11 @@ internal sealed class ExitPassageOp : FloorOperation
 		default:
 			return OpStatus.Running;
 		}
+	}
+
+	private void SetStatusForLog(string reason)
+	{
+		Service.Log.Info($"[FixedParty] {reason} floor={_floor} room={_passageRoom}");
 	}
 
 	internal override void OnNavFailed(DateTime now)

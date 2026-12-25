@@ -16,6 +16,10 @@ public sealed class FarmingSettings
 
 	public int SpeedLevelingStartFloor { get; set; } = 1;
 
+	public bool SpeedLevelingFixedPartyEnabled { get; set; }
+
+	public FixedPartyRole SpeedLevelingFixedPartyRole { get; set; } = FixedPartyRole.Leader;
+
 	public Dictionary<string, FarmingPreferences> Preferences { get; set; } = new Dictionary<string, FarmingPreferences>();
 
 	public int NormalizeSpeedLevelingEntrance(uint dungeonId)

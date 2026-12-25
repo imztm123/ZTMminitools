@@ -130,6 +130,28 @@ internal partial class FsdEngine
 						_configuration.Save();
 						ClearStalePauseFeedback();
 					}
+					ImGui.Spacing();
+					ImGui.BeginDisabled(running);
+					bool fixedPartyEnabled = farming.SpeedLevelingFixedPartyEnabled;
+					if (ImGui.Checkbox("固定队模式（仅速刷练级）", ref fixedPartyEnabled))
+					{
+						farming.SpeedLevelingFixedPartyEnabled = fixedPartyEnabled;
+						_configuration.Save();
+					}
+					if (farming.SpeedLevelingFixedPartyEnabled)
+					{
+						int roleIndex = (int)farming.SpeedLevelingFixedPartyRole;
+						string[] roleLabels = new[] { "队长", "队员" };
+						DrawField("固定队身份", 102);
+						if (ImGui.Combo("##fsdFixedPartyRole", ref roleIndex, roleLabels, roleLabels.Length))
+						{
+							farming.SpeedLevelingFixedPartyRole = (FixedPartyRole)roleIndex;
+							_configuration.Save();
+						}
+						string fixedPartyItemTerm = DungeonTerminology.SpecialItemTerm(farming.DungeonId);
+						ImGui.TextWrapped($"队长负责固定队排本、等待队员就绪并退本删档后循环；队员只确认进本、等待过层、退本删档后在大厅待命。队员禁用所有{fixedPartyItemTerm}的自动使用，保留个人回血药水。");
+					}
+					ImGui.EndDisabled();
 					ImGui.TextWrapped("新建存档反复刷所选 10 层，不挖宝，金/银/铜箱可在「寻宝」页自由勾选（默认开金银箱）；打完或团灭自动删档重开（连续失败 3 次自动停止）。");
 					ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
 					ImGui.TextWrapped("本模式不限制职业，全程走常规避障；使用近战职业时请勿开启偏移。");

@@ -16,6 +16,10 @@ internal sealed class SpinBossMovementStrategy(SpinningMob spin) : IBossMovement
 
 	private bool _hadOwnership;
 
+	private bool _speedPauseLease;
+
+	private DateTime _speedPauseReleaseAtUtc;
+
 	public string Name => "spin";
 
 	public bool SuppressCombatItems => true;
@@ -44,6 +48,25 @@ internal sealed class SpinBossMovementStrategy(SpinningMob spin) : IBossMovement
 	private unsafe string UpdateCore(InstanceContentDeepDungeon* dungeon)
 	{
 		RequestsNorthCamera = false;
+		bool orbitRequested = spin.IsActive;
+		if (orbitRequested)
+		{
+			if (!_speedPauseLease)
+			{
+				_speedPauseLease = true;
+				BossKiteSpeedPauseBridge.Acquire(BossKiteSpeedPauseBridge.KiteLease);
+			}
+			_speedPauseReleaseAtUtc = DateTime.UtcNow.AddMilliseconds(650);
+		}
+		else if (_speedPauseLease && DateTime.UtcNow >= _speedPauseReleaseAtUtc)
+		{
+			_speedPauseLease = false;
+			BossKiteSpeedPauseBridge.Release(BossKiteSpeedPauseBridge.KiteLease);
+		}
+		if (Service.LocalPlayer is { IsDead: true })
+		{
+			ReleaseSpeedPause();
+		}
 		if (_hadOwnership && !spin.IsOwnedBy(this))
 		{
 			_hadOwnership = false;
@@ -71,6 +94,7 @@ internal sealed class SpinBossMovementStrategy(SpinningMob spin) : IBossMovement
 			IPlayerCharacter localPlayer = Service.LocalPlayer;
 			if (localPlayer == null || localPlayer.IsDead)
 			{
+				ReleaseSpeedPause();
 				return "Boss floor - waiting for player";
 			}
 			IBattleChara battleChara = FindBoss(localPlayer.Position);
@@ -99,6 +123,17 @@ internal sealed class SpinBossMovementStrategy(SpinningMob spin) : IBossMovement
 		spin.StopOwned(this);
 		_hadOwnership = false;
 		RequestsNorthCamera = false;
+		ReleaseSpeedPause();
+	}
+
+	private void ReleaseSpeedPause()
+	{
+		if (_speedPauseLease)
+		{
+			_speedPauseLease = false;
+			BossKiteSpeedPauseBridge.Release(BossKiteSpeedPauseBridge.KiteLease);
+		}
+		_speedPauseReleaseAtUtc = default;
 	}
 
 	private static IBattleChara? FindBoss(Vector3 playerPosition)

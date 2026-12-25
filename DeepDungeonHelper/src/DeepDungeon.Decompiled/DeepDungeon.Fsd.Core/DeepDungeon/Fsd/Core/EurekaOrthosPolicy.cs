@@ -26,6 +26,7 @@ public static class EurekaOrthosPolicy
 	public const byte DemicloneUno = 1;
 	public const byte DemicloneDoga = 2;
 	public const byte DemicloneOnion = 3;
+	public const uint StormsPomanderSlotIndex = 12u;
 
 	// Client BNpcName rows for friendly summoned demiclone entities.
 	public const uint DemicloneUnoNameId = 12321u;
@@ -85,6 +86,12 @@ public static class EurekaOrthosPolicy
 		{
 			return true;
 		}
+		if (mode == FarmingMode.SpeedLeveling)
+		{
+			// Speed leveling keeps demiclones for the Boss room. Non-boss
+			// regular use and silver-chest overcap relief are both disabled.
+			return purpose == EurekaOrthosStonePurpose.BossDemiclone && IsDemicloneTypeId(stoneId);
+		}
 		return IsDemicloneTypeId(stoneId) && (purpose == EurekaOrthosStonePurpose.BossDemiclone || purpose == EurekaOrthosStonePurpose.SilverChestOvercap || (purpose == EurekaOrthosStonePurpose.SpeedLevelingDemiclone && mode == FarmingMode.SpeedLeveling));
 	}
 
@@ -99,7 +106,7 @@ public static class EurekaOrthosPolicy
 
 	public static byte SelectBossDemiclone(uint dungeonId, ReadOnlySpan<byte> magicite, byte banId, bool anyDemicloneConfirmed, bool hasPending, bool friendlyDemiclonePresent, Func<byte, bool> isBlockedForFloor)
 	{
-		if (!IsEurekaOrthos(dungeonId) || banId == 6 || anyDemicloneConfirmed || hasPending || friendlyDemiclonePresent)
+		if (!IsEurekaOrthos(dungeonId) || banId == 6 || hasPending || friendlyDemiclonePresent)
 		{
 			return 0;
 		}

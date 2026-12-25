@@ -19,6 +19,8 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 
 	public uint DungeonId { get; init; } = 4u;
 
+	public FixedPartyOptions FixedParty { get; init; } = FixedPartyOptions.Disabled;
+
 	public bool IsEurekaOrthos => EurekaOrthosPolicy.IsEurekaOrthos(DungeonId);
 
 	public int MaxFloor

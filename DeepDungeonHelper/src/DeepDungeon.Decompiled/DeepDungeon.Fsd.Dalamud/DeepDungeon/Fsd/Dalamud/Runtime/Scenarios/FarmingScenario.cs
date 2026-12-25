@@ -43,6 +43,18 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private int _entryFloor;
 
+	private FixedPartyHandshakeState? _leaderHandshake;
+
+	private FixedPartyChatTransceiver? _leaderChat;
+
+	private DateTime _leaderRetryAtUtc = DateTime.MinValue;
+
+	private int _leaderRetryDelaySeconds = 3;
+
+	private DateTime _lastLeaderGateLogAtUtc = DateTime.MinValue;
+
+	private readonly FixedPartySaveWindowOpener _manualSaveOpener = new();
+
 	internal bool CanRequestPause
 	{
 		get
@@ -120,6 +132,87 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			RequireValidatedAbandonPrompt = true
 		});
 		context.EntryReadyForDuty = false;
+		if (plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Leader)
+		{
+			_leaderHandshake = new FixedPartyHandshakeState();
+			_leaderChat = new FixedPartyChatTransceiver(OnLeaderChat);
+			RefreshLeaderParty();
+		}
+	}
+
+	private void RefreshLeaderParty()
+	{
+		if (_leaderHandshake == null)
+		{
+			return;
+		}
+		List<string> names = new List<string>();
+		IPlayerCharacter? local = Service.LocalPlayer;
+		for (int i = 0; i < Service.PartyList.Length; i++)
+		{
+			if (Service.PartyList[i] is { } member)
+			{
+				names.Add(member.Name.TextValue);
+			}
+		}
+		string selfName = local?.Name.TextValue ?? string.Empty;
+		if (string.IsNullOrWhiteSpace(selfName) && local != null)
+		{
+			for (int i = 0; i < Service.PartyList.Length; i++)
+			{
+				if (Service.PartyList[i] is { } member && member.EntityId == local.EntityId)
+				{
+					selfName = member.Name.TextValue;
+					break;
+				}
+			}
+		}
+		List<(ulong ContentId, string Name)> members = new List<(ulong, string)>();
+		for (int i = 0; i < Service.PartyList.Length; i++)
+		{
+			if (Service.PartyList[i] is { } member)
+			{
+				members.Add((member.ContentId, member.Name.TextValue));
+			}
+		}
+		_leaderHandshake.ConfigureContentMembers(members, Service.PlayerState.ContentId, isLeader: true);
+	}
+
+	private void OnLeaderChat(string sender, FixedPartyChatKind kind, ulong contentId)
+	{
+		RefreshLeaderParty();
+		_leaderHandshake?.Observe(sender, kind, contentId, DateTime.UtcNow);
+	}
+
+	private bool LeaderLobbyReady(DateTime now, RunContext context)
+	{
+		if (_leaderHandshake == null)
+		{
+			return true;
+		}
+		if (context.Duty.IsInDuty)
+		{
+			_leaderHandshake.BeginRound();
+			return true;
+		}
+		RefreshLeaderParty();
+		if (_leaderHandshake.AllMembersReady())
+		{
+			return true;
+		}
+		IReadOnlyList<string> missing = _leaderHandshake.MissingReadyMembers();
+		if (FixedPartyLeaderPolicy.ShouldSendLobbyPing(true, _entered, context.Duty.IsInDuty, _leaderHandshake.AllMembersReady(), _leaderHandshake.ShouldPing(now)) && _leaderChat != null)
+		{
+			bool sent = _leaderChat.SendPing(now);
+			if (sent) _leaderHandshake.MarkPing(now);
+			Service.Log.Info($"[FixedParty] leader lobby gate wait partyCount={_leaderHandshake.MemberCount} self={_leaderHandshake.SelfName} readyCount={_leaderHandshake.ReadyCount} missingReadyMembers={string.Join(",", missing)} pingSent={sent} inDuty={context.Duty.IsInDuty} transitioning={context.Duty.IsTransitioning}");
+		}
+		else if (now - _lastLeaderGateLogAtUtc >= TimeSpan.FromSeconds(9.0))
+		{
+			_lastLeaderGateLogAtUtc = now;
+			Service.Log.Info($"[FixedParty] leader lobby gate wait partyCount={_leaderHandshake.MemberCount} self={_leaderHandshake.SelfName} readyCount={_leaderHandshake.ReadyCount} missingReadyMembers={string.Join(",", missing)} inDuty={context.Duty.IsInDuty} transitioning={context.Duty.IsTransitioning}");
+		}
+		return false;
 	}
 
 	public void Update(IFramework framework)
@@ -129,7 +222,19 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			return;
 		}
-		if (context.StatusIsError)
+		bool fixedLeader = session.Plan.FixedParty.Enabled && session.Plan.FixedParty.Role == FixedPartyRole.Leader;
+		if (fixedLeader && !_entered && context.StatusIsError)
+		{
+			// A fixed-party queue can be rejected while members are still
+			// deleting/loading. Treat it as a retryable lobby state, not a fatal stop.
+			context.StatusIsError = false;
+			_entry?.Dispose();
+			_entry = null;
+			_leaderRetryAtUtc = DateTime.UtcNow.AddSeconds(_leaderRetryDelaySeconds);
+			_leaderRetryDelaySeconds = Math.Min(8, _leaderRetryDelaySeconds + 2);
+			context.StatusLine = "固定队暂未就绪；退避后重试。";
+		}
+		else if (context.StatusIsError)
 		{
 			_complete = true;
 		}
@@ -140,6 +245,24 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 		else
 		{
+			if (FixedPartyLeaderPolicy.ShouldAttachManualDuty(fixedLeader, _entered, context.Duty.IsInDuty, context.Duty.StateReadFailed, context.Duty.DungeonId, _dungeon.DutyDungeonId))
+			{
+				// Manual queue / starting already inside the target duty must never
+				// wait for lobby READY or emit PING. Attach immediately and reset the
+				// stale handshake so the next lobby cycle starts clean.
+				_leaderHandshake?.BeginRound();
+				context.StatusLine = "检测到队长已在目标副本内，绕过大厅握手直接接管。";
+				Service.Log.Info($"[FixedParty] leader already in duty; bypass lobby gate dungeon={context.Duty.DungeonId} floor={context.Duty.Floor}");
+				BeginDuty(context, session.NextFloor);
+			}
+			if (fixedLeader && !_entered)
+			{
+				if (DateTime.UtcNow < _leaderRetryAtUtc || !LeaderLobbyReady(DateTime.UtcNow, context))
+				{
+					context.StatusLine = "等待固定队全员回到大厅并回报 READY。";
+					return;
+				}
+			}
 			if ((!_entered && !TryEnterDuty(context)) || context.Duty.StateReadFailed || context.Duty.IsTransitioning || DutyState.IsClientTransitioning)
 			{
 				return;
@@ -259,19 +382,59 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			if (decision.DeleteOwnedSave && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 			{
-				if (session.OwnedSlot < 0)
+				bool skipManualDelete = false;
+				bool reuseOpenedManualSaveList = false;
+				if (session.OwnedSlot < 0 && fixedLeader)
+				{
+					if (!_manualSaveOpener.TryReadSlots(context, _dungeon, out IReadOnlyList<SaveSlotSnapshot> manualSlots, out string openStatus, out bool timedOut))
+					{
+						if (timedOut)
+						{
+							context.StatusLine = "等待手动进本后的练级存档列表超时，拒绝自动删除，请手动处理。";
+							context.StatusIsError = true;
+							_complete = true;
+							Service.Log.Warning("[FixedParty] leader manual-entry save list open timed out");
+						}
+						else
+						{
+							context.StatusLine = openStatus;
+						}
+						return;
+					}
+					FixedPartySaveDecision manualDecision = FixedPartyManualDeletePolicy.DecideLeaderFallback(manualSlots, _entryFloor);
+					if (manualDecision.Match == FixedPartySaveMatch.Ambiguous)
+					{
+						context.StatusLine = "固定队队长手动进本后发现多个模糊匹配的练级存档，拒绝自动删除，请手动处理。";
+						context.StatusIsError = true;
+						_complete = true;
+						return;
+					}
+					if (manualDecision.Match == FixedPartySaveMatch.None)
+					{
+						skipManualDelete = true;
+						_manualSaveOpener.CloseOpenedWindows();
+						Service.Log.Info($"[FixedParty] leader manual-entry delete skipped: no unique save in range {_entryFloor}..{_entryFloor + 10}");
+					}
+					else
+					{
+						session.BindCreatedSave(manualDecision.Slot);
+						reuseOpenedManualSaveList = true;
+						Service.Log.Info($"[FixedParty] leader manual-entry matched save slot={manualDecision.Slot}");
+					}
+				}
+				if (!skipManualDelete && session.OwnedSlot < 0)
 				{
 					context.StatusLine = "无法识别本任务建立的存档；停止清理。";
 					context.StatusIsError = true;
 					_complete = true;
 					return;
 				}
-				if (_delete == null)
+				if (!skipManualDelete && _delete == null)
 				{
-					_delete = new GenericDeleteSaveFlow(_dungeon, session.OwnedSlot, (IReadOnlyList<SaveSlotSnapshot> slots) => ValidateOwnedSave(slots));
+					_delete = new GenericDeleteSaveFlow(_dungeon, session.OwnedSlot, (IReadOnlyList<SaveSlotSnapshot> slots) => ValidateOwnedSave(slots), reuseOpenSaveData: reuseOpenedManualSaveList);
 					_delete.Prepare(context);
 				}
-				if (!_delete.Update(framework))
+				if (!skipManualDelete && !_delete.Update(framework))
 				{
 					return;
 				}
@@ -514,6 +677,9 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		_verification?.Dispose();
 		_exit?.Dispose();
 		_delete?.Dispose();
+		_manualSaveOpener.Dispose();
+		_leaderChat?.Dispose();
+		_leaderChat = null;
 		_context = null;
 	}
 }

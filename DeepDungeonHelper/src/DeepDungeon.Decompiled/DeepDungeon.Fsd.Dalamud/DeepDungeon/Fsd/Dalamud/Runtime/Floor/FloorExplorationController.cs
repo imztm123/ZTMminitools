@@ -1598,6 +1598,22 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
+		if (EurekaOrthosStormsPolicy.ShouldUse(
+			dd->DeepDungeonId,
+			_ctx?.FarmingPlan?.Mode,
+			_ctx?.Duty.IsBossFloor ?? false,
+			_ctx?.Duty.PassageOpen ?? false,
+			_pomanderManager.GetCount(EurekaOrthosPolicy.StormsPomanderSlotIndex),
+			_pomanderManager.IsUsable(EurekaOrthosPolicy.StormsPomanderSlotIndex),
+			_pomanderManager.IsActive(EurekaOrthosPolicy.StormsPomanderSlotIndex),
+			_ctx?.Knowledge.Floor?.WasPomanderUseConfirmed(EurekaOrthosPolicy.StormsPomanderSlotIndex) ?? false,
+			Items.Session.Pending != null,
+			dd->DeepDungeonBanId,
+			_ctx?.FarmingPlan?.FixedParty ?? FixedPartyOptions.Disabled)
+			&& TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex, dd, "EO speed leveling storms immediate", FloorItemUsePurpose.Automatic))
+		{
+			return;
+		}
 		GeneralAutoPomanderDecision generalAutoPomanderDecision = GeneralAutoPomanderPlanner.Decide(BuildGeneralAutoPomanderSnapshot(allowStatusOverlap: false, HasHarmfulFloorEffect(dd)));
 		if (generalAutoPomanderDecision.ShouldUse && generalAutoPomanderDecision.SlotIndex.HasValue && EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, generalAutoPomanderDecision.SlotIndex.Value, _ctx?.FarmingPlan?.Mode) && TryUsePomander(generalAutoPomanderDecision.SlotIndex.Value, dd, generalAutoPomanderDecision.Reason))
 		{

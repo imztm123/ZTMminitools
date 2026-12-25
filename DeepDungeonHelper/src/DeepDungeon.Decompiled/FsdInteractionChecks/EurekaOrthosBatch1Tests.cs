@@ -353,7 +353,7 @@ public sealed class EurekaOrthosBatch1Tests
 	public void U_boss_demiclone_mutex_blocks_after_confirmed_pending_friendly_or_ban()
 	{
 		byte[] all = new byte[] { 1, 2, 3 };
-		Assert.Equal(0, EurekaOrthosPolicy.SelectBossDemiclone(3u, all, 0, anyDemicloneConfirmed: true, hasPending: false, friendlyDemiclonePresent: false, IsNeverBlocked));
+		Assert.Equal(EurekaOrthosPolicy.DemicloneUno, EurekaOrthosPolicy.SelectBossDemiclone(3u, all, 0, anyDemicloneConfirmed: true, hasPending: false, friendlyDemiclonePresent: false, IsNeverBlocked));
 		Assert.Equal(0, EurekaOrthosPolicy.SelectBossDemiclone(3u, all, 0, anyDemicloneConfirmed: false, hasPending: true, friendlyDemiclonePresent: false, IsNeverBlocked));
 		Assert.Equal(0, EurekaOrthosPolicy.SelectBossDemiclone(3u, all, 0, anyDemicloneConfirmed: false, hasPending: false, friendlyDemiclonePresent: true, IsNeverBlocked));
 		Assert.Equal(0, EurekaOrthosPolicy.SelectBossDemiclone(3u, all, 6, anyDemicloneConfirmed: false, hasPending: false, friendlyDemiclonePresent: false, IsNeverBlocked));

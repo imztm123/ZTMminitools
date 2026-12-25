@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -44,6 +45,10 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 
 	private bool _disposed;
 
+	private readonly Dictionary<string, (string Key, DateTime AtUtc, string Json)> _writeState = new();
+	private readonly Dictionary<string, int> _collapsedByReason = new();
+	private readonly Dictionary<string, DateTime> _lastDropAtUtc = new();
+
 	public string FilePath => _filePath;
 
 	public DateTime StartedAtUtc { get; }
@@ -63,6 +68,7 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			AutoFlush = true
 		};
 		RetainApplicableRunLogFiles(text, _filePath);
+		try { RetainIncidentExportPackages(GetIncidentDirectory(text), 3); } catch { }
 	}
 
 	public static string GetLogDirectory()
@@ -83,11 +89,8 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 	internal static void RetainApplicableRunLogFiles(string logDirectory, string activeFilePath, string searchPattern = "*.jsonl")
 	{
 		string[] files = Directory.GetFiles(logDirectory, searchPattern);
-		if (files.Length <= 10)
-		{
-			return;
-		}
 		string fullPath = Path.GetFullPath(activeFilePath);
+		DateTime cutoff = DateTime.UtcNow.AddHours(-24);
 		FileInfo[] array = new FileInfo[files.Length];
 		for (int i = 0; i < files.Length; i++)
 		{
@@ -97,9 +100,13 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		HashSet<string> hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { fullPath };
 		for (int j = 0; j < array.Length; j++)
 		{
-			if (hashSet.Count >= 10)
+			if (hashSet.Count >= 5)
 			{
 				break;
+			}
+			if (array[j].LastWriteTimeUtc < cutoff)
+			{
+				continue;
 			}
 			hashSet.Add(array[j].FullName);
 		}
@@ -109,6 +116,20 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			{
 				array[k].Delete();
 			}
+		}
+	}
+
+	internal static void RetainIncidentExportPackages(string incidentDirectory, int maxPackages = 3)
+	{
+		if (string.IsNullOrWhiteSpace(incidentDirectory) || !Directory.Exists(incidentDirectory) || maxPackages < 1)
+		{
+			return;
+		}
+		DirectoryInfo[] dirs = new DirectoryInfo(incidentDirectory).GetDirectories("*运行日志-*");
+		Array.Sort(dirs, (left, right) => right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc));
+		for (int i = maxPackages; i < dirs.Length; i++)
+		{
+			try { dirs[i].Delete(recursive: true); } catch { }
 		}
 	}
 
@@ -128,11 +149,46 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		{
 			return;
 		}
+		DateTime nowUtc = DateTime.UtcNow;
+		Dictionary<string, object?>? fields = ToDictionary(data);
+		string fingerprint = string.Join("|", new[] { "op", "opState", "head", "navFailure", "room", "inCombat", "objective", "status", "work", "failure", "attack", "targetId", "holding", "searching", "roomIndex", "inCombat" }
+			.Select(key => fields != null && fields.TryGetValue(key, out object? v) ? key + "=" + JsonSerializer.Serialize(v) : key + "="));
+		if (fields != null && fields.TryGetValue("attack", out object? attack)) fingerprint += "|attack=" + JsonSerializer.Serialize(attack);
+		string jsonData = fields == null ? "null" : JsonSerializer.Serialize(fields, _jsonOptions);
+		if (eventType == "floor-object-evidence-refreshed" && fields != null && fields.TryGetValue("materialChanged", out object? mc) && mc is false)
+		{
+			return;
+		}
+		if (eventType is "site-route" or "hoard-abandon-decision")
+		{
+			if (_writeState.TryGetValue(eventType, out var routeState) && routeState.Json == jsonData) return;
+		}
+		if (eventType is "coord-tick" or "coord-encounter")
+		{
+			if (_writeState.TryGetValue(eventType, out var state) && state.Key == fingerprint && (nowUtc - state.AtUtc).TotalMilliseconds < 2000) return;
+		}
+		if (eventType == "coord-continuation-dropped" && fields != null)
+		{
+			string reason = fields.TryGetValue("reason", out object? rv) ? rv?.ToString() ?? "" : "";
+			if (_lastDropAtUtc.TryGetValue(reason, out DateTime last) && (nowUtc - last).TotalMilliseconds < 1000)
+			{
+				_collapsedByReason[reason] = (_collapsedByReason.TryGetValue(reason, out int c) ? c : 0) + 1;
+				return;
+			}
+			_lastDropAtUtc[reason] = nowUtc;
+			fields["collapsedCount"] = _collapsedByReason.TryGetValue(reason, out int collapsed) ? collapsed : 0;
+			_collapsedByReason[reason] = 0;
+		}
+		if (eventType == "coord-encounter" && fields != null)
+		{
+			foreach (string redundant in new[] { "schema", "planner", "scoreKind", "movementModel", "snapshotPresent" }) fields.Remove(redundant);
+		}
+		_writeState[eventType] = (fingerprint, nowUtc, jsonData);
 		string value = JsonSerializer.Serialize(new
 		{
-			timestampUtc = DateTime.UtcNow,
+			timestampUtc = nowUtc,
 			eventType = eventType,
-			data = data
+			data = fields ?? data
 		}, _jsonOptions);
 		_writer.WriteLine(value);
 		lock (_incidentLock)
@@ -143,6 +199,17 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			}
 			_incidentBuffer.Enqueue(value);
 		}
+	}
+
+	private static Dictionary<string, object?>? ToDictionary(object? data)
+	{
+		if (data == null) return null;
+		Dictionary<string, object?> result = new();
+		foreach (System.Reflection.PropertyInfo prop in data.GetType().GetProperties())
+		{
+			if (prop.GetIndexParameters().Length == 0) result[prop.Name] = prop.GetValue(data);
+		}
+		return result.Count == 0 ? null : result;
 	}
 
 	public bool TryCaptureIncidentSnapshot(string incidentKind, int floor, string summary, object? metadata)

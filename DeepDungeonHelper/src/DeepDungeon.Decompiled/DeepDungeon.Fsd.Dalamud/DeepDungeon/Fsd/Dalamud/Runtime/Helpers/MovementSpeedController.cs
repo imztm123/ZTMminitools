@@ -149,6 +149,10 @@ internal sealed class MovementSpeedController : IDisposable
 		{
 			return false;
 		}
+		if (BossKiteSpeedPauseBridge.IsPaused)
+		{
+			return false;
+		}
 		return _scopeConsumer.TryEvaluateCurrent(out _, out _);
 	}
 

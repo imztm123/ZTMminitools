@@ -96,6 +96,9 @@ internal sealed class OpenChestOp : FloorOperation
 	private bool _temporaryZeroOffsetRequested;
 
 	private bool _ordinaryTempZeroRetried;
+	private bool _chestRaiseLeaseRequested;
+	private bool _chestForceZeroFallback;
+	private bool _chestRaiseAtZero;
 
 	private DateTime _ordinaryOffsetSearchStartedAtUtc;
 
@@ -250,7 +253,7 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			bool ordinaryChest = IsOrdinaryChest();
 			bool temporaryZeroStarted = false;
-			if (!ordinaryChest || !_ordinaryTempZeroRetried)
+			if (!ordinaryChest || !_ordinaryTempZeroRetried || _chestRaiseLeaseRequested)
 			{
 				temporaryZeroStarted = TryBeginTemporaryZeroOffset(native, inCombat, playerDead);
 			}
@@ -416,8 +419,26 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		if (_temporaryZeroOffsetRequested)
 		{
+			if (_chestRaiseLeaseRequested && _lastChestObservation.NormalSight == CombatSight.Clear)
+			{
+				if (_chestRaiseAtZero)
+				{
+					EndTemporaryZeroOffset();
+					_lastTemporaryZeroOffsetReason = "zero-offset-still-failed";
+					return false;
+				}
+				float current = CombatPositionNavigation.CurrentYOffset;
+				float next = CombatOffsetRaisePolicy.NextShallower(current);
+				DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.AcquireOrUpdate(DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.ChestRaiseLease, next);
+				if (next >= 0f) _chestRaiseAtZero = true;
+				_lastTemporaryZeroOffsetReason = "raised-next-step";
+				return true;
+			}
+			else
+			{
 			_lastTemporaryZeroOffsetReason = "already-active";
 			return false;
+			}
 		}
 		if (!_lastChestObservation.Available)
 		{
@@ -442,7 +463,31 @@ internal sealed class OpenChestOp : FloorOperation
 		_temporaryZeroOffsetNative = native;
 		_temporaryZeroOffsetRequested = true;
 		_lastTemporaryZeroOffsetReason = "activated";
-		native.BeginTemporaryZeroOffset();
+		float currentOffset = CombatPositionNavigation.CurrentYOffset;
+		float? preferred;
+		if (_chestForceZeroFallback)
+		{
+			preferred = 0f;
+		}
+		else if (_lastChestObservation.NormalSight == CombatSight.Clear && _lastChestObservation.OffsetSight == CombatSight.Blocked && currentOffset < CombatOffsetRaisePolicy.RaiseOffset && Service.LocalPlayer is { } localPlayer)
+		{
+			preferred = CombatOffsetRaisePolicy.FindStableOffset(currentOffset, offset => CombatPositionNavigation.Sight(localPlayer.Position, _lastChestObservation.Position, offset, out _) == CombatSight.Clear) ?? 0f;
+		}
+		else
+		{
+			preferred = 0f;
+		}
+		_chestForceZeroFallback = false;
+		if (preferred.HasValue && preferred.Value < 0f)
+		{
+			_chestRaiseLeaseRequested = true;
+			DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.AcquireOnce(DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.ChestRaiseLease, preferred.Value);
+			_lastTemporaryZeroOffsetReason = "activated-raised";
+		}
+		else
+		{
+			native.BeginTemporaryZeroOffset();
+		}
 		return true;
 	}
 
@@ -453,6 +498,12 @@ internal sealed class OpenChestOp : FloorOperation
 			return;
 		}
 		_temporaryZeroOffsetRequested = false;
+		if (_chestRaiseLeaseRequested)
+		{
+			_chestRaiseLeaseRequested = false;
+			_chestRaiseAtZero = false;
+			DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.Release(DeepDungeon.Fsd.Dalamud.FixedPartyOffsetBridge.ChestRaiseLease);
+		}
 		_temporaryZeroOffsetNative?.EndTemporaryZeroOffset();
 		_temporaryZeroOffsetNative = null;
 		_lastTemporaryZeroOffsetReason = "ended";

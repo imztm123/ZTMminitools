@@ -118,6 +118,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			YAxisAdjustController yAxisController = new YAxisAdjustController(_configuration, objectTable, partyList, pluginLog);
 			yAxis = yAxisController;
 			_yAxis = yAxisController;
+			FixedPartyOffsetBridge.Register(yAxisController.AcquireTemporaryOffsetLease, yAxisController.ReleaseTemporaryZeroOffsetLease);
 			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset, ProductIdentity.ReleaseDate, _configuration.Notifications, () => _configuration.SaveNotifications());
 			_application = application;
 			_window = new FsdWindow(_application, _yAxis, () => _windowCoordinator?.ToggleFromMain());
@@ -268,6 +269,8 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void RemoveCommands()
 	{
+		if (_yAxis != null)
+			FixedPartyOffsetBridge.Unregister(_yAxis.AcquireTemporaryOffsetLease, _yAxis.ReleaseTemporaryZeroOffsetLease);
 		if (_primaryRegistered) _commandManager.RemoveHandler(ProductIdentity.Command);
 	}
 

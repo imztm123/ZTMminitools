@@ -11,7 +11,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
 internal static class DeepDungeonRunLogExporter
 {
-	private static readonly TimeSpan RecentWindow = TimeSpan.FromDays(3);
+	private static readonly TimeSpan RecentWindow = TimeSpan.FromHours(24);
 
 	public static string ExportRecentToSnapshotDirectory(string hostIdentity)
 	{
@@ -35,14 +35,19 @@ internal static class DeepDungeonRunLogExporter
 		}
 		Directory.CreateDirectory(destinationDirectory);
 		DateTime cutoffUtc = nowUtc.ToUniversalTime() - RecentWindow;
-		string[] array = (from path3 in Directory.EnumerateFiles(logDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
-			where File.GetLastWriteTimeUtc(path3) >= cutoffUtc
-			select path3).OrderBy((string path3) => Path.GetFileName(path3), StringComparer.Ordinal).ToArray();
+		string[] array = Directory.EnumerateFiles(logDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
+			.Where(path3 => File.GetLastWriteTimeUtc(path3) >= cutoffUtc)
+			.OrderByDescending(File.GetLastWriteTimeUtc)
+			.ThenByDescending(path3 => Path.GetFileName(path3), StringComparer.Ordinal)
+			.Take(2)
+			.ToArray();
 		string incidentDirectory = Path.Combine(logDirectory, "Incidents");
 		string[] incidentFiles = (Directory.Exists(incidentDirectory)
-			? (from path3 in Directory.EnumerateFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
-				where File.GetLastWriteTimeUtc(path3) >= cutoffUtc
-				select path3).OrderBy((string path3) => Path.GetFileName(path3), StringComparer.Ordinal).ToArray()
+			? Directory.EnumerateFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
+				.Where(path3 => File.GetLastWriteTimeUtc(path3) >= cutoffUtc)
+				.OrderByDescending(File.GetLastWriteTimeUtc)
+				.Take(5)
+				.ToArray()
 			: Array.Empty<string>());
 		if (array.Length == 0 && incidentFiles.Length == 0)
 		{
@@ -69,6 +74,7 @@ internal static class DeepDungeonRunLogExporter
 				using FileStream fileStream2 = new FileStream(path4, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 				fileStream2.CopyTo(destination2);
 			}
+			DeepDungeonRunRecorder.RetainIncidentExportPackages(destinationDirectory, 3);
 			return text;
 		}
 		catch

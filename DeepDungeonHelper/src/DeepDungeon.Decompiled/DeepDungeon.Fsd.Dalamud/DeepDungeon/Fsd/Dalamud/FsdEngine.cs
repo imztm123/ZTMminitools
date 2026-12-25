@@ -221,6 +221,11 @@ internal partial class FsdEngine : IDisposable
 
 	private GenericRecoveryPotionHelper? _genericRecoveryPotion;
 
+	private readonly Runtime.Floor.FixedPartyDutyController _fixedPartyDuty = new();
+	private long _lastHostUpdateTicks;
+	private long _lastSlowFrameLogTicks;
+	private int _lastOffsetSyncFloor = int.MinValue;
+
 	private AutoSprintController? _autoSprint;
 
 	private DeepDungeonScopeService? _scopeService;
@@ -1577,6 +1582,22 @@ internal partial class FsdEngine : IDisposable
 
 	public void Update(IFramework framework)
 	{
+		long frameStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+		int currentOffsetFloor = _ddHost?.Context?.Duty.Floor ?? 0;
+		if (Service.LocalPlayer is not { IsDead: false } || !_currentInDeepDungeon || currentOffsetFloor != _lastOffsetSyncFloor)
+		{
+			Utilities.DirectMovementController.StopOffsetSyncPulse();
+			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
+			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
+		}
+		_lastOffsetSyncFloor = currentOffsetFloor;
+		Utilities.DirectMovementController.TickOffsetSyncPulse(
+			Service.LocalPlayer?.Position ?? Vector3.Zero,
+			Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.Casting] || (Service.LocalPlayer?.IsCasting ?? false),
+			Movement.UserMovementInput.IsActive,
+			moveHelper.VNav.Path.IsRunning(),
+			Service.LocalPlayer?.IsDead ?? true,
+			DateTime.UtcNow);
 		_ddHost?.FloorController.BeginFrameworkUpdate();
 		_fsfScenarioIndex = GetEffectiveScenarioIndex();
 		string selectedDetailedMapScenarioKey = GetSelectedDetailedMapScenarioKey();
@@ -1650,7 +1671,10 @@ internal partial class FsdEngine : IDisposable
 		_stateObserver?.Invoke(_currentDeepDungeonState);
 		UpdateCompanionControls();
 		UpdateNotificationDeathEdge();
+		_fixedPartyDuty.Update(_ddHost?.Context);
+		long hostStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		_ddHost?.Update(framework);
+		_lastHostUpdateTicks = System.Diagnostics.Stopwatch.GetTimestamp() - hostStartTicks;
 		_camera.Update(_ddHost?.FsdActive ?? false, _ddHost?.FloorController.CameraChestPosition, DateTime.UtcNow, _ddHost?.FloorController.BossRequestsNorthCamera ?? false);
 		UpdateCompanionControls();
 		if (_detailedMapCatalogManager.ActiveRunSnapshot != null)
@@ -1688,6 +1712,7 @@ internal partial class FsdEngine : IDisposable
 		UpdateNotificationCountdown();
 		if (!flag || !_currentInDeepDungeon)
 		{
+			ReportSlowFrame(frameStartTicks);
 			return;
 		}
 		try
@@ -1698,6 +1723,27 @@ internal partial class FsdEngine : IDisposable
 		{
 			Service.Log.Error($"[FsdEngine] Error in Update: {value}");
 		}
+		ReportSlowFrame(frameStartTicks);
+	}
+
+	private void ReportSlowFrame(long frameStartTicks)
+	{
+		long elapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp() - frameStartTicks;
+		double elapsedMs = elapsedTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+		if (elapsedMs <= 50.0 || frameStartTicks - _lastSlowFrameLogTicks < System.Diagnostics.Stopwatch.Frequency * 2)
+		{
+			return;
+		}
+		_lastSlowFrameLogTicks = frameStartTicks;
+		double hostMs = _lastHostUpdateTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+		Service.Log.Warning($"[FsdEngine] slow-frame totalMs={elapsedMs:F1} hostUpdateMs={hostMs:F1} inDungeon={_currentInDeepDungeon} fixedParty={_ddHost?.Context?.FarmingPlan?.FixedParty.Enabled ?? false}");
+		_ddHost?.FloorController.RecordReplayEvent("slow-frame", new
+		{
+			totalMs = elapsedMs,
+			hostUpdateMs = hostMs,
+			inDungeon = _currentInDeepDungeon,
+			fixedParty = _ddHost?.Context?.FarmingPlan?.FixedParty.Enabled ?? false
+		});
 	}
 
 	private void RefreshDeepDungeonStateSnapshot()
@@ -1856,6 +1902,9 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
+		Utilities.DirectMovementController.StopOffsetSyncPulse();
+		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
+		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
 		DisposeNotifications();
 		FloorMapSource.Live?.Dispose();
 		_rotationControl.Reset();
@@ -1865,7 +1914,7 @@ internal partial class FsdEngine : IDisposable
 		_detailedMapCatalogManager.Dispose();
 		try
 		{
-			_ddHost?.Dispose();
+		_ddHost?.Dispose();
 		}
 		catch
 		{
@@ -1885,6 +1934,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		_dutyState = null;
 		_recoveryPotion = null;
+		_fixedPartyDuty.Dispose();
 		_antiKnockback?.Dispose();
 		_antiKnockback = null;
 		_movementSpeed?.Dispose();
@@ -1963,7 +2013,13 @@ internal partial class FsdEngine : IDisposable
 			2 => 71, 
 			_ => 21, 
 		}));
-		FsdFarmingRequest request2 = new FsdFarmingRequest(farmingMode, flag2 ? SaveUse.Prepared : SaveUse.Create, startFloor, preferences.Cycles, preferences.Infinite, new FarmingTargets(preferences.BandedEnabled == true, preferences.OpenGold, preferences.OpenSilver, preferences.OpenBronze), request, num);
+		FixedPartyOptions fixedParty = farmingMode == FarmingMode.SpeedLeveling
+			? new FixedPartyOptions(farming.SpeedLevelingFixedPartyEnabled, farming.SpeedLevelingFixedPartyRole)
+			: FixedPartyOptions.Disabled;
+		FsdFarmingRequest request2 = new FsdFarmingRequest(farmingMode, flag2 ? SaveUse.Prepared : SaveUse.Create, startFloor, preferences.Cycles, preferences.Infinite, new FarmingTargets(preferences.BandedEnabled == true, preferences.OpenGold, preferences.OpenSilver, preferences.OpenBronze), request, num)
+		{
+			FixedParty = fixedParty
+		};
 		string error;
 		return new FsdControlResult(TryStartFarming(request2, out error), error);
 	}
@@ -1971,6 +2027,12 @@ internal partial class FsdEngine : IDisposable
 	public bool TryStartFarming(FsdFarmingRequest request, out string error)
 	{
 		var (farmingMode2, saveUse2, num4, num5, infinite, farmingTargets2, fsdStartRequest2, num6) = request;
+		FixedPartyOptions fixedParty = request.FixedParty;
+		if (fixedParty.Enabled && (farmingMode2 != FarmingMode.SpeedLeveling || !Enum.IsDefined(fixedParty.Role)))
+		{
+			error = "固定队模式仅允许用于速刷练级，且身份必须为队长或队员。";
+			return false;
+		}
 		bool Hoard = farmingMode2 == FarmingMode.DeepProgression && (num6 == 1 || num6 == 2);
 		bool Gold;
 		if (Hoard)
@@ -2150,7 +2212,8 @@ internal partial class FsdEngine : IDisposable
 			StopAfterFloor = stopAfterFloor,
 			StartFloor = (num7 ?? plan.StartFloor),
 			HoldOnFailure = flag6,
-			HoldAfterClear = flag7
+			HoldAfterClear = flag7,
+			FixedParty = fixedParty
 		};
 		DutyState dutyState = _dutyState;
 		Bronze = dutyState?.IsInDuty ?? false;
@@ -2189,7 +2252,11 @@ internal partial class FsdEngine : IDisposable
 		{
 			detailedMapScenarioKey = null;
 		}
-		bool flag10 = TryStartOutsideDutyFsd(() => new FarmingScenario(session), num5, infinite, detailedMapScenarioKey, out error);
+		bool flag10 = TryStartOutsideDutyFsd(
+			() => plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Member
+				? (IScenario)new FixedPartyMemberScenario(session)
+				: new FarmingScenario(session),
+			num5, infinite, detailedMapScenarioKey, out error);
 		if (flag10)
 		{
 			ClearStalePauseFeedback();

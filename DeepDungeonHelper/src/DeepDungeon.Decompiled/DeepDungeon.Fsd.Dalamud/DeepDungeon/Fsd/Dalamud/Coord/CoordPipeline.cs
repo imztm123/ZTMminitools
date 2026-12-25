@@ -2,6 +2,8 @@
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
 using System.Collections.Generic;
 using System.Numerics;
 using DeepDungeon.Fsd.Core;
@@ -263,7 +265,10 @@ internal sealed class CoordPipeline
 			dest = dest,
 			reason = reason,
 			pos = pos,
-			head = (string)head2
+			head = (string)head2,
+			playerY = Service.LocalPlayer?.Position.Y,
+			currentYOffset = CombatPositionNavigation.CurrentYOffset,
+			navmeshReady = VNav.NavmeshReady()
 		});
 		goto IL_0495;
 		OpAuthority AuthorityFor(FloorOperation? floorOperation3)

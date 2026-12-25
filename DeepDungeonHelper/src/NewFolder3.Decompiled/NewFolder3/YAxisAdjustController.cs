@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Dalamud;
+using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Runtime;
 using FFXIVClientStructs.FFXIV.Application.Network;
 using OmenTools;
@@ -31,9 +32,7 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private const double TemporaryZeroOffsetTimeoutSeconds = 7.0;
 
-	private bool _temporaryZeroOffsetActive;
-
-	private DateTime _temporaryZeroOffsetStartedAtUtc;
+	private readonly TemporaryOffsetLeaseSet _temporaryZeroLeases = new TemporaryOffsetLeaseSet();
 
 	private long _lastPolicyRevision = -1L;
 
@@ -47,23 +46,20 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private string _overlayLabel = string.Empty;
 
+	private volatile float _appliedOffset;
+
 	internal bool TemporaryZeroOffsetActive => _temporaryZeroOffsetActive;
+
+	private bool _temporaryZeroOffsetActive => _temporaryZeroLeases.AnyActive;
 
 	internal float ActualYOffset
 	{
 		get
 		{
-			if (_temporaryZeroOffsetActive)
-			{
-				return 0f;
-			}
-			float movementYSubtract = _configuration.MovementYSubtract;
 			Hook<ZoneClient.Delegates.SendPacket> hook = _hook;
-			if (hook == null || !hook.IsEnabled || !float.IsFinite(movementYSubtract))
-			{
-				return 0f;
-			}
-			return Math.Clamp(movementYSubtract, -15f, 15f);
+			return hook != null && hook.IsEnabled
+				? TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, true)
+				: 0f;
 		}
 	}
 
@@ -81,6 +77,8 @@ internal sealed class YAxisAdjustController : IDisposable
 		ExpireTemporaryZeroOffsetIfNeeded(DateTime.UtcNow);
 		if (_temporaryZeroOffsetActive)
 		{
+			_lastPolicyRevision = state.Revision;
+			RefreshAppliedOffset();
 			return;
 		}
 		if (state.IsValid && !state.IsTransitioning && state.Revision != _lastPolicyRevision)
@@ -92,13 +90,15 @@ internal sealed class YAxisAdjustController : IDisposable
 				if (num.HasValue)
 				{
 					float num2 = num.GetValueOrDefault();
-					if (num2 != 0f && _configuration.MovementYDisableInParty && _party.Length > 1)
+					bool fixedPartyOverride = _configuration.Fsd.Farming.Mode == FarmingMode.SpeedLeveling
+						&& _configuration.Fsd.Farming.SpeedLevelingFixedPartyEnabled;
+					if (num2 != 0f && _configuration.MovementYDisableInParty && _party.Length > 1 && !fixedPartyOverride)
 					{
 						num2 = 0f;
 					}
 					if (_configuration.MovementYSubtract != num2)
 					{
-						SetOffset(num2);
+						SetOffset(num2, true);
 					}
 				}
 			}
@@ -108,21 +108,38 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	internal void BeginTemporaryZeroOffset()
 	{
-		ObjectDisposedException.ThrowIf(_disposed, this);
-		if (!_temporaryZeroOffsetActive)
-		{
-			_temporaryZeroOffsetActive = true;
-			_temporaryZeroOffsetStartedAtUtc = DateTime.UtcNow;
-		}
+		AcquireTemporaryZeroOffsetLease("chest-r5");
 	}
 
 	internal void EndTemporaryZeroOffset()
 	{
-		if (_temporaryZeroOffsetActive)
-		{
-			_temporaryZeroOffsetActive = false;
-			_temporaryZeroOffsetStartedAtUtc = default(DateTime);
-		}
+		ReleaseTemporaryZeroOffsetLease("chest-r5");
+	}
+
+	internal void AcquireTemporaryZeroOffsetLease(string lease)
+	{
+		AcquireTemporaryOffsetLease(lease, 0f);
+	}
+
+	internal void AcquireTemporaryOffsetLease(string lease, float targetOffset)
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		float previousEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
+		_temporaryZeroLeases.Acquire(lease, targetOffset, DateTime.UtcNow);
+		float newEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
+		UpdateHookState();
+		if (Math.Abs(newEffective - previousEffective) > 0.0001f)
+			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.RequestOffsetSyncPulse(previousEffective, newEffective);
+	}
+
+	internal void ReleaseTemporaryZeroOffsetLease(string lease)
+	{
+		float previousEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
+		_temporaryZeroLeases.Release(lease);
+		float newEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
+		UpdateHookState();
+		if (Math.Abs(newEffective - previousEffective) > 0.0001f)
+			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.RequestOffsetSyncPulse(previousEffective, newEffective);
 	}
 
 	internal void UpdateTemporaryZeroOffsetSafety(in DeepDungeonStateSnapshot state)
@@ -149,23 +166,26 @@ internal sealed class YAxisAdjustController : IDisposable
 			|| !state.IsInDuty
 			|| state.IsTransitioning)
 		{
-			EndTemporaryZeroOffset();
+			// Only the r5 chest lease has the old combat/death/transition safety
+			// release. Death and party-raise leases are owned and released explicitly
+			// by their controllers.
+			ReleaseTemporaryZeroOffsetLease("chest-r5");
 		}
 	}
 
 	private void ExpireTemporaryZeroOffsetIfNeeded(DateTime utcNow)
 	{
-		if (_temporaryZeroOffsetActive
-			&& (utcNow - _temporaryZeroOffsetStartedAtUtc).TotalSeconds >= TemporaryZeroOffsetTimeoutSeconds)
+		if (_temporaryZeroLeases.TryGetStarted("chest-r5", out DateTime startedAt)
+			&& (utcNow - startedAt).TotalSeconds >= TemporaryZeroOffsetTimeoutSeconds)
 		{
-			EndTemporaryZeroOffset();
+			ReleaseTemporaryZeroOffsetLease("chest-r5");
 		}
 	}
 
 	private unsafe void UpdateHookState()
 	{
-		float movementYSubtract = _configuration.MovementYSubtract;
-		if (!float.IsFinite(movementYSubtract) || Math.Abs(movementYSubtract) <= 0.0001f)
+		float effective = TemporaryOffsetLeaseSet.ComputeEffectiveOffset(_configuration.MovementYSubtract, _temporaryZeroLeases);
+		if (Math.Abs(effective) <= 0.0001f)
 		{
 			_hook?.Dispose();
 			_hook = null;
@@ -195,24 +215,32 @@ internal sealed class YAxisAdjustController : IDisposable
 				_hook?.Dispose();
 				_hook = null;
 				_unavailable = true;
-				_log.Warning("[YAxis] Could not enable movement packet adjustment: " + ex.Message);
+				_log?.Warning("[YAxis] Could not enable movement packet adjustment: " + ex.Message);
 			}
 		}
+		RefreshAppliedOffset();
+	}
+
+	private void RefreshAppliedOffset()
+	{
+		Hook<ZoneClient.Delegates.SendPacket>? hook = _hook;
+		_appliedOffset = TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, hook != null && hook.IsEnabled);
 	}
 
 	private unsafe bool OnSendPacket(ZoneClient* client, nint packet, uint a3, uint a4, bool prioritize)
 	{
 		try
 		{
-			if (!_temporaryZeroOffsetActive && packet != 0)
+			if (packet != 0)
 			{
 				int num = *(ushort*)packet;
 				if (num == UpstreamOpcode.PositionUpdateOpcode || num == UpstreamOpcode.PositionUpdateInstanceOpcode)
 				{
 					IPlayerCharacter localPlayer = _objects.LocalPlayer;
-					if (localPlayer != null)
+					float effective = _appliedOffset;
+					if (localPlayer != null && float.IsFinite(effective) && Math.Abs(effective) > 0.0001f)
 					{
-						YAxisPacketAdjustment.TryAdjust(packet, num == UpstreamOpcode.PositionUpdateInstanceOpcode, _configuration.MovementYSubtract, localPlayer.Position);
+						YAxisPacketAdjustment.TryAdjust(packet, num == UpstreamOpcode.PositionUpdateInstanceOpcode, effective, localPlayer.Position);
 					}
 				}
 			}
@@ -229,20 +257,21 @@ internal sealed class YAxisAdjustController : IDisposable
 		return _hook.Original(client, packet, a3, a4, prioritize);
 	}
 
-	private void SetOffset(float offset)
+	private void SetOffset(float offset, bool persist = false)
 	{
-		if (_temporaryZeroOffsetActive)
-		{
-			return;
-		}
+		float previousEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
 		_configuration.MovementYSubtract = Math.Clamp(offset, -15f, 15f);
-		_configuration.Save(_configuration.Fsd);
+		UpdateHookState();
+		float newEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
+		if (!_temporaryZeroOffsetActive && Math.Abs(newEffective - previousEffective) > 0.0001f)
+			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.RequestOffsetSyncPulse(previousEffective, newEffective);
+		if (persist) _configuration.Save(_configuration.Fsd);
 	}
 
 	public void DrawOverlay()
 	{
-		float movementYSubtract = _configuration.MovementYSubtract;
-		if (_disposed || !float.IsFinite(movementYSubtract) || Math.Abs(movementYSubtract) <= 0.0001f)
+		float movementYSubtract = ActualYOffset;
+		if (_disposed || !float.IsFinite(movementYSubtract))
 		{
 			return;
 		}
@@ -275,6 +304,10 @@ internal sealed class YAxisAdjustController : IDisposable
 		if (ImGui.SliderFloat("米##YAxis", ref v, -15f, 15f, "%.1f"))
 		{
 			SetOffset(v);
+		}
+		if (ImGui.IsItemDeactivatedAfterEdit())
+		{
+			_configuration.Save(_configuration.Fsd);
 		}
 		GuideTheme.DrawFill(v, -15, 15, track);
 		float start = ImGui.GetCursorPosX();
@@ -327,7 +360,8 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		if (!_disposed)
 		{
-			EndTemporaryZeroOffset();
+			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.StopOffsetSyncPulse();
+			_temporaryZeroLeases.Clear();
 			_hook?.Dispose();
 			_hook = null;
 			_disposed = true;

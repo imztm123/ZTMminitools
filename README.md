@@ -24,10 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.1.5
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.5.zip)
-- 最近修改日期：2026-12-24
-- 1.0.1.5 更新：修复非零高度偏移战斗拉扯脱困与临时冷却切怪，保持当前偏移不归零；新增可达门洞/走廊锚点、耗尽收敛与 DoT 不中断拉扯，高优先级抢占/死亡/切层安全清理，降低贴门框导航失败与重复目标扫描。
+- 当前版本：v1.0.1.6
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.1.6.zip)
+- 最近修改日期：2026-12-25
+- 1.0.1.6 更新：固定队 ContentId 握手与手动进本接管、四宫统一偏移细扫/补退与安全同步脉冲、Boss 兜圈暂停加速、U 宫大漩涡/亚灵体/精英怪策略、日志自动清理与精简。`n- 1.0.1.5 更新：修复非零高度偏移战斗拉扯脱困与临时冷却切怪，保持当前偏移不归零；新增可达门洞/走廊锚点、耗尽收敛与 DoT 不中断拉扯，高优先级抢占/死亡/切层安全清理，降低贴门框导航失败与重复目标扫描。
 - 外部依赖与预编译 DLL 的处理说明：[DeepDungeonHelper/src/libs/README.md](DeepDungeonHelper/src/libs/README.md)
 
 ## 说明

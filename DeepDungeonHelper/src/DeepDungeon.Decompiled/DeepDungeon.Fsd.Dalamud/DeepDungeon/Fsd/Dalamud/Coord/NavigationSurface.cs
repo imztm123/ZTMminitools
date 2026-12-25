@@ -136,6 +136,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 	private bool _lastForcedMovement;
 
 	private Vector3? _lastFramePlayerPosition;
+	private DateTime _lastFrameSampleUtc;
 
 	private Vector3? _watchdogRetreatPoint;
 
@@ -831,11 +832,24 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 				{
 					_correctionGuard.Reset();
 				}
+				Vector3 previous = _lastFramePlayerPosition ?? playerPos;
+				Vector3 delta = playerPos - previous;
+				double distance2d = Math.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
+				double dtMs = _lastFrameSampleUtc == default ? -1.0 : (utcNow - _lastFrameSampleUtc).TotalMilliseconds;
 				_record("coord-continuation-dropped", new
 				{
 					reason,
 					player = Position(playerPos),
-					previous = _lastFramePlayerPosition.HasValue ? Position(_lastFramePlayerPosition.Value) : null,
+					previous = _lastFramePlayerPosition.HasValue ? Position(previous) : null,
+					delta,
+					distance2d,
+					distance3d = delta.Length(),
+					dtMs,
+					routeSource = _route?.Reason ?? (_direct.Enabled ? "direct" : (_pendingPlan != null ? "pending-plan" : "none")),
+					callerTag = "NavigationSurface.NavigateCore",
+					currentYOffset = CombatPositionNavigation.CurrentYOffset,
+					directEnabled = _direct.Enabled,
+					pendingPlan = _pendingPlan != null,
 					planId = _adoptedPlanId,
 					followIndex = _follower.Index
 				});
@@ -845,6 +859,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		_lastMovementLocked = _observed.MovementLocked;
 		_lastForcedMovement = _observed.ForcedMovement;
 		_lastFramePlayerPosition = playerPos;
+		_lastFrameSampleUtc = utcNow;
 	}
 
 	private bool IsContinuationGeometryValid(Vector3 playerPos)

@@ -158,6 +158,10 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
+		if (IsFixedPartyMember())
+		{
+			return false;
+		}
 		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
@@ -216,6 +220,10 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryDispatchFloorStone(byte stoneId, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose)
 	{
+		if (IsFixedPartyMember())
+		{
+			return false;
+		}
 		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, ToOrthosStonePurpose(purpose), _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
@@ -248,6 +256,17 @@ internal sealed class FloorItemExecutor : IDisposable
 	}
 
 	public unsafe FloorItemUseResolution? ResolvePending(InstanceContentDeepDungeon* dd)
+	{
+		return ResolvePendingCore(dd);
+	}
+
+	private bool IsFixedPartyMember()
+	{
+		FarmingPlan? plan = _ctx?.FarmingPlan;
+		return plan != null && plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Member;
+	}
+
+	private unsafe FloorItemUseResolution? ResolvePendingCore(InstanceContentDeepDungeon* dd)
 	{
 		PendingFloorItemUse pending = Session.Pending;
 		if (pending == null)

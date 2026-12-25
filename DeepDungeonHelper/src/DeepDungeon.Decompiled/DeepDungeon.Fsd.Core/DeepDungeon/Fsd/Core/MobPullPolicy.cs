@@ -1,4 +1,6 @@
 #nullable enable
+using System;
+using System.Linq;
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -6,7 +8,19 @@ namespace DeepDungeon.Fsd.Core;
 
 public static class MobPullPolicy
 {
-	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId)
+	private static readonly string[] EurekaOrthosExcludedNames = { "美拉西迪亚复制体", "亚灵智慧之灵", "拉米亚女王" };
+
+	public static bool IsEurekaOrthosExcludedName(string? name)
+	{
+		if (string.IsNullOrWhiteSpace(name))
+		{
+			return false;
+		}
+		string trimmed = name.Trim();
+		return EurekaOrthosExcludedNames.Any(excluded => string.Equals(excluded, trimmed, StringComparison.Ordinal));
+	}
+
+	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId, string? name = null)
 	{
 		if (mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling)
 		{
@@ -14,6 +28,7 @@ public static class MobPullPolicy
 		}
 		return dungeonId switch
 		{
+			3u when IsEurekaOrthosExcludedName(name) => false,
 			1u => !IsPotdHighRisk(floor, nameId), 
 			2u => nameId != 7584, 
 			4u => !IsPtHighRisk(floor, nameId), 

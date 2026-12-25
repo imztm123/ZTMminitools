@@ -259,9 +259,11 @@ public sealed class SpeedLevelingModeTests
 		foreach (uint dungeonId in new[] { 1u, 2u, 3u })
 		{
 			Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dungeonId, 11u, FarmingMode.SpeedLeveling));
-			Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dungeonId, 12u, FarmingMode.SpeedLeveling));
 			Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dungeonId, 15u, FarmingMode.SpeedLeveling));
 		}
+		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(1u, 12u, FarmingMode.SpeedLeveling));
+		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(2u, 12u, FarmingMode.SpeedLeveling));
+		Assert.True(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(3u, 12u, FarmingMode.SpeedLeveling));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(4u, 12u, FarmingMode.SpeedLeveling));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(4u, 15u, FarmingMode.SpeedLeveling));
 		Assert.True(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(3u, 2u));
@@ -394,7 +396,7 @@ public sealed class SpeedLevelingModeTests
 		Assert.Equal(0, EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(3u, all, 0, anyDemicloneConfirmed: true, hasPending: false, friendlyDemiclonePresent: false, _ => false));
 		Assert.Equal(0, EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(3u, all, 0, anyDemicloneConfirmed: false, hasPending: true, friendlyDemiclonePresent: false, _ => false));
 		Assert.Equal(0, EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(3u, all, 0, anyDemicloneConfirmed: false, hasPending: false, friendlyDemiclonePresent: true, _ => false));
-		Assert.True(EurekaOrthosPolicy.AllowsAutomaticStone(3u, EurekaOrthosPolicy.DemicloneDoga, EurekaOrthosStonePurpose.SpeedLevelingDemiclone, FarmingMode.SpeedLeveling));
+		Assert.False(EurekaOrthosPolicy.AllowsAutomaticStone(3u, EurekaOrthosPolicy.DemicloneDoga, EurekaOrthosStonePurpose.SpeedLevelingDemiclone, FarmingMode.SpeedLeveling));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticStone(3u, EurekaOrthosPolicy.DemicloneDoga, EurekaOrthosStonePurpose.SpeedLevelingDemiclone, FarmingMode.DeepProgression));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticStone(3u, EurekaOrthosPolicy.DemicloneDoga, EurekaOrthosStonePurpose.SpeedLevelingDemiclone));
 		Assert.True(EurekaOrthosPolicy.AllowsAutomaticStone(3u, EurekaOrthosPolicy.DemicloneDoga, EurekaOrthosStonePurpose.BossDemiclone));

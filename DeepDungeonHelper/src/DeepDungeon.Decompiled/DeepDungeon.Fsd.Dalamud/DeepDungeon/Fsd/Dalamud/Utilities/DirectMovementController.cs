@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Dalamud.Game.ClientState.Objects.SubKinds;
+using DeepDungeon.Fsd.Core;
 using Dalamud.Hooking;
 using FFXIVClientStructs.Expansion.FFXIV.Client.Game;
 using FFXIVClientStructs.Expansion.FFXIV.Client.Game.Control;
@@ -661,6 +662,88 @@ public sealed class DirectMovementController : IDisposable
 	public Action? AfterWalkInput { get; set; }
 
 	public static string? ActiveOwner => Current?.Name;
+	public const string OffsetSyncPulseOwner = "offset:sync-pulse";
+	private static readonly object OffsetPulseGate = new();
+	private static DirectMovementController? offsetPulse;
+	private static DateTime offsetPulseStartedUtc;
+	private static int offsetPulseFrames;
+	private static Vector3 offsetPulseStart;
+	private static float offsetPulsePrevious = float.NaN;
+	private static float offsetPulseNext = float.NaN;
+	private static DateTime _lastOffsetSyncPulseUtc;
+	private static DateTime offsetPulseRequestedUtc;
+	private static Vector3 offsetPulseRequestPos;
+	private static bool offsetPulseRequestPosCaptured;
+	private static readonly OffsetSyncPulseMachine OffsetPulseMachine = new();
+
+	public static bool IsOffsetSyncPulseActive => offsetPulse != null && offsetPulse.Enabled;
+
+	public static void RequestOffsetSyncPulse(float previousEffective, float newEffective)
+	{
+		lock (OffsetPulseGate) OffsetPulseMachine.Request(previousEffective, newEffective, DateTime.UtcNow);
+	}
+
+	/// <summary>Must be called on the main framework update thread.</summary>
+	public static void TickOffsetSyncPulse(Vector3 playerPos, bool isCasting, bool manualInput, bool pathActive, bool playerDead, DateTime nowUtc)
+	{
+		lock (OffsetPulseGate)
+		{
+			bool ownerConflict = ActiveOwner != null && ActiveOwner != OffsetSyncPulseOwner;
+			OffsetSyncPulseTickAction action = OffsetPulseMachine.Tick(playerPos, isCasting, manualInput, pathActive, ownerConflict, playerDead, nowUtc);
+			if (action == OffsetSyncPulseTickAction.Start)
+			{
+				if (ActiveOwner == null && InputHooksReady)
+				{
+					BossKiteSpeedPauseBridge.Acquire(BossKiteSpeedPauseBridge.OffsetSyncSpeedLease);
+					DirectMovementController? pulse = null;
+					try
+					{
+						float rotation = Service.LocalPlayer?.Rotation ?? 0f;
+						Vector3 forward = new Vector3(MathF.Sin(rotation), 0f, MathF.Cos(rotation));
+						pulse = new DirectMovementController(OffsetSyncPulseOwner) { CancelOnManualInput = true };
+						pulse.DesiredPosition = playerPos + forward * (OffsetSyncPulsePolicy.MaxPulseDistance * 0.5f);
+						pulse.Enabled = true;
+						offsetPulse = pulse;
+						offsetPulseStartedUtc = nowUtc;
+						offsetPulseFrames = 0;
+						offsetPulseStart = playerPos;
+						_lastOffsetSyncPulseUtc = nowUtc;
+					}
+					catch (Exception ex)
+					{
+						Service.Log.Warning("[OffsetSyncPulse] start failed: " + ex.Message);
+						try { pulse?.Dispose(); } catch { }
+						BossKiteSpeedPauseBridge.Release(BossKiteSpeedPauseBridge.OffsetSyncSpeedLease);
+						OffsetPulseMachine.Stop();
+					}
+				}
+				else
+				{
+					OffsetPulseMachine.Stop();
+				}
+			}
+			else if (action == OffsetSyncPulseTickAction.Stop)
+			{
+				StopOffsetSyncPulse();
+			}
+		}
+	}
+
+	public static void StopOffsetSyncPulse()
+	{
+		lock (OffsetPulseGate)
+		{
+			OffsetPulseMachine.Stop();
+			DirectMovementController? pulse = offsetPulse;
+			offsetPulse = null;
+			if (pulse != null)
+			{
+				try { pulse.Enabled = false; }
+				finally { try { pulse.Dispose(); } catch { } }
+			}
+			BossKiteSpeedPauseBridge.Release(BossKiteSpeedPauseBridge.OffsetSyncSpeedLease);
+		}
+	}
 
 	public static bool InputHooksReady => backend != null;
 
@@ -726,7 +809,14 @@ public sealed class DirectMovementController : IDisposable
 			DirectMovementController current = Current;
 			if (current != null && current != this)
 			{
-				throw new InvalidOperationException("Direct movement is owned by " + current.Name + ".");
+				if (current.Name == OffsetSyncPulseOwner)
+				{
+					StopOffsetSyncPulse();
+				}
+				else
+				{
+					throw new InvalidOperationException("Direct movement is owned by " + current.Name + ".");
+				}
 			}
 			EnsureBackend();
 			owner = this;
