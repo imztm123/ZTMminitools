@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.8.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.8.zip",
-        "LastUpdate": "1798224983",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.9.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.9.zip",
+        "LastUpdate": "1798227131",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.1.8",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.8.zip",
-        "Changelog": "稳定更新（仅作优化，未改动底层 Hook 与核心机制）：1）大房间门洞拉扯扩搜至 95m 并带最近门洞提前终止，避免大房间（如 U 宫）从远侧墙角找不到门洞而在厚地板里原地绕圈；2）奔向门洞途中不再因目标位移 3.5m 提前打断拉扯，且对 >40m 远门洞按路程自适应放宽单锚点超时（最高 16s），不开加速/疾跑冷却时也不会半路中断；3）新增窄门洞单格可走吸附兜底，防止碰撞偏窄门洞漏选；4）负偏移下攻击站位搜索增加 1.5s 硬上限，彻底消除贴墙角长时间僵直不动作。",
+        "AssemblyVersion": "1.0.1.9",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.9.zip",
+        "Changelog": "效率与稳定性优化：1）优化拉扯落点选择，优先直奔房间连接通道中段（地板最薄位置），减少在多门洞房间外沿来回折返；2）优化通道等待节奏，怪物向通道移动期间自适应等待进位，尽量保持深层偏移安全击杀；3）优化开怪与偏移步进切换衔接，减少厚地板房间内的原地停顿，整体探索与清怪更流畅。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

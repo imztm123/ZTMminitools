@@ -87,6 +87,7 @@ internal sealed class CombatPullRecoveryState
 	public int AnchorIndex { get; private set; }
 	public DateTime PullStartedAtUtc { get; private set; }
 	public DateTime AnchorStartedAtUtc { get; private set; }
+	public DateTime AnchorArrivedAtUtc { get; private set; }
 	public DateTime AnchorDwellUntilUtc { get; private set; }
 	public DateTime NextProbeAtUtc { get; private set; }
 	public bool SuppressAttackSuspendedReset { get; set; }
@@ -244,6 +245,7 @@ internal sealed class CombatPullRecoveryState
 		AnchorIndex = 0;
 		PullStartedAtUtc = now;
 		AnchorStartedAtUtc = now;
+		AnchorArrivedAtUtc = default;
 		AnchorDwellUntilUtc = default;
 		NextProbeAtUtc = now + ProbeInterval;
 		Phase = CombatPullPhase.Pulling;
@@ -330,6 +332,7 @@ internal sealed class CombatPullRecoveryState
 		if (result == CombatPullNavigationResult.Arrived)
 		{
 			Phase = CombatPullPhase.WaitingAtAnchor;
+			AnchorArrivedAtUtc = now;
 			AnchorDwellUntilUtc = now + AnchorDwellAfterArrival;
 			return CombatPullNavigationAction.Arrived;
 		}
@@ -398,6 +401,30 @@ internal sealed class CombatPullRecoveryState
 		_wasAttackSearching = false;
 	}
 
+	internal bool TryExtendAnchorDwell(DateTime now, TimeSpan extension, TimeSpan maxTotalDwell)
+	{
+		if (Phase != CombatPullPhase.WaitingAtAnchor || AnchorArrivedAtUtc == default)
+		{
+			return false;
+		}
+		if (now - AnchorArrivedAtUtc >= maxTotalDwell)
+		{
+			return false;
+		}
+		DateTime cap = AnchorArrivedAtUtc + maxTotalDwell;
+		DateTime next = now + extension;
+		if (next > cap)
+		{
+			next = cap;
+		}
+		if (next <= AnchorDwellUntilUtc)
+		{
+			return false;
+		}
+		AnchorDwellUntilUtc = next;
+		return true;
+	}
+
 	internal TimeSpan EffectiveAnchorTimeout()
 	{
 		if (TryGetCurrentAnchor(out CombatPullAnchor anchor)
@@ -419,6 +446,7 @@ internal sealed class CombatPullRecoveryState
 		}
 		AnchorIndex++;
 		AnchorStartedAtUtc = now;
+		AnchorArrivedAtUtc = default;
 		AnchorDwellUntilUtc = default;
 		NextProbeAtUtc = now + ProbeInterval;
 		Phase = CombatPullPhase.Pulling;
@@ -434,6 +462,7 @@ internal sealed class CombatPullRecoveryState
 		_anchors = new List<CombatPullAnchor>();
 		PullStartedAtUtc = default;
 		AnchorStartedAtUtc = default;
+		AnchorArrivedAtUtc = default;
 		AnchorDwellUntilUtc = default;
 		NextProbeAtUtc = default;
 		ResetAttackBlocked();

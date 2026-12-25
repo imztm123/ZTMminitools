@@ -34,6 +34,8 @@ internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 
 	internal List<DoorAnchor> OpenDoorAnchors { get; } = new List<DoorAnchor>();
 
+	internal List<DoorAnchor> OpenCorridorMidpoints { get; } = new List<DoorAnchor>();
+
 	internal List<PassageSearchPoint> PassageObservationPoints { get; } = new List<PassageSearchPoint>();
 
 	public int Width { get; }
@@ -111,6 +113,7 @@ internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 			}
 		}
 		OpenDoorAnchors.AddRange(CollectOpenDoorAnchors(map.Doors, map.Centers, RoomFlags));
+		OpenCorridorMidpoints.AddRange(CollectOpenCorridorMidpoints(map.Doors, map.Centers, RoomFlags));
 		FloorMap.Door[] doors = map.Doors;
 		for (int j = 0; j < doors.Length; j++)
 		{
@@ -159,6 +162,72 @@ internal sealed class NavBitmap : INavigationGrid, INavigationTerrain
 			}
 		}
 		return anchors;
+	}
+
+	internal static List<DoorAnchor> CollectOpenCorridorMidpoints(
+		FloorMap.Door[] doors,
+		Vector3?[] centers,
+		ushort[] roomFlags)
+	{
+		const ushort connN = (ushort)InstanceContentDeepDungeon.RoomFlags.ConnectionN;
+		const ushort connS = (ushort)InstanceContentDeepDungeon.RoomFlags.ConnectionS;
+		const ushort connW = (ushort)InstanceContentDeepDungeon.RoomFlags.ConnectionW;
+		const ushort connE = (ushort)InstanceContentDeepDungeon.RoomFlags.ConnectionE;
+		List<DoorAnchor> midpoints = new List<DoorAnchor>();
+		int limit = Math.Min(roomFlags.Length, Math.Min(centers.Length, 25));
+		for (int a = 0; a < limit; a++)
+		{
+			if (!centers[a].HasValue)
+			{
+				continue;
+			}
+			int col = a % 5;
+			int row = a / 5;
+			if (col < 4 && a + 1 < limit
+				&& (roomFlags[a] & connE) != 0
+				&& (roomFlags[a + 1] & connW) != 0
+				&& centers[a + 1].HasValue)
+			{
+				midpoints.Add(new DoorAnchor(a, ComputeCorridorMidpoint(doors, centers[a]!.Value, centers[a + 1]!.Value, a, connE, a + 1, connW)));
+			}
+			if (row < 4 && a + 5 < limit
+				&& (roomFlags[a] & connS) != 0
+				&& (roomFlags[a + 5] & connN) != 0
+				&& centers[a + 5].HasValue)
+			{
+				midpoints.Add(new DoorAnchor(a, ComputeCorridorMidpoint(doors, centers[a]!.Value, centers[a + 5]!.Value, a, connS, a + 5, connN)));
+			}
+		}
+		return midpoints;
+	}
+
+	private static Vector3 ComputeCorridorMidpoint(
+		FloorMap.Door[] doors,
+		Vector3 centerA,
+		Vector3 centerB,
+		int cellA,
+		ushort connA,
+		int cellB,
+		ushort connB)
+	{
+		Vector3? doorA = null;
+		Vector3? doorB = null;
+		foreach (FloorMap.Door door in doors)
+		{
+			if (!doorA.HasValue && door.Cell == cellA && door.Connection == connA)
+			{
+				doorA = new Vector3(door.Box.M41, centerA.Y, door.Box.M43);
+			}
+			else if (!doorB.HasValue && door.Cell == cellB && door.Connection == connB)
+			{
+				doorB = new Vector3(door.Box.M41, centerB.Y, door.Box.M43);
+			}
+		}
+		if (doorA.HasValue && doorB.HasValue)
+		{
+			return (doorA.Value + doorB.Value) * 0.5f;
+		}
+		return (centerA + centerB) * 0.5f;
 	}
 
 	internal unsafe bool Matches(FloorMapKey? key, InstanceContentDeepDungeon* dd)

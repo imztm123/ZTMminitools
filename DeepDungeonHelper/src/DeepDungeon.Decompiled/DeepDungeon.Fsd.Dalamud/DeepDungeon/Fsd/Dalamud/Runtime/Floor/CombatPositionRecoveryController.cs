@@ -49,6 +49,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private float _combatLeaseTarget;
 	private float _combatBaseOffset;
 	private CombatOffsetLeasePhase _combatRaisePhase;
+	private bool _suppressLeaseReleaseOnSuspend;
 	private DateTime _offsetRegionSearchStartedAtUtc;
 	private ulong _offsetRegionSearchTargetId;
 
@@ -68,10 +69,13 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	internal void Suspend()
 	{
-		ReleaseCombatRaise();
+		if (!_suppressLeaseReleaseOnSuspend)
+		{
+			ReleaseCombatRaise();
+			_suspended = true;
+		}
 		_offsetRegionSearchStartedAtUtc = default;
 		_offsetRegionSearchTargetId = 0uL;
-		_suspended = true;
 		_hadAttackOpportunity = (_wasDriving = false);
 		_pullRecovery.HandleAttackSuspended();
 	}
@@ -279,8 +283,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		if (CombatOffsetRaisePolicy.ShouldReleasePullAggroLease(_combatRaisePhase, targetAggroed, targetHpDropped))
 		{
 			ReleaseCombatRaise();
-			surface.AttackRegion.ClearRejected();
-			surface.CancelAttack(gameObjectId);
+			CancelAttackPreservingLease(surface, gameObjectId);
 			ResetAttackRecoveryTimers(gameObjectId);
 			_hp = target.CurrentHp;
 			_lastUpdate = now;
@@ -298,10 +301,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			&& CombatPositionNavigation.CheckAttack(player, targetPosition, range, _combatBaseOffset, 0f, 0f).Allowed)
 		{
 			ReleaseCombatRaise();
-			surface.AttackRegion.ClearRejected();
-			surface.CancelAttack(gameObjectId);
+			CancelAttackPreservingLease(surface, gameObjectId);
 			ResetAttackRecoveryTimers(gameObjectId);
-			Service.Log.Info($"[FixedParty] combat fallback-kill returned to deep offset={_combatBaseOffset:F1}");
+			Service.Log?.Info($"[FixedParty] combat fallback-kill returned to deep offset={_combatBaseOffset:F1}");
 		}
 		if (_pullRecovery.Phase != CombatPullPhase.Idle && _pullRecovery.TargetId == gameObjectId)
 		{
@@ -685,11 +687,18 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 		bool hasOpenDoorAnchor = _pullRecovery.TryGetCurrentAnchor(out CombatPullAnchor currentAnchor)
 			&& string.Equals(currentAnchor.Kind, "open-door", StringComparison.Ordinal);
-		bool stillWalkingToDoor = hasOpenDoorAnchor
-			&& _pullRecovery.Phase == CombatPullPhase.Pulling
-			&& XZDistance(player, currentAnchor.Position) > CombatPullRecoveryState.AnchorArrivalRadius + 0.5f;
+		if (hasOpenDoorAnchor
+			&& _pullRecovery.Phase == CombatPullPhase.WaitingAtAnchor
+			&& now + TimeSpan.FromMilliseconds(200) >= _pullRecovery.AnchorDwellUntilUtc
+			&& XZDistance(targetPosition, origin) >= CombatOffsetRaisePolicy.PullStationaryDriftThreshold
+			&& XZDistance(targetPosition, player) > 5.0f)
+		{
+			_pullRecovery.TryExtendAnchorDwell(now, TimeSpan.FromMilliseconds(1000), TimeSpan.FromMilliseconds(4500));
+		}
+		bool suppressPrematureDrift = hasOpenDoorAnchor
+			&& (_pullRecovery.Phase == CombatPullPhase.Pulling || _pullRecovery.Phase == CombatPullPhase.WaitingAtAnchor);
 		CombatPullTickAction action = _pullRecovery.Tick(
-			stillWalkingToDoor ? origin : targetPosition,
+			suppressPrematureDrift ? origin : targetPosition,
 			() => surface.ProbeAttackStand(player, targetPosition, range),
 			now);
 		switch (action)
@@ -1045,7 +1054,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_combatBaseOffset = 0f;
 			_combatRaisePhase = CombatOffsetLeasePhase.None;
 			FixedPartyOffsetBridge.Release(FixedPartyOffsetBridge.CombatRaiseLease);
-			Service.Log.Info($"[FixedParty] combat raise-offset lease released phase={previousPhase}");
+			Service.Log?.Info($"[FixedParty] combat raise-offset lease released phase={previousPhase}");
 		}
 	}
 
@@ -1075,9 +1084,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		_combatLeaseTarget = scanned.Value;
 		_combatRaisePhase = phase;
 		FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-		Service.Log.Info($"[FixedParty] combat raise-offset lease acquired phase={phase} reason={reason} target={_combatLeaseTarget:F1} from={_combatBaseOffset:F1}");
-		surface.AttackRegion.ClearRejected();
-		surface.CancelAttack(_id);
+		Service.Log?.Info($"[FixedParty] combat raise-offset lease acquired phase={phase} reason={reason} target={_combatLeaseTarget:F1} from={_combatBaseOffset:F1}");
+		CancelAttackPreservingLease(surface, _id);
 		ResetAttackRecoveryTimers(_id);
 		return true;
 	}
@@ -1090,10 +1098,27 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			: CombatOffsetRaisePolicy.NextShallower(_combatLeaseTarget);
 		_combatLeaseTarget = next;
 		FixedPartyOffsetBridge.AcquireOrUpdate(FixedPartyOffsetBridge.CombatRaiseLease, _combatLeaseTarget);
-		Service.Log.Info($"[FixedParty] combat raise-offset step phase={_combatRaisePhase} reason={reason} from={previousOffset:F1} target={_combatLeaseTarget:F1}");
-		surface.AttackRegion.ClearRejected();
-		surface.CancelAttack(_id);
+		Service.Log?.Info($"[FixedParty] combat raise-offset step phase={_combatRaisePhase} reason={reason} from={previousOffset:F1} target={_combatLeaseTarget:F1}");
+		CancelAttackPreservingLease(surface, _id);
 		ResetAttackRecoveryTimers(_id);
+	}
+
+	private void CancelAttackPreservingLease(NavigationSurface surface, ulong targetId)
+	{
+		bool previousLeaseSuppress = _suppressLeaseReleaseOnSuspend;
+		bool previousPullSuppress = _pullRecovery.SuppressAttackSuspendedReset;
+		_suppressLeaseReleaseOnSuspend = true;
+		_pullRecovery.SuppressAttackSuspendedReset = true;
+		try
+		{
+			surface.AttackRegion.ClearRejected();
+			surface.CancelAttack(targetId);
+		}
+		finally
+		{
+			_suppressLeaseReleaseOnSuspend = previousLeaseSuppress;
+			_pullRecovery.SuppressAttackSuspendedReset = previousPullSuppress;
+		}
 	}
 
 	private bool TryEnterFallbackKillOnPullExhausted(

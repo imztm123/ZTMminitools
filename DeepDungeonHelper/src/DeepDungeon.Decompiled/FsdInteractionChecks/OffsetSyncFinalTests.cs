@@ -321,5 +321,94 @@ public sealed class OffsetSyncFinalTests
 			new[] { new DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor(new Vector3(15f, 0f, 0f), 15f, 10f, "open-door", -1, 13) },
 			t0));
 		Assert.Equal(TimeSpan.FromSeconds(8.0), state.EffectiveAnchorTimeout());
+
+		// Dwell extension works up to maxTotalDwell and stops cleanly at the cap.
+		Assert.Equal(DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullNavigationAction.Arrived, state.ObserveAnchorNavigation(DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullNavigationResult.Arrived, t0.AddSeconds(1.0)));
+		Assert.True(state.TryExtendAnchorDwell(t0.AddSeconds(2.4), TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(4.5)));
+		Assert.Equal(t0.AddSeconds(3.4), state.AnchorDwellUntilUtc);
+		Assert.True(state.TryExtendAnchorDwell(t0.AddSeconds(5.0), TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(4.5)));
+		Assert.Equal(t0.AddSeconds(5.5), state.AnchorDwellUntilUtc);
+		Assert.False(state.TryExtendAnchorDwell(t0.AddSeconds(5.5), TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(4.5)));
+	}
+
+	[Fact]
+	public void Corridor_midpoints_target_middle_of_connecting_corridor_and_outrank_outer_door_rims()
+	{
+		Vector3?[] centers = new Vector3?[25];
+		centers[3] = new Vector3(364f, 0f, -428f);
+		centers[8] = new Vector3(364f, 0f, -364f);
+		centers[9] = new Vector3(428f, 0f, -364f);
+		ushort[] flags = new ushort[25];
+		const ushort connN = (ushort)FFXIVClientStructs.FFXIV.Client.Game.InstanceContent.InstanceContentDeepDungeon.RoomFlags.ConnectionN;
+		const ushort connS = (ushort)FFXIVClientStructs.FFXIV.Client.Game.InstanceContent.InstanceContentDeepDungeon.RoomFlags.ConnectionS;
+		const ushort connW = (ushort)FFXIVClientStructs.FFXIV.Client.Game.InstanceContent.InstanceContentDeepDungeon.RoomFlags.ConnectionW;
+		const ushort connE = (ushort)FFXIVClientStructs.FFXIV.Client.Game.InstanceContent.InstanceContentDeepDungeon.RoomFlags.ConnectionE;
+		flags[3] = connS;
+		flags[8] = (ushort)(connN | connE);
+		flags[9] = connW;
+		DeepDungeon.Fsd.Dalamud.Map.FloorMap.Door[] doors =
+		{
+			new(8, connE, Matrix4x4.CreateTranslation(383f, 0f, -364f)),
+			new(9, connW, Matrix4x4.CreateTranslation(409f, 0f, -364f)),
+			new(8, connN, Matrix4x4.CreateTranslation(364f, 0f, -383f)),
+		};
+		List<DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor> mids =
+			DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.CollectOpenCorridorMidpoints(doors, centers, flags);
+		Assert.Equal(2, mids.Count);
+		Assert.Contains(mids, m => MathF.Abs(m.Pos.X - 364f) < 0.01f && MathF.Abs(m.Pos.Z - (-396f)) < 0.01f);
+		Assert.Contains(mids, m => MathF.Abs(m.Pos.X - 396f) < 0.01f && MathF.Abs(m.Pos.Z - (-364f)) < 0.01f);
+
+		// Anchor selector prefers the corridor midpoint (cell 80 = 20m) over the outer door mouth (cell 40 = 10m).
+		const float pixel = 0.25f;
+		List<DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor> selected =
+			DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchorSelector.Select(
+				120, 11, pixel,
+				(x, y) => x >= 0 && x < 120 && y >= 0 && y < 11,
+				p => ((int)MathF.Round(p.X / pixel), (int)MathF.Round(p.Z / pixel)),
+				(x, y) => new Vector3(x * pixel, 0f, y * pixel),
+				Array.Empty<(int Room, Vector3 Pos)>(),
+				new[] { new DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor(8, new Vector3(40 * pixel, 0f, 5 * pixel)) },
+				new Vector3(10 * pixel, 0f, 5 * pixel),
+				new Vector3(18 * pixel, 0f, 5 * pixel),
+				null,
+				new[] { new DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor(8, new Vector3(80 * pixel, 0f, 5 * pixel)) });
+		Assert.NotEmpty(selected);
+		Assert.Equal("open-door", selected[0].Kind);
+		Assert.Equal(80 * pixel, selected[0].Position.X, 3);
+	}
+
+	[Fact]
+	public void Internal_suspend_guard_preserves_combat_raise_lease_while_external_suspend_releases_it()
+	{
+		int releaseCount = 0;
+		Action<string, float> acquire = (_, _) => { };
+		Action<string> release = _ => releaseCount++;
+		FixedPartyOffsetBridge.Register(acquire, release);
+		try
+		{
+			var controller = new DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPositionRecoveryController(
+				null!, null!, null, null!, _ => { }, (_, _) => { });
+			FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, -3.2f);
+			var leaseField = typeof(DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPositionRecoveryController)
+				.GetField("_combatRaiseLease", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+			var suppressField = typeof(DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPositionRecoveryController)
+				.GetField("_suppressLeaseReleaseOnSuspend", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+			leaseField.SetValue(controller, true);
+			suppressField.SetValue(controller, true);
+
+			controller.Suspend();
+			Assert.True((bool)leaseField.GetValue(controller)!);
+			Assert.Equal(0, releaseCount);
+
+			suppressField.SetValue(controller, false);
+			controller.Suspend();
+			Assert.False((bool)leaseField.GetValue(controller)!);
+			Assert.Equal(1, releaseCount);
+		}
+		finally
+		{
+			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
+			FixedPartyOffsetBridge.Unregister(acquire, release);
+		}
 	}
 }

@@ -43,7 +43,8 @@ internal static class CombatPullAnchorSelector
 			map.OpenDoorAnchors,
 			player,
 			target,
-			triedAnchors);
+			triedAnchors,
+			map.OpenCorridorMidpoints);
 	}
 
 	internal static List<CombatPullAnchor> Select(
@@ -57,7 +58,8 @@ internal static class CombatPullAnchorSelector
 		IReadOnlyList<NavBitmap.DoorAnchor> openDoorAnchors,
 		Vector3 player,
 		Vector3 target,
-		IReadOnlyList<Vector3>? triedAnchors = null)
+		IReadOnlyList<Vector3>? triedAnchors = null,
+		IReadOnlyList<NavBitmap.DoorAnchor>? openCorridorMidpoints = null)
 	{
 		List<CombatPullAnchor> result = new List<CombatPullAnchor>();
 		if (width <= 0 || height <= 0 || pixelSize <= 0f || isFree == null || worldToGrid == null || gridToWorld == null)
@@ -117,10 +119,37 @@ internal static class CombatPullAnchorSelector
 			}
 		}
 
-		// Open doors are the strongest corridor anchors: they are already opened
-		// by the live room graph and are never painted as closed doors.
+		// Prefer corridor midpoints (the thin-floor middle between two connected rooms)
+		// over outer door mouths so we pull mobs deep into the thin corridor instead of
+		// bouncing between doorway rims. Fall back to open-door mouths when midpoints
+		// are absent or unreachable.
 		float path = 0f;
 		float targetDistance = 0f;
+		if (openCorridorMidpoints != null && openCorridorMidpoints.Count > 0)
+		{
+			CollectDoorAnchors(
+				result, openCorridorMidpoints, isFree, worldToGrid, gridToWorld, distance,
+				width, height, target, triedAnchors, maxPath, MaxTargetDistanceMeters, snapRadius: 12);
+			if (result.Count > 0)
+			{
+				Sort(result);
+				return TakeMax(result);
+			}
+			float[] extendedMidDistance = BuildDistanceMap(
+				width, height, pixelSize, isFree, startX, startY, ExtendedDoorMaxPathMeters,
+				openCorridorMidpoints, worldToGrid);
+			CollectDoorAnchors(
+				result, openCorridorMidpoints, isFree, worldToGrid, gridToWorld, extendedMidDistance,
+				width, height, target, triedAnchors, ExtendedDoorMaxPathMeters, ExtendedDoorMaxTargetDistanceMeters, snapRadius: 12);
+			if (result.Count > 0)
+			{
+				Sort(result);
+				return TakeMax(result);
+			}
+		}
+
+		// Open doors are the strongest corridor fallback anchors: they are already opened
+		// by the live room graph and are never painted as closed doors.
 		CollectDoorAnchors(
 			result, openDoorAnchors, isFree, worldToGrid, gridToWorld, distance,
 			width, height, target, triedAnchors, maxPath, MaxTargetDistanceMeters);
@@ -287,7 +316,8 @@ internal static class CombatPullAnchorSelector
 		Vector3 target,
 		IReadOnlyList<Vector3> triedAnchors,
 		float maxPathMeters,
-		float maxTargetDistanceMeters)
+		float maxTargetDistanceMeters,
+		int snapRadius = 5)
 	{
 		foreach (NavBitmap.DoorAnchor door in openDoorAnchors)
 		{
@@ -309,7 +339,7 @@ internal static class CombatPullAnchorSelector
 				}
 				else if (!measured && TryFindNearestFreeDoorCell(
 					door.Pos, isFree, worldToGrid, gridToWorld, distance, width, height, target, triedAnchors,
-					out Vector3 freeSnapped, out float freePath, out float freeTargetDistance, maxPathMeters, maxTargetDistanceMeters))
+					out Vector3 freeSnapped, out float freePath, out float freeTargetDistance, maxPathMeters, maxTargetDistanceMeters, snapRadius))
 				{
 					candidate = freeSnapped;
 					path = freePath;
@@ -338,7 +368,8 @@ internal static class CombatPullAnchorSelector
 		out float pathDistance,
 		out float targetDistance,
 		float maxPathMeters,
-		float maxTargetDistanceMeters)
+		float maxTargetDistanceMeters,
+		int snapRadius = 5)
 	{
 		candidate = default;
 		pathDistance = 0f;
@@ -346,11 +377,12 @@ internal static class CombatPullAnchorSelector
 		var (doorX, doorY) = worldToGrid(doorPosition);
 		float bestGridDistance = float.MaxValue;
 		bool found = false;
-		for (int dy = -5; dy <= 5; dy++)
+		int radiusSq = snapRadius * snapRadius;
+		for (int dy = -snapRadius; dy <= snapRadius; dy++)
 		{
-			for (int dx = -5; dx <= 5; dx++)
+			for (int dx = -snapRadius; dx <= snapRadius; dx++)
 			{
-				if ((dx == 0 && dy == 0) || dx * dx + dy * dy > 25)
+				if ((dx == 0 && dy == 0) || dx * dx + dy * dy > radiusSq)
 				{
 					continue;
 				}
