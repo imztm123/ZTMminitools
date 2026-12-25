@@ -312,6 +312,11 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		_dist = new RoomSitePlanner.RoomDistanceEstimator(_anchors, (int a, int b) => (!_roomPaths.TryGetValue((a, b), out List<int> value)) ? null : value);
 	}
 
+	internal static bool HasNoScheduledTreasureWork(int scheduledTreasureWorkCount)
+	{
+		return scheduledTreasureWorkCount <= 0;
+	}
+
 	internal static bool PassageSearchAllowedAfterHoardAbandon(bool passageOpen, bool inCombat, bool searchObligationsResolved, bool noOtherTreasureWork)
 	{
 		return ((passageOpen && !inCombat) & searchObligationsResolved) && noOtherTreasureWork;
@@ -983,7 +988,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		bool hoardDiscoveryConfirmed = exactHoardPosition.HasValue
 			&& hoardEvidenceState != HoardEvidenceState.BlindSearch
 			&& hoardEvidenceState != HoardEvidenceState.IntuitionPending;
-		bool noOtherTreasureWork = num16 == 0 && list4.Count == 0;
+		bool noOtherTreasureWork = HasNoScheduledTreasureWork(num16);
 		string targetKey = exactHoardPosition.HasValue
 			? FormattableString.Invariant($"hoard:{exactHoardPosition.Value.X:0.###}:{exactHoardPosition.Value.Y:0.###}:{exactHoardPosition.Value.Z:0.###}")
 			: string.Empty;

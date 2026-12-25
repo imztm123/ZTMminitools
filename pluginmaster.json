@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.1.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.1.zip",
-        "LastUpdate": "1798233612",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.2.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.2.zip",
+        "LastUpdate": "1798234801",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.2.1",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.1.zip",
-        "Changelog": "兼容性与稳定性优化：1）优化跨版本暂停续跑校验，仅核对地宫、探索模式与起始层段等核心维度，从旧版本更新后可直接无缝继续已暂停的爬塔任务，不再因新版新增功能字段或调整无关设置被误拦；2）当核心设定确实变更时，明确列出具体差异项（暂停时 vs 当前）方便一键还原；3）探索页新增「清除暂停状态」与「取消本组暂停」安全兜底按钮（仅清理插件本地暂停记录，绝不触碰游戏内深宫存档）。",
+        "AssemblyVersion": "1.0.2.2",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.2.zip",
+        "Changelog": "挖宝开箱与换层稳定性优化：1）优化隐藏宝藏/宝箱近距兜底判定，贴近箱子已进入交互范围时直接进入校验开箱，不再因底图边距无法凑近至 0.25m 而超时放弃；2）优化挖宝放弃收尾判定，不再因其他房间未排入路线的普通箱子阻塞放弃流程，确保特殊地形无法开箱时也能顺畅进入传送门。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

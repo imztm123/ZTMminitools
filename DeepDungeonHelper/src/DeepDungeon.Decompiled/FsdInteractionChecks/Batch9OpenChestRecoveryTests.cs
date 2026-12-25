@@ -180,6 +180,38 @@ public sealed class Batch9OpenChestRecoveryTests
 			&& JsonSerializer.Serialize(e.Data).Contains("direct-interact-timeout", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public void Fallback_timeout_while_already_in_chest_interact_range_verifies_and_opens_instead_of_exhausting()
+	{
+		List<(string Event, object Data)> events = new List<(string, object)>();
+		FakeNativeBoundary boundary = new FakeNativeBoundary
+		{
+			Observation = Observation(Chest, inRange: false, CombatSight.Clear, CombatSight.Blocked, hasYOffset: true),
+			AcceptOnInteract = true
+		};
+		OpenChestOp op = CreateOp(events);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(5.75f, 0f, 0f)), boundary, T0, Authority()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Chest), T0.AddSeconds(0.1), boundary, inCombat: false, playerDead: false));
+
+		// Player moves right up to 0.75m (within 2.0m interact range, but outside 0.25m fallback stop radius)
+		// and FallbackTimeoutSeconds (3s) elapses.
+		boundary.Observation = Observation(Chest, inRange: true, CombatSight.Clear, CombatSight.Clear, hasYOffset: false);
+		Assert.Equal(OpStatus.Running, op.Tick(Facts(new Vector3(0.75f, 0f, 0f)), boundary, T0.AddSeconds(3.2), Authority()));
+		Assert.Null(op.Failure);
+		Assert.Contains(events, e => e.Event == "chest-fallback-state"
+			&& JsonSerializer.Serialize(e.Data).Contains("fallback-timeout-in-range-verify", StringComparison.Ordinal));
+
+		// Next tick verifies clear sight and directly interacts with the Banded Hoard chest.
+		OpStatus status = op.Tick(Facts(new Vector3(0.75f, 0f, 0f)), boundary, T0.AddSeconds(3.3), Authority());
+		if (status != OpStatus.Succeeded)
+		{
+			status = op.Tick(Facts(new Vector3(0.75f, 0f, 0f)), boundary, T0.AddSeconds(3.4), Authority());
+		}
+		Assert.Equal(OpStatus.Succeeded, status);
+		Assert.True(boundary.TryChestInteractCalls >= 1);
+		Assert.True(boundary.EndTemporaryZeroOffsetCalls >= 1);
+	}
+
 	private static OpenChestOp CreateOp(List<(string Event, object Data)>? events = null)
 	{
 		return new OpenChestOp(

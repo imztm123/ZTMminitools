@@ -713,6 +713,21 @@ internal sealed class OpenChestOp : FloorOperation
 			if ((now - _unreachableFallbackStartedAtUtc).TotalSeconds >= FallbackTimeoutSeconds)
 			{
 				Vector3 chestPosition = _lastObservedChestPosition ?? _waypoint.Position;
+				bool moved = Vector3.Distance(facts.PlayerPosition, _fallbackStartPosition) >= FallbackDisplacementThreshold;
+				ChestPositionObservation timeoutObs = native.ObserveChestPosition(_attempt, facts.Evidence);
+				_lastChestObservation = timeoutObs;
+				if (moved && timeoutObs.Available && timeoutObs.InRange)
+				{
+					_unreachableFallbackNav = null;
+					_unreachableFallbackStartedAtUtc = default(DateTime);
+					Claim = MoveClaim.None;
+					_recoveryPhase = RecoveryPhase.PostFallbackVerify;
+					_postFallbackVerifyStartedAtUtc = now;
+					_postFallbackTemporaryZeroAttempted = false;
+					native.ResetChestRegion();
+					RecordFallbackState("fallback-timeout-in-range-verify", facts.PlayerPosition, chestPosition);
+					return OpStatus.Running;
+				}
 				StopUnreachableFallback();
 				RecordFallbackState("fallback-timeout", facts.PlayerPosition, chestPosition);
 				return OpStatus.Failed;

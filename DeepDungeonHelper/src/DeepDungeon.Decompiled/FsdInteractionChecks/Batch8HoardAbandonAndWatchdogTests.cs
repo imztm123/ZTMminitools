@@ -65,6 +65,8 @@ public sealed class Batch8HoardAbandonAndWatchdogTests
 	[Fact]
 	public void Abandoned_hoard_allows_passage_when_open_and_quota_when_passage_is_closed()
 	{
+		Assert.True(ObjectiveSiteDriver.HasNoScheduledTreasureWork(0));
+		Assert.False(ObjectiveSiteDriver.HasNoScheduledTreasureWork(1));
 		Assert.True(ObjectiveSiteDriver.PassageSearchAllowedAfterHoardAbandon(passageOpen: true, inCombat: false, searchObligationsResolved: true, noOtherTreasureWork: true));
 		Assert.False(ObjectiveSiteDriver.PassageSearchAllowedAfterHoardAbandon(passageOpen: false, inCombat: false, searchObligationsResolved: true, noOtherTreasureWork: true));
 		Assert.True(ObjectiveSiteDriver.QuotaFallbackAllowedAfterHoardAbandon(passageOpen: false, inCombat: false, noOtherTreasureWork: true, huntMobs: true, quotaFailed: false));
