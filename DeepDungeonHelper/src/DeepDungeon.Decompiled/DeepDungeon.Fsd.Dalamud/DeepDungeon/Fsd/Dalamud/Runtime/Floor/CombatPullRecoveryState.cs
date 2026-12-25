@@ -299,7 +299,7 @@ internal sealed class CombatPullRecoveryState
 			FinishControlRelease();
 			return CombatPullTickAction.Exhausted;
 		}
-		if (now - AnchorStartedAtUtc >= AnchorTimeout)
+		if (now - AnchorStartedAtUtc >= EffectiveAnchorTimeout())
 		{
 			return AdvanceAnchorOrExhaust(now);
 		}
@@ -396,6 +396,18 @@ internal sealed class CombatPullRecoveryState
 		_blockedSinceUtc = default;
 		_blockedSearchCompletions = 0;
 		_wasAttackSearching = false;
+	}
+
+	internal TimeSpan EffectiveAnchorTimeout()
+	{
+		if (TryGetCurrentAnchor(out CombatPullAnchor anchor)
+			&& string.Equals(anchor.Kind, "open-door", StringComparison.Ordinal)
+			&& anchor.PathDistanceMeters > 40f)
+		{
+			double seconds = Math.Clamp(anchor.PathDistanceMeters / 5.0, AnchorTimeout.TotalSeconds, 16.0);
+			return TimeSpan.FromSeconds(seconds);
+		}
+		return AnchorTimeout;
 	}
 
 	private CombatPullTickAction AdvanceAnchorOrExhaust(DateTime now)

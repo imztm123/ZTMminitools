@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip",
-        "LastUpdate": "1798222649",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.8.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.8.zip",
+        "LastUpdate": "1798224983",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.1.7",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.7.zip",
-        "Changelog": "动态偏移与练级全图开箱重磅优化：1）根治发包偏移缓存未刷新导致的显示与实际不一致/拉滑块失效，深宫外隐藏零偏移悬浮条；2）动态偏移改为浅层拉仇恨后立即回深层并接门洞/薄地板拉扯，进仇恨秒回深层、拉不动或耗尽时自动兜底上浮，非零偏移停滞上浮提速至 3.5s/2.5s（动作被拒 2s 即触发，步进 +0.8m），门洞怪不跟随时提前进入兜底击杀；3）速刷练级开启全图探索并必须开完本层已勾选的金/银/铜箱子再进传送点（仍不误挖宝），修复隔墙箱子被提前判不可达；4）修复开箱远距离误抬、目标位置过高后不再上浮、进战打断后漏箱等问题，开箱先保持深偏移到箱旁再以 -2.0/-1.0/0m 细扫解锁。",
+        "AssemblyVersion": "1.0.1.8",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.1.8.zip",
+        "Changelog": "稳定更新（仅作优化，未改动底层 Hook 与核心机制）：1）大房间门洞拉扯扩搜至 95m 并带最近门洞提前终止，避免大房间（如 U 宫）从远侧墙角找不到门洞而在厚地板里原地绕圈；2）奔向门洞途中不再因目标位移 3.5m 提前打断拉扯，且对 >40m 远门洞按路程自适应放宽单锚点超时（最高 16s），不开加速/疾跑冷却时也不会半路中断；3）新增窄门洞单格可走吸附兜底，防止碰撞偏窄门洞漏选；4）负偏移下攻击站位搜索增加 1.5s 硬上限，彻底消除贴墙角长时间僵直不动作。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

@@ -49,6 +49,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private float _combatLeaseTarget;
 	private float _combatBaseOffset;
 	private CombatOffsetLeasePhase _combatRaisePhase;
+	private DateTime _offsetRegionSearchStartedAtUtc;
+	private ulong _offsetRegionSearchTargetId;
 
 	private DateTime _attackWindowStartedAt;
 
@@ -67,6 +69,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	internal void Suspend()
 	{
 		ReleaseCombatRaise();
+		_offsetRegionSearchStartedAtUtc = default;
+		_offsetRegionSearchTargetId = 0uL;
 		_suspended = true;
 		_hadAttackOpportunity = (_wasDriving = false);
 		_pullRecovery.HandleAttackSuspended();
@@ -75,6 +79,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	internal void ResetPullRecovery(string reason = "manual")
 	{
 		ReleaseCombatRaise();
+		_offsetRegionSearchStartedAtUtc = default;
+		_offsetRegionSearchTargetId = 0uL;
 		bool hadState = _pullRecovery.HasTransientState;
 		_pullRecovery.ClearAll();
 		_availabilitySnapshotAt = DateTime.MinValue;
@@ -425,6 +431,48 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 		_wasDriving = flag2;
 		bool flag3 = flag2 && _stalledMovementTime >= CombatPositionPolicy.AttemptLimit;
+		bool offsetRegionSearchActive = !needsSafetyPlan
+			&& CombatPositionNavigation.CurrentYOffset < CombatOffsetRaisePolicy.RaiseOffset
+			&& !attackRegion.Holding
+			&& !attackRegion.Unreachable
+			&& (attackRegion.Searching || string.Equals(surface.Failure, "region-search", StringComparison.Ordinal));
+		bool regionSearchTimedOut = false;
+		if (offsetRegionSearchActive)
+		{
+			if (_offsetRegionSearchTargetId != gameObjectId || _offsetRegionSearchStartedAtUtc == default(DateTime))
+			{
+				_offsetRegionSearchTargetId = gameObjectId;
+				_offsetRegionSearchStartedAtUtc = now;
+			}
+			else if (now - _offsetRegionSearchStartedAtUtc >= CombatOffsetRaisePolicy.OffsetRegionSearchLimit)
+			{
+				regionSearchTimedOut = true;
+			}
+		}
+		else
+		{
+			_offsetRegionSearchStartedAtUtc = default;
+			_offsetRegionSearchTargetId = 0uL;
+		}
+		if (regionSearchTimedOut)
+		{
+			_offsetRegionSearchStartedAtUtc = default;
+			_offsetRegionSearchTargetId = 0uL;
+			if (!targetAggroed)
+			{
+				return FailTarget(surface, "offset-region-search-timeout", _hp);
+			}
+			if (_combatRaisePhase == CombatOffsetLeasePhase.FallbackKill && _combatLeaseTarget < 0f)
+			{
+				StepCombatRaiseShallower(surface, "fallback-kill-search-timeout", fastStallStep: true);
+				return NavOutcome.Pending;
+			}
+			if (CombatPositionNavigation.HasYOffset(CombatPositionNavigation.CurrentYOffset)
+				&& TryStartPullRecovery(surface, target, player, targetPosition, range, now))
+			{
+				return NavOutcome.Pending;
+			}
+		}
 		bool pullEligible = attackRegion.Unreachable
 			&& EnemyChaseHelper.IsAggroedToPlayer(_entityId)
 			&& CombatPositionNavigation.HasYOffset(CombatPositionNavigation.CurrentYOffset)
@@ -635,8 +683,13 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 				temporaryZeroUsed = false
 			});
 		}
+		bool hasOpenDoorAnchor = _pullRecovery.TryGetCurrentAnchor(out CombatPullAnchor currentAnchor)
+			&& string.Equals(currentAnchor.Kind, "open-door", StringComparison.Ordinal);
+		bool stillWalkingToDoor = hasOpenDoorAnchor
+			&& _pullRecovery.Phase == CombatPullPhase.Pulling
+			&& XZDistance(player, currentAnchor.Position) > CombatPullRecoveryState.AnchorArrivalRadius + 0.5f;
 		CombatPullTickAction action = _pullRecovery.Tick(
-			targetPosition,
+			stillWalkingToDoor ? origin : targetPosition,
 			() => surface.ProbeAttackStand(player, targetPosition, range),
 			now);
 		switch (action)

@@ -717,6 +717,7 @@ public static class CombatOffsetRaisePolicy
 	public static readonly TimeSpan OffsetFirstStallLimit = TimeSpan.FromSeconds(3.5);
 	public static readonly TimeSpan OffsetRepeatStallLimit = TimeSpan.FromSeconds(2.5);
 	public static readonly TimeSpan OffsetActionRejectedLimit = TimeSpan.FromSeconds(2.0);
+	public static readonly TimeSpan OffsetRegionSearchLimit = TimeSpan.FromSeconds(1.5);
 
 	public static float StartOffset(float configuredOffset)
 	{

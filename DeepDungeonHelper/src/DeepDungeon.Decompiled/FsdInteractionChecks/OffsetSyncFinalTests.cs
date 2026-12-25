@@ -240,4 +240,86 @@ public sealed class OffsetSyncFinalTests
 			t0.AddSeconds(1.5), 1u, 1, 123u, 100uL, 1u, 1u, Array.Empty<MasterPlayer.MechanicRuntime.MechanicActionEffectTarget>()));
 		Assert.False(evidence.HasRejectedTargetedActionSince(100uL, t0));
 	}
+
+	[Fact]
+	public void Anchor_selector_finds_far_open_door_up_to_95m_and_snaps_narrow_doorways()
+	{
+		const int width = 400;
+		const int height = 11;
+		const float pixel = 0.25f;
+		Vector3 player = new Vector3(10 * pixel, 0f, 5 * pixel);
+		Vector3 target = new Vector3(18 * pixel, 0f, 5 * pixel);
+		// Open doorway 85m away (cell 350 -> 340 * 0.25 = 85m), while room-center is 10m away.
+		List<DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor> doors = new()
+		{
+			new DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor(13, new Vector3(350 * pixel, 0f, 5 * pixel))
+		};
+		(int Room, Vector3 Pos)[] rooms = { (14, new Vector3(50 * pixel, 0f, 5 * pixel)) };
+		List<DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor> anchors =
+			DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchorSelector.Select(
+				width, height, pixel,
+				(x, y) => x >= 0 && y >= 0 && x < width && y < height,
+				p => ((int)MathF.Round(p.X / pixel), (int)MathF.Round(p.Z / pixel)),
+				(x, y) => new Vector3(x * pixel, 0f, y * pixel),
+				rooms,
+				doors,
+				player,
+				target);
+		Assert.NotEmpty(anchors);
+		Assert.Equal("open-door", anchors[0].Kind);
+		Assert.InRange(anchors[0].PathDistanceMeters, 84f, 86f);
+		Assert.Equal(TimeSpan.FromSeconds(1.5), CombatOffsetRaisePolicy.OffsetRegionSearchLimit);
+
+		// Narrow 1-cell-wide corridor (only y == 5 is walkable), with door.Pos 1 cell off into the wall (y == 4).
+		List<DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor> narrowDoors = new()
+		{
+			new DeepDungeon.Fsd.Dalamud.Coord.NavBitmap.DoorAnchor(9, new Vector3(60 * pixel, 0f, 4 * pixel))
+		};
+		List<DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor> narrowAnchors =
+			DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchorSelector.Select(
+				100, 11, pixel,
+				(x, y) => x >= 0 && x < 100 && y == 5,
+				p => ((int)MathF.Round(p.X / pixel), (int)MathF.Round(p.Z / pixel)),
+				(x, y) => new Vector3(x * pixel, 0f, y * pixel),
+				Array.Empty<(int Room, Vector3 Pos)>(),
+				narrowDoors,
+				player,
+				target);
+		Assert.NotEmpty(narrowAnchors);
+		Assert.Equal("open-door", narrowAnchors[0].Kind);
+		Assert.Equal(5 * pixel, narrowAnchors[0].Position.Z, 3);
+	}
+
+	[Fact]
+	public void Pull_state_scales_anchor_timeout_for_far_open_doors_without_changing_normal_8s_cap()
+	{
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		var state = new DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullRecoveryState();
+		Assert.True(state.TryBeginPull(
+			1uL,
+			Vector3.Zero,
+			new[] { new DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor(new Vector3(60f, 0f, 0f), 60f, 55f, "open-door", -1, 13) },
+			t0));
+		Assert.Equal(TimeSpan.FromSeconds(12.0), state.EffectiveAnchorTimeout());
+		// At 9s (beyond 8s base, still within 12s scaled timeout) it keeps moving instead of aborting early.
+		Assert.Equal(DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullTickAction.ContinueMoving, state.Tick(Vector3.Zero, () => false, t0.AddSeconds(9.0)));
+		// At 12s it still bounds and exhausts cleanly.
+		Assert.Equal(DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullTickAction.Exhausted, state.Tick(Vector3.Zero, () => false, t0.AddSeconds(12.1)));
+
+		state.ClearAll();
+		Assert.True(state.TryBeginPull(
+			2uL,
+			Vector3.Zero,
+			new[] { new DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor(new Vector3(90f, 0f, 0f), 90f, 85f, "open-door", -1, 13) },
+			t0));
+		Assert.Equal(TimeSpan.FromSeconds(16.0), state.EffectiveAnchorTimeout());
+
+		state.ClearAll();
+		Assert.True(state.TryBeginPull(
+			3uL,
+			Vector3.Zero,
+			new[] { new DeepDungeon.Fsd.Dalamud.Runtime.Floor.CombatPullAnchor(new Vector3(15f, 0f, 0f), 15f, 10f, "open-door", -1, 13) },
+			t0));
+		Assert.Equal(TimeSpan.FromSeconds(8.0), state.EffectiveAnchorTimeout());
+	}
 }
