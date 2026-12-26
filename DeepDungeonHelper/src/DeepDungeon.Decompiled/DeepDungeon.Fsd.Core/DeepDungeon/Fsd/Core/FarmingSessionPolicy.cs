@@ -63,7 +63,7 @@ public static class FarmingSessionPolicy
 		}
 		if (result.DutyFailed)
 		{
-			if (plan.Mode != FarmingMode.DeepProgression && plan.Mode != FarmingMode.SpeedLeveling)
+			if (plan.Mode != FarmingMode.DeepProgression && plan.Mode != FarmingMode.SpeedLeveling && plan.Mode != FarmingMode.Hoard)
 			{
 				return new FarmingSessionDecision(CountCycle: false, plan.StartFloor, deleteOwnedSave, RecoverFailure: false, "本次攻略失败，未计完成次数。");
 			}

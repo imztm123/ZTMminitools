@@ -119,6 +119,17 @@ public sealed class MultiDungeonHoardTests
 		Assert.True(decision.CountCycle);
 		Assert.True(decision.DeleteOwnedSave);
 		Assert.Equal(21, decision.NextFloor);
+
+		// Hoard mode death auto-recovers (leave, delete dead save, re-enter) and trips breaker on 3rd consecutive wipe.
+		Assert.True(FarmingDeathPolicy.ShouldMarkFailure(plan!, resultWindowOpen: true));
+		FarmingAttemptResult wipe = new FarmingAttemptResult(21, DutyCompleted: false, DutyFailed: true, HarvestCompleted: false, Aborted: false);
+		FarmingSessionDecision wipe1 = FarmingSessionPolicy.Decide(plan!, in wipe, consecutiveFailures: 0);
+		Assert.True(wipe1.RecoverFailure);
+		Assert.True(wipe1.DeleteOwnedSave);
+		Assert.Equal(21, wipe1.NextFloor);
+		FarmingSessionDecision wipe3 = FarmingSessionPolicy.Decide(plan!, in wipe, consecutiveFailures: 2);
+		Assert.False(wipe3.RecoverFailure);
+		Assert.False(wipe3.DeleteOwnedSave);
 	}
 
 	[Fact]

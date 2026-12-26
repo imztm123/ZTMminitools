@@ -29,7 +29,8 @@ public sealed class FarmingDeathAndLogExportTests
 		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan, resultWindowOpen: false));
 		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(null, resultWindowOpen: true));
 		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.Aetherpool }, resultWindowOpen: true));
-		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.Hoard }, resultWindowOpen: true));
+		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.HoardDiscovery }, resultWindowOpen: true));
+		Assert.True(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.Hoard }, resultWindowOpen: true));
 		FarmingAttemptResult failed = new(1, false, true, false, false);
 		FarmingSessionDecision recovery = FarmingSessionPolicy.Decide(plan, in failed, consecutiveFailures: 0);
 		Assert.False(recovery.CountCycle);

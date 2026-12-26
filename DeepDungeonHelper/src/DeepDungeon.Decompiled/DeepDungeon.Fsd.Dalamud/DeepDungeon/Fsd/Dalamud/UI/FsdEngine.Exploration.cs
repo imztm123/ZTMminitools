@@ -482,7 +482,7 @@ internal partial class FsdEngine
 			text.AppendLiteral("/");
 			text.AppendFormatted(_ddHost.Infinite ? "∞" : ((object)_ddHost.TargetLoops));
 			ImGui.TextDisabled(text);
-			if (farmingMode == FarmingMode.DeepProgression || farmingMode == FarmingMode.SpeedLeveling)
+			if (farmingMode == FarmingMode.DeepProgression || farmingMode == FarmingMode.SpeedLeveling || farmingMode == FarmingMode.Hoard)
 			{
 				ImU8String text2 = new ImU8String(5, 1);
 				text2.AppendLiteral("失败重试：");

@@ -8,6 +8,10 @@ public static class FarmingDeathPolicy
 {
 	public static bool ShouldMarkFailure(FarmingPlan? plan, bool resultWindowOpen)
 	{
-		return plan != null && (plan.Mode == FarmingMode.DeepProgression || plan.Mode == FarmingMode.SpeedLeveling) && resultWindowOpen;
+		return plan != null
+			&& (plan.Mode == FarmingMode.DeepProgression
+				|| plan.Mode == FarmingMode.SpeedLeveling
+				|| plan.Mode == FarmingMode.Hoard)
+			&& resultWindowOpen;
 	}
 }

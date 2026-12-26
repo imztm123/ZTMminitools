@@ -311,7 +311,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				else if (context.DutyFailureObserved)
 				{
-					if (!context.TryHoldFailedAttempt("攻略失败") && !session.Plan.EmergencyTakeover && (session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.Mode == FarmingMode.SpeedLeveling) && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
+					if (!context.TryHoldFailedAttempt("攻略失败") && !session.Plan.EmergencyTakeover && (session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.Mode == FarmingMode.SpeedLeveling || session.Plan.Mode == FarmingMode.Hoard) && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 					{
 						_recoverFailure = true;
 						RequestLeave();

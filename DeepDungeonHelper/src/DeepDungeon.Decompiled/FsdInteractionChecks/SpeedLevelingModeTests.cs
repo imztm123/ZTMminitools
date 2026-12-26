@@ -222,7 +222,8 @@ public sealed class SpeedLevelingModeTests
 		FarmingPlan plan = SpeedPlan(3u, 21);
 		Assert.True(FarmingDeathPolicy.ShouldMarkFailure(plan, resultWindowOpen: true));
 		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan, resultWindowOpen: false));
-		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.Hoard }, resultWindowOpen: true));
+		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.HoardDiscovery }, resultWindowOpen: true));
+		Assert.True(FarmingDeathPolicy.ShouldMarkFailure(plan with { Mode = FarmingMode.Hoard }, resultWindowOpen: true));
 		Assert.False(FarmingDeathPolicy.ShouldMarkFailure(null, resultWindowOpen: true));
 		Assert.True(FarmingDeathPolicy.ShouldMarkFailure(SpeedPlan(1u, 51) with { Mode = FarmingMode.DeepProgression }, resultWindowOpen: true));
 	}
