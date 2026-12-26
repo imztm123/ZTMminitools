@@ -1,3 +1,4 @@
+// Theme preview modification, 2026-12-26. Original license applies.
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -20,6 +21,13 @@ internal partial class FsdEngine
 
 	private static Vector4 ActivityToneColor(FsdActivityTone tone)
 	{
+		if (Light) return tone switch
+		{
+			FsdActivityTone.Error => Rgb(0x912e1b),
+			FsdActivityTone.Waiting or FsdActivityTone.Combat => Rgb(0x78430e),
+			FsdActivityTone.Muted => Rgb(0x665638),
+			_ => Rgb(0x374327)
+		};
 		return tone switch
 		{
 			FsdActivityTone.Error => new Vector4(1f, 0.45f, 0.45f, 1f),
@@ -52,19 +60,19 @@ internal partial class FsdEngine
 				float available = ImGui.GetContentRegionAvail().X;
 				var edge = origin + new Vector2(available - Em, ImGui.GetFrameHeight());
 				var draw = ImGui.GetWindowDrawList();
-				draw.AddRectFilled(origin, edge, 0xa92a1010, Em * .35f);
-				draw.AddRect(origin, edge, 0xff897d77, Em * .35f);
+				draw.AddRectFilled(origin, edge, Block ? 0xffc6d4c7u : Wild ? 0xff82b4cbu : 0xa92a1010u, Em * .35f);
+				draw.AddRect(origin, edge, Light ? 0xff000000u : 0xff897d77u, Em * .35f);
 				draw.AddCircleFilled(origin + new Vector2(Em, ImGui.GetFrameHeight() / 2), Em * .29f,
 					ptr2 != null ? 0xffacf79a : 0xffb2a99e);
 				float left = ImGui.GetCursorPosX();
 				ImGui.SetCursorPosX(left + 1.85f * Em);
 				ImGui.AlignTextToFramePadding();
 				if (!flag) ImGui.TextDisabled("当前不在深宫或独立副本内");
-				else if (ptr == null) ImGui.TextColored(new Vector4(1f, .4f, .4f, 1), "游戏事件框架暂不可用");
-				else if (ptr2 == null) ImGui.TextColored(new Vector4(1f, .6f, .2f, 1), "未检测到深宫实例");
+				else if (ptr == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .4f, .4f, 1), "游戏事件框架暂不可用");
+				else if (ptr2 == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .6f, .2f, 1), "未检测到深宫实例");
 				else
 				{
-					ImGui.TextColored(new Vector4(.58f, .95f, .7f, 1), "已进入深层迷宫");
+					ImGui.TextColored(Light ? Rgb(0x374327) : new Vector4(.58f, .95f, .7f, 1), "已进入深层迷宫");
 					if (_dutyState?.Floor is > 0)
 					{
 						ImGui.SameLine();

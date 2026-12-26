@@ -24,9 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.2.6
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.6.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.6.zip)
+- 当前版本：v1.0.2.7
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.7.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.7.zip)
 - 最近修改日期：2026-12-26
+- 1.0.2.7 更新：新增落星矿井、荒野烛火、方块遗迹三套主题，支持启动随机或固定主题。修复正统优雷卡五种模式的大漩涡应急使用，至少 3 只仇恨怪才触发，自动使用成功后冷却 30 秒。优化挡路怪清理、开箱重试和日志记录。
 - 1.0.2.6 更新（稳定性优化）：补全全四宫「挖宝藏」模式意外阵亡后的自动退本、删死档并重开循环恢复流程（含连续失败 3 次熔断保护）。
 - 1.0.2.5 更新（稳定与效率优化）：优化正统优雷卡（U 宫）全模式「大漩涡」魔陶器使用逻辑——平时到手不再直接消耗，改为同时拉到 3 只及以上怪物进入仇恨时自动释放，兼顾多怪救急与清怪效率。
 - 1.0.2.4 更新（稳定性小修）：修复盲踩挖出的隐藏宝藏箱（无感知光点）不可达时无法触发放弃导致传送门已开却原地等待的问题。

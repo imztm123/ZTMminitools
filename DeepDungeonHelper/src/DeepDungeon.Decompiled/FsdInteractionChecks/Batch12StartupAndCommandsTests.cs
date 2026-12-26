@@ -120,7 +120,7 @@ public sealed class Batch12StartupAndCommandsTests
 		Assert.Equal("自动输出插件不可用：AEAssist4。", FsdStartupPolicy.RotationUnavailableMessage("AEAssist4"));
 		Assert.Equal("自订输出指令不可用，请确认插件已载入。", FsdStartupPolicy.RotationCustomUnavailable);
 		Assert.Contains("vnavmesh 尚未就绪", FsdStartupPolicy.VNavReminder);
-		Assert.Equal("2026-12-24", ProductIdentity.ReleaseDate);
+		Assert.Equal("2026-12-26", ProductIdentity.ReleaseDate);
 		Assert.Null(FsdEngine.ResolveHostReleaseDate(null));
 		Assert.Null(FsdEngine.ResolveHostReleaseDate("  "));
 		Assert.Equal("2026-12-23", FsdEngine.ResolveHostReleaseDate(" 2026-12-23 "));

@@ -538,20 +538,20 @@ public sealed class FixedPartyFeatureTests
 	}
 
 	[Fact]
-	public void Eureka_storms_uses_slot12_immediately_only_before_passage_open_and_once_per_floor()
+	public void Eureka_storms_requires_three_aggroed_mobs_and_an_expired_cooldown()
 	{
 		FixedPartyOptions solo = FixedPartyOptions.Disabled;
 		Assert.Equal(12u, EurekaOrthosPolicy.StormsPomanderSlotIndex);
 		Assert.Equal(3, EurekaOrthosStormsPolicy.MinAggroedMobCount);
 
 		// All EO modes trigger Storms ONLY when aggroedMobCount >= 3 (never immediately on pickup with 0/1/2 mobs).
-		foreach (FarmingMode mode in new[] { FarmingMode.SpeedLeveling, FarmingMode.DeepProgression, FarmingMode.Hoard, FarmingMode.HoardDiscovery })
+		foreach (FarmingMode mode in Enum.GetValues<FarmingMode>())
 		{
-			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 0, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
-			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 1, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
-			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 2, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
-			Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 3, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
-			Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 4, stockCount: 2, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
+			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 0, stockCount: 1, isUsable: true, nativeActive: false, cooldownActive: false, hasPending: false, banId: 0, solo));
+			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 1, stockCount: 1, isUsable: true, nativeActive: false, cooldownActive: false, hasPending: false, banId: 0, solo));
+			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 2, stockCount: 1, isUsable: true, nativeActive: false, cooldownActive: false, hasPending: false, banId: 0, solo));
+			Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 3, stockCount: 1, isUsable: true, nativeActive: false, cooldownActive: false, hasPending: false, banId: 0, solo));
+			Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 4, stockCount: 2, isUsable: true, nativeActive: false, cooldownActive: false, hasPending: false, banId: 0, solo));
 		}
 
 		Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 3, true, false, false, false, 0, new FixedPartyOptions(true, FixedPartyRole.Leader)));

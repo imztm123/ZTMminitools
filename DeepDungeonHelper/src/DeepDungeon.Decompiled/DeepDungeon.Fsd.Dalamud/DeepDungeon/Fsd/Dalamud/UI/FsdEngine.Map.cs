@@ -1,3 +1,4 @@
+// Parchment theme contrast adjustment, 2026-12-26.
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -41,18 +42,20 @@ internal partial class FsdEngine
 		Vector2 size = new Vector2(204f, 204f) * unit;
 		int localPlayerRoomIndex = RoomGraph.GetLocalPlayerRoomIndex(deepDungeon);
 		ImGui.BeginGroup();
-		List<byte>[] array = new List<byte>[25];
-		for (int i = 0; i < array.Length; i++)
-		{
-			array[i] = new List<byte>(2);
-		}
+		// The map renders the first three chest markers per room in observation order.
+		const int RoomCount = 25;
+		const int MarkersPerRoom = 3;
+		Span<byte> markerCounts = stackalloc byte[RoomCount];
+		markerCounts.Clear();
+		Span<byte> markers = stackalloc byte[RoomCount * MarkersPerRoom];
 		Span<InstanceContentDeepDungeon.DeepDungeonChestInfo> chests = deepDungeon->Chests;
 		for (int j = 0; j < chests.Length; j++)
 		{
 			sbyte roomIndex = chests[j].RoomIndex;
-			if (roomIndex >= 0 && roomIndex < 25)
+			if (roomIndex >= 0 && roomIndex < RoomCount && markerCounts[roomIndex] < MarkersPerRoom)
 			{
-				array[roomIndex].Add(chests[j].ChestType);
+				markers[roomIndex * MarkersPerRoom + markerCounts[roomIndex]] = chests[j].ChestType;
+				markerCounts[roomIndex]++;
 			}
 		}
 		uint colorU = showActions ? ImGui.GetColorU32(new Vector4(0.34f, 0.36f, 0.4f, 1f)) : 0xff294466;
@@ -153,15 +156,15 @@ internal partial class FsdEngine
 			{
 				DrawDeepDungeonLandmark(windowDrawList, vector, unit, DeepDungeonLandmarkKind.Return, deepDungeon->ReturnProgress >= 11);
 			}
-			List<byte> list = array[m];
-			if (list.Count > 0)
+			int markerCount = markerCounts[m];
+			if (markerCount > 0)
 			{
 				float num7 = 8f * unit;
-				for (int n = 0; n < list.Count && n < 3; n++)
+				for (int n = 0; n < markerCount; n++)
 				{
 					Vector2 vector3 = vector + new Vector2(2f + (float)n * (num7 + 2f), 2f);
 					Vector2 pMax = vector3 + new Vector2(num7, num7);
-					windowDrawList.AddRectFilled(vector3, pMax, list[n] switch
+					windowDrawList.AddRectFilled(vector3, pMax, markers[m * MarkersPerRoom + n] switch
 					{
 						1 => colorU8,
 						2 => colorU9,
@@ -293,11 +296,11 @@ internal partial class FsdEngine
 			{
 				if (flag12)
 				{
-					ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), "警告：无法从 Palantir 获取数据，使用先前读取的标记。");
+					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.85f, 0.3f, 1f), "警告：无法从 Palantir 获取数据，使用先前读取的标记。");
 				}
 				else
 				{
-					ImGui.TextColored(new Vector4(1f, 0.35f, 0.35f, 1f), "警告：无法从 Palantir 获取数据，且本机无标记资料。");
+					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.35f, 0.35f, 1f), "警告：无法从 Palantir 获取数据，且本机无标记资料。");
 				}
 			}
 			ImGui.Spacing();

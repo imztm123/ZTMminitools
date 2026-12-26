@@ -1395,6 +1395,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		_encounters = encounterSource;
 		_configuration = configuration;
+		GuideTheme.StartSession(_configuration, System.Random.Shared);
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
 		_checkpointPath = Path.Combine(pluginConfigDirectory, "FsdProgressionPause.json");

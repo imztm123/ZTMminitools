@@ -1,3 +1,4 @@
+// Theme preview modification, 2026-12-26. Original license applies.
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-23.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -17,15 +18,19 @@ internal partial class FsdEngine
 
 	internal void DrawGuide(Action<Action<uint>> drawHeight)
 	{
+		bool applySavedTheme = false;
 		using var theme = new GuideTheme.Scope();
 		var p = ImGui.GetCursorScreenPos();
 		var end = p + ImGui.GetContentRegionAvail();
 		var dl = ImGui.GetWindowDrawList();
-		dl.AddRectFilledMultiColor(p - new Vector2(9, 5), end + new Vector2(9, 4),
+		if (Block) dl.AddRectFilled(p - new Vector2(9,5),end + new Vector2(9,4),0xffbfc5c3u);
+        else if (Wild)
+			dl.AddRectFilled(p - new Vector2(9,5), end + new Vector2(9,4), 0xffc6dfe9u);
+		else dl.AddRectFilledMultiColor(p - new Vector2(9, 5), end + new Vector2(9, 4),
 			0xba472f29, 0xc0442e28, 0xbb392020, 0xbb422925);
-		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), 0xff17121b, 6);
+		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), Block ? 0xff606965u : Wild ? 0xff000000u : 0xff17121bu, Light ? 0 : 6);
 		GuideWordmark.Draw();
-		Ornament("深层迷宫探索助手", true);
+		if (!Block) Ornament("深层迷宫探索助手", true);
 		float width = (ImGui.GetContentRegionAvail().X - 5) / 6;
 		for (int i = 0; i < Pages.Length; i++)
 		{
@@ -48,6 +53,7 @@ internal partial class FsdEngine
 						DrawGuidePanel(_guidePage);
 						if (_guidePage == Page.Settings)
 						{
+							applySavedTheme = GuideTheme.ThemePicker(_configuration);
 							drawHeight(DrawIcon);
 							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
 							DrawQuickCommands();
@@ -64,6 +70,7 @@ internal partial class FsdEngine
 		}
 		finally { ImGui.EndChild(); }
 		Ornament("愿你此行满载而归。", false);
+		if (applySavedTheme) GuideTheme.SelectTheme(_configuration.UiThemeId);
 	}
 
 	private void DrawIcon(uint icon)
@@ -117,7 +124,7 @@ internal partial class FsdEngine
 				ImGui.TextUnformatted(entry.Syntax);
 				if (FsdCommandCatalog.IsDangerous(entry))
 				{
-					ImGui.TextColored(new Vector4(1f, 0.55f, 0.35f, 1f), entry.Summary + " 危险命令：复制后请先填写占位符并确认。");
+					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.35f, 1f), entry.Summary + " 危险命令：复制后请先填写占位符并确认。");
 				}
 				else
 				{
@@ -155,7 +162,7 @@ internal partial class FsdEngine
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
 			ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + MathF.Max(1f, ImGui.GetContentRegionAvail().X));
-			ImGui.TextWrapped("卡点排查、提新需求、抢先体验测试版，欢迎加 QQ 群：1141438784");
+			ImGui.TextWrapped("欢迎加入 QQ 群 1141438784，寻找队友、交流经验，一起排查卡点、提出新需求，抢先体验测试版。");
 			ImGui.PopTextWrapPos();
 			ImGui.TableSetColumnIndex(1);
 			string copyLabel = DateTime.UtcNow < _qqGroupCopiedUntilUtc ? "已复制##copyDdhQqGroup" : "复制群号##copyDdhQqGroup";
@@ -184,7 +191,7 @@ internal partial class FsdEngine
 				? string.Empty
 				: "；最近修改日期：" + _hostReleaseDate;
 			ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud" + releaseDateLine + "。");
-			ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
+			ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，\n不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
 			ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
 			ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");
 			ImGui.TextWrapped("独立仓库：https://github.com/imztm123/DeepDungeonHelper");

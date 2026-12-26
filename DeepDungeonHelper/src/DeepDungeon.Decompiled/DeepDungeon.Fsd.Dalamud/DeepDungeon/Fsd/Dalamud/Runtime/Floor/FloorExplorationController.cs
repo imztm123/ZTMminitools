@@ -681,7 +681,7 @@ internal sealed class FloorExplorationController : IDisposable
 					{
 						num = CombatPositionPolicy.DefaultAttackRange(localPlayer.ClassJob.RowId);
 					}
-					return _coordRecoveryController.Navigate(_navigation, battleCharaByGameObjectId, localPlayer.Position, goal.Position, num, DateTime.UtcNow);
+					return _coordRecoveryController.Navigate(_navigation, battleCharaByGameObjectId, localPlayer.Position, goal.Position, num, DateTime.UtcNow, goal.AllowUnaggroedRaise);
 				}
 			}
 		}
@@ -1681,19 +1681,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		if (CanAttemptPomanderUse()
-			&& EurekaOrthosStormsPolicy.ShouldUse(
-				dd->DeepDungeonId,
-				_ctx?.FarmingPlan?.Mode,
-				_ctx?.Duty.IsBossFloor ?? false,
-				EnemyChaseHelper.CountAggroedHostiles(),
-				_pomanderManager.GetCount(EurekaOrthosPolicy.StormsPomanderSlotIndex),
-				_pomanderManager.IsUsable(EurekaOrthosPolicy.StormsPomanderSlotIndex),
-				_pomanderManager.IsActive(EurekaOrthosPolicy.StormsPomanderSlotIndex),
-				_ctx?.Knowledge.Floor?.WasPomanderUseConfirmed(EurekaOrthosPolicy.StormsPomanderSlotIndex) ?? false,
-				Items.Session.Pending != null,
-				dd->DeepDungeonBanId,
-				_ctx?.FarmingPlan?.FixedParty ?? FixedPartyOptions.Disabled)
+		if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId)
 			&& TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex, dd, "EO storms (3+ aggroed mobs)", FloorItemUsePurpose.EurekaOrthosStormsEmergency))
 		{
 			return;
@@ -1925,11 +1913,6 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
-		if (dd == null || (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode)
-			&& !(purpose == FloorItemUsePurpose.EurekaOrthosStormsEmergency && slotIndex == EurekaOrthosPolicy.StormsPomanderSlotIndex && EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))))
-		{
-			return false;
-		}
 		return Items.TryUsePomander(slotIndex, dd, reason, purpose);
 	}
 

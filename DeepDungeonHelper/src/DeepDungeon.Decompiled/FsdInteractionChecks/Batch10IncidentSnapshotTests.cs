@@ -16,6 +16,34 @@ namespace FsdInteractionChecks;
 public sealed class Batch10IncidentSnapshotTests
 {
 	[Fact]
+	public void Restart_does_not_overwrite_a_session_log_with_the_same_name()
+	{
+		string root = Directory.CreateTempSubdirectory("ddh-collision-").FullName;
+		try
+		{
+			string firstPath;
+			using (var first = new DeepDungeonRunRecorder("restart", logDirectory: root))
+			{
+				firstPath = first.FilePath;
+				first.Record("first-run", null);
+			}
+			string secondPath;
+			using (var second = new DeepDungeonRunRecorder("restart", logDirectory: root))
+			{
+				secondPath = second.FilePath;
+				second.Record("second-run", null);
+			}
+			Assert.NotEqual(firstPath, secondPath);
+			Assert.Contains("first-run", File.ReadAllText(firstPath));
+			Assert.Contains("second-run", File.ReadAllText(secondPath));
+		}
+		finally
+		{
+			Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[Fact]
 	public void Ring_buffer_keeps_latest_entries_and_snapshot_has_header_and_context()
 	{
 		string root = CreateTempDirectory();

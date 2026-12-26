@@ -109,22 +109,37 @@ internal sealed class FloorItemExecutor : IDisposable
 		return 0;
 	}
 
-	internal unsafe static bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd)
+	internal unsafe bool CanDispatchPomander(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode,
+		FloorItemUsePurpose purpose, bool bossFloor, FixedPartyOptions party, long nowMs, Func<int> countAggroed)
 	{
-		return CanUsePomanderOnFloor(slot, dd, null);
-	}
+		if (_disposed || dd == null || !FixedPartyItemPolicy.AllowsAutomaticFloorItems(party)) return false;
+		if (purpose != FloorItemUsePurpose.EurekaOrthosStormsEmergency)
+		{
+			return CanUsePomanderOnFloor(slot, dd, mode);
+		}
 
-	internal unsafe static bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode)
-	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, mode))
+		// Only a dedicated emergency request may bypass the ordinary EO whitelist.
+		if (slot != EurekaOrthosPolicy.StormsPomanderSlotIndex || slot >= dd->Items.Length
+			|| !EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId)
+			|| DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId, dd->Floor) != DeepDungeonFloorKind.Mob)
 		{
 			return false;
 		}
-		if (DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId))
-		{
-			return DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(slot, !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)));
-		}
-		return false;
+		var item = dd->Items[(int)slot];
+		bool cooldown = _pomanderManager.StormsOnCooldown(nowMs);
+		bool pending = Session.Pending != null;
+		// Skip the object table scan while we cannot use Storms.
+		int aggroed = !cooldown && !pending && item.Count > 0 && item.IsUsable && !item.IsActive ? countAggroed() : 0;
+		return EurekaOrthosStormsPolicy.ShouldUse(dd->DeepDungeonId, mode, bossFloor, aggroed,
+			item.Count, item.IsUsable, item.IsActive, cooldown, pending, dd->DeepDungeonBanId, party);
+	}
+
+	internal static unsafe bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode = null)
+	{
+		if (dd == null) return false;
+		return EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, mode)
+			&& DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId)
+			&& DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(slot, !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)));
 	}
 
 	internal static EurekaOrthosStonePurpose ToOrthosStonePurpose(FloorItemUsePurpose purpose)
@@ -158,16 +173,10 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
-		if (IsFixedPartyMember())
-		{
-			return false;
-		}
-		if (dd == null || (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode)
-			&& !(purpose == FloorItemUsePurpose.EurekaOrthosStormsEmergency && slotIndex == EurekaOrthosPolicy.StormsPomanderSlotIndex && EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))))
-		{
-			return false;
-		}
-		if (_disposed || !CanAttemptPomanderUse() || !CanUsePomanderOnFloor(slotIndex, dd, _ctx?.FarmingPlan?.Mode) || !IsPomanderAvailableForFloorUse(slotIndex))
+		var plan = _ctx?.FarmingPlan;
+		if (!CanDispatchPomander(slotIndex, dd, plan?.Mode, purpose, _ctx?.Duty.IsBossFloor ?? false,
+				plan?.FixedParty ?? FixedPartyOptions.Disabled, Environment.TickCount64, EnemyChaseHelper.CountAggroedHostiles)
+			|| !CanAttemptPomanderUse() || !IsPomanderAvailableForFloorUse(slotIndex))
 		{
 			return false;
 		}
@@ -304,7 +313,7 @@ internal sealed class FloorItemExecutor : IDisposable
 		case FloorItemUseConfirmationDecisionKind.PendingConfirmation:
 			return null;
 		case FloorItemUseConfirmationDecisionKind.Confirmed:
-			Session.Confirm(pending);
+			ConfirmPending(pending, Environment.TickCount64);
 			return new FloorItemUseResolution(pending, floorItemUseConfirmationDecisionKind, currentCount);
 		case FloorItemUseConfirmationDecisionKind.WaitingToRetry:
 			RecordUnconfirmedFloorItemUse(dd, pending, currentCount, exhausted: false);
@@ -321,6 +330,17 @@ internal sealed class FloorItemExecutor : IDisposable
 			return new FloorItemUseResolution(pending, floorItemUseConfirmationDecisionKind, currentCount);
 		default:
 			return null;
+		}
+	}
+
+	internal void ConfirmPending(PendingFloorItemUse pending, long nowMs)
+	{
+		if (Session.Pending != pending) return;
+		Session.Confirm(pending);
+		if (pending.Purpose == FloorItemUsePurpose.EurekaOrthosStormsEmergency
+			&& pending.Key == new FloorItemUseKey(FloorItemUseKind.Pomander, EurekaOrthosPolicy.StormsPomanderSlotIndex))
+		{
+			_pomanderManager.ConfirmStorms(nowMs);
 		}
 	}
 

@@ -46,6 +46,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private bool _suspended;
 	private bool _combatRaiseLease;
+
+	private bool _allowImmediateUnaggroedRaise;
 	private float _combatLeaseTarget;
 	private float _combatBaseOffset;
 	private CombatOffsetLeasePhase _combatRaisePhase;
@@ -246,11 +248,12 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 	}
 
-	internal NavOutcome Navigate(NavigationSurface surface, IBattleChara target, Vector3 player, Vector3 targetPosition, float range, DateTime now)
+	internal NavOutcome Navigate(NavigationSurface surface, IBattleChara target, Vector3 player, Vector3 targetPosition, float range, DateTime now, bool allowImmediateUnaggroedRaise = false)
 	{
 		_diagPlayerPosition = player;
 		_diagTargetPosition = targetPosition;
 		_diagRange = range;
+		_allowImmediateUnaggroedRaise = allowImmediateUnaggroedRaise;
 		ulong gameObjectId = target.GameObjectId;
 		if (gameObjectId != _id || !IsFlexibleDynamicOffsetEnabled)
 		{
@@ -1036,7 +1039,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			bool canRaise = targetAggroed
 				|| FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(
 					IsFlexibleDynamicOffsetEnabled,
-					HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow));
+					!_allowImmediateUnaggroedRaise && HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow));
 			CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
 			if (canRaise && TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "fail-target:" + reason))
 			{
@@ -1270,7 +1273,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			return;
 		}
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
-		if (!targetAggroed && !FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(IsFlexibleDynamicOffsetEnabled, HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow)))
+		if (!targetAggroed && !FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(IsFlexibleDynamicOffsetEnabled, !_allowImmediateUnaggroedRaise && HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow)))
 		{
 			return;
 		}

@@ -65,8 +65,8 @@ public static class SpeedLevelingPolicy
 		}
 		return dungeonId switch
 		{
-			1u or 2u => slotIndex is 0u or 1u or 2u or 3u or 4u or 5u or 7u or 8u or 10u or 14u,
-			3u => slotIndex is 0u or 1u or 2u or 3u or 4u or 5u or 7u or 8u or 10u or 12u or 14u,
+			// EO Storms is emergency-only, including when a gold chest would overflow.
+			1u or 2u or 3u => slotIndex is 0u or 1u or 2u or 3u or 4u or 5u or 7u or 8u or 10u or 14u,
 			4u => slotIndex is 0u or 1u or 2u or 3u or 4u or 5u or 7u or 8u or 10u or 11u or 14u,
 			_ => false,
 		};

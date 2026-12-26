@@ -265,7 +265,7 @@ public sealed class SpeedLevelingModeTests
 		}
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(1u, 12u, FarmingMode.SpeedLeveling));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(2u, 12u, FarmingMode.SpeedLeveling));
-		Assert.True(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(3u, 12u, FarmingMode.SpeedLeveling));
+		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(3u, 12u, FarmingMode.SpeedLeveling));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(4u, 12u, FarmingMode.SpeedLeveling));
 		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(4u, 15u, FarmingMode.SpeedLeveling));
 		Assert.True(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(3u, 2u));

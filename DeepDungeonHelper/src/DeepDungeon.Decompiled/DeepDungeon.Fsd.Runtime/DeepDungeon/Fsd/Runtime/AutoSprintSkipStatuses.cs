@@ -34,7 +34,14 @@ public static class AutoSprintSkipStatuses
 	public static HashSet<uint> Merge(IEnumerable<uint>? custom)
 	{
 		HashSet<uint> result = new HashSet<uint>(DefaultStatusIds);
-		result.UnionWith(NormalizeCustom(custom));
+		// The result set already contains defaults and removes duplicates.
+		if (custom != null)
+		{
+			foreach (uint id in custom)
+			{
+				if (id != 0u) result.Add(id);
+			}
+		}
 		return result;
 	}
 

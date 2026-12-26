@@ -1,3 +1,4 @@
+// Parchment theme contrast adjustment, 2026-12-26.
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -123,7 +124,7 @@ internal partial class FsdEngine
 		DrawHelpMarker("仅于深层迷宫内生效。\n部分机制可能需要正常位移，请自行斟酌使用。");
 		if (_antiKnockback?.IsUnavailable == true)
 		{
-			ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), "尚未完成/不可用，请查看日志。");
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), "尚未完成/不可用，请查看日志。");
 		}
 		else if (_configuration.AntiKnockback && _antiKnockback != null && !_antiKnockback.IsReady)
 		{
@@ -160,7 +161,7 @@ internal partial class FsdEngine
 		}
 		if (_movementSpeed?.IsUnavailable == true)
 		{
-			ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), "移速功能暂不可用，请查看日志。");
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), "移速功能暂不可用，请查看日志。");
 		}
 		else if (movementSpeed && _movementSpeed != null && !_movementSpeed.IsReady)
 		{
@@ -183,7 +184,7 @@ internal partial class FsdEngine
 		ImGui.TextDisabled("仅在深宫内生效。部分机制需保持原地不动，请谨慎使用。");
 		if (_forceMovement?.IsUnavailable == true)
 		{
-			ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), "强制移动暂不可用，请查看日志。");
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), "强制移动暂不可用，请查看日志。");
 		}
 		else if (forceMovement && _forceMovement != null && !_forceMovement.IsReady)
 		{
@@ -276,7 +277,7 @@ internal partial class FsdEngine
 		{
 			if (_autoSprintSkipMessageIsError)
 			{
-				ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), _autoSprintSkipMessage);
+				ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), _autoSprintSkipMessage);
 			}
 			else
 			{

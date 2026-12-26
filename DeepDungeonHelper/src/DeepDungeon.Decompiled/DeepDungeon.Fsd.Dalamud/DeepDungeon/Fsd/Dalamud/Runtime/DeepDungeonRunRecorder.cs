@@ -63,7 +63,18 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		string text2 = StartedAtUtc.ToString("yyyyMMdd-HHmmss");
 		string text3 = SanitizeFileSegment(sessionName);
 		_filePath = Path.Combine(text, text2 + "-" + text3 + ".jsonl");
-		_writer = new StreamWriter(_filePath, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+		FileStream file;
+		try
+		{
+			file = new FileStream(_filePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+		}
+		catch (IOException) when (File.Exists(_filePath))
+		{
+			// Rapid restart: keep the original log and the conventional session suffix.
+			_filePath = Path.Combine(text, $"{text2}-{Guid.NewGuid():N}-{text3}.jsonl");
+			file = new FileStream(_filePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+		}
+		_writer = new StreamWriter(file, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
 		{
 			AutoFlush = true
 		};
@@ -151,21 +162,24 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		}
 		DateTime nowUtc = DateTime.UtcNow;
 		Dictionary<string, object?>? fields = ToDictionary(data);
-		string fingerprint = string.Join("|", new[] { "op", "opState", "head", "navFailure", "room", "inCombat", "objective", "status", "work", "failure", "attack", "targetId", "holding", "searching", "roomIndex", "inCombat" }
-			.Select(key => fields != null && fields.TryGetValue(key, out object? v) ? key + "=" + JsonSerializer.Serialize(v) : key + "="));
-		if (fields != null && fields.TryGetValue("attack", out object? attack)) fingerprint += "|attack=" + JsonSerializer.Serialize(attack);
-		string jsonData = fields == null ? "null" : JsonSerializer.Serialize(fields, _jsonOptions);
 		if (eventType == "floor-object-evidence-refreshed" && fields != null && fields.TryGetValue("materialChanged", out object? mc) && mc is false)
 		{
 			return;
 		}
+		// Only route events compare full payloads. Do not serialize ignored events.
 		if (eventType is "site-route" or "hoard-abandon-decision")
 		{
+			string jsonData = fields == null ? "null" : JsonSerializer.Serialize(fields, _jsonOptions);
 			if (_writeState.TryGetValue(eventType, out var routeState) && routeState.Json == jsonData) return;
+			_writeState[eventType] = (string.Empty, nowUtc, jsonData);
 		}
-		if (eventType is "coord-tick" or "coord-encounter")
+		else if (eventType is "coord-tick" or "coord-encounter")
 		{
+			string fingerprint = string.Join("|", new[] { "op", "opState", "head", "navFailure", "room", "inCombat", "objective", "status", "work", "failure", "attack", "targetId", "holding", "searching", "roomIndex", "inCombat" }
+				.Select(key => fields != null && fields.TryGetValue(key, out object? v) ? key + "=" + JsonSerializer.Serialize(v) : key + "="));
+			if (fields != null && fields.TryGetValue("attack", out object? attack)) fingerprint += "|attack=" + JsonSerializer.Serialize(attack);
 			if (_writeState.TryGetValue(eventType, out var state) && state.Key == fingerprint && (nowUtc - state.AtUtc).TotalMilliseconds < 2000) return;
+			_writeState[eventType] = (fingerprint, nowUtc, string.Empty);
 		}
 		if (eventType == "coord-continuation-dropped" && fields != null)
 		{
@@ -183,7 +197,6 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		{
 			foreach (string redundant in new[] { "schema", "planner", "scoreKind", "movementModel", "snapshotPresent" }) fields.Remove(redundant);
 		}
-		_writeState[eventType] = (fingerprint, nowUtc, jsonData);
 		string value = JsonSerializer.Serialize(new
 		{
 			timestampUtc = nowUtc,

@@ -58,6 +58,11 @@ public static class FsdSettingsValidator
 		{
 			throw new InvalidOperationException("FSD loop count must be at least one.");
 		}
-		settings.AutoSprintCustomSkipStatusIds = AutoSprintSkipStatuses.NormalizeCustom(settings.AutoSprintCustomSkipStatusIds);
+		// The setter already normalizes input. Recheck in-place edits without normalizing twice.
+		var custom = settings.AutoSprintCustomSkipStatusIds;
+		if (custom.Count != 0)
+		{
+			settings.AutoSprintCustomSkipStatusIds = custom;
+		}
 	}
 }

@@ -990,12 +990,12 @@ public static class EurekaOrthosStormsPolicy
 		int stockCount,
 		bool isUsable,
 		bool nativeActive,
-		bool confirmedThisFloor,
+		bool cooldownActive,
 		bool hasPending,
 		byte banId,
 		FixedPartyOptions fixedParty)
 	{
-		if (dungeonId != EurekaOrthosPolicy.DungeonId || !mode.HasValue)
+		if (dungeonId != EurekaOrthosPolicy.DungeonId || !mode.HasValue || !Enum.IsDefined(mode.Value))
 		{
 			return false;
 		}
@@ -1008,7 +1008,7 @@ public static class EurekaOrthosStormsPolicy
 			&& stockCount > 0
 			&& isUsable
 			&& !nativeActive
-			&& !confirmedThisFloor
+			&& !cooldownActive
 			&& !hasPending
 			&& DeepDungeonFloorItemUsePolicy.CanUsePomanders(banId);
 	}

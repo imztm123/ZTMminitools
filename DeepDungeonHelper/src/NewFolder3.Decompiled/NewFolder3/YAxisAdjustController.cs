@@ -1,3 +1,4 @@
+// Theme preview modification, 2026-12-26. Original license applies.
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
@@ -297,7 +298,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextUnformatted("当前偏移");
 		ImGui.SameLine(ImGui.GetCursorPosX() + width - em * 7);
-		ImGui.TextColored(new Vector4(1f,.85f,.44f,1), $"{v:+0.0;-0.0;0.0} 米");
+		ImGui.TextColored(GuideTheme.Gold, $"{v:+0.0;-0.0;0.0} 米");
 		ImGui.SetNextItemWidth(width - 2 * em);
 		float track = ImGui.CalcItemWidth();
 		if (ImGui.SliderFloat("米##YAxis", ref v, -15f, 15f, "%.1f"))
@@ -363,7 +364,7 @@ internal sealed class YAxisAdjustController : IDisposable
 			FlexibleOffsetHotkeyBridge.NotifyFlexibleOffsetStateChanged(flexibleEnabled);
 		}
 		ImGui.Indent();
-		ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
 		ImGui.TextWrapped("关闭（默认）：严格锁定当前偏移（如 -7），仅找当前偏移可打的怪与可开的箱子，战斗与开箱均不上浮。");
 		ImGui.TextWrapped("开启：先确认全图已无当前偏移可打的怪再上浮拉仇恨；开箱前确认当前房间及 9.5m 内无怪再上浮开箱。");
 		ImGui.PopStyleColor();

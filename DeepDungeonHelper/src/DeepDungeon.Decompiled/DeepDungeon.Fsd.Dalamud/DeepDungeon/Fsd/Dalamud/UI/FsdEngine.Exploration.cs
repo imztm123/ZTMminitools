@@ -1,3 +1,4 @@
+// Parchment theme contrast adjustment, 2026-12-26.
 #nullable enable
 #nullable disable warnings
 // Deep Dungeon Helper modification notice:
@@ -117,7 +118,7 @@ internal partial class FsdEngine
 						}
 						if (_fsfScenarioIndex == 2)
 						{
-							ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.65f, 0.15f, 1f));
+							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.65f, 0.15f, 1f));
 							ImGui.TextWrapped("提示：71–80 层效率很差，非满强化翻车机率高，慎选。");
 							ImGui.PopStyleColor();
 						}
@@ -144,7 +145,7 @@ internal partial class FsdEngine
 							ClearStalePauseFeedback();
 						}
 						ImGui.TextWrapped("新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。");
-						ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+						ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
 						ImGui.TextWrapped("全职业开放并走常规避障；使用近战职业时请勿开启偏移。");
 						ImGui.PopStyleColor();
 					}
@@ -178,13 +179,13 @@ internal partial class FsdEngine
 							};
 							int segStart = EmergencyTakeoverPolicy.GetSegmentStartFloor(_currentDeepDungeonState.Floor);
 							int segEnd = EmergencyTakeoverPolicy.GetSegmentEndFloor(_currentDeepDungeonState.Floor);
-							ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.45f, 0.90f, 0.55f, 1f));
+							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(0.45f, 0.90f, 0.55f, 1f));
 							ImGui.TextWrapped($"已检测到当前副本：{liveDungeonName} · 第 {_currentDeepDungeonState.Floor} 层（将按死灵术士逻辑打完 {segStart}–{segEnd} 层后自动退本停止，不删档、不自动进下一层）。");
 							ImGui.PopStyleColor();
 						}
 						else
 						{
-							ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
 							ImGui.TextWrapped("请先手动从需要接管的存档进入深层迷宫副本内（普通层或 Boss 层均可），进入后再点击下方「紧急接手」；打完当前 10 层或 Boss 层后自动退本停止，不删档、不自动进入下一层。");
 							ImGui.PopStyleColor();
 						}
@@ -235,7 +236,7 @@ internal partial class FsdEngine
 					}
 					ImGui.EndDisabled();
 					ImGui.TextWrapped("新建存档反复刷所选 10 层，不挖宝，金/银/铜箱可在「寻宝」页自由勾选（默认开金银箱）；打完或团灭自动删档重开（连续失败 3 次自动停止）。");
-					ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+					ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
 					ImGui.TextWrapped("本模式不限制职业，全程走常规避障；使用近战职业时请勿开启偏移。");
 					if (farming.DungeonId == 1u || farming.DungeonId == 2u)
 					{
@@ -379,21 +380,21 @@ internal partial class FsdEngine
 		}
 		if (palantirBlock != null)
 		{
-			ImGui.TextColored(new Vector4(1f, 0.45f, 0.45f, 1f), palantirBlock);
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.45f, 0.45f, 1f), palantirBlock);
 		}
 		if (!string.IsNullOrEmpty(_rotationPreflightError))
 		{
-			ImGui.TextColored(new Vector4(1f, 0.55f, 0.35f, 1f), _rotationPreflightError);
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.35f, 1f), _rotationPreflightError);
 		}
 		if (!_vnavReady)
 		{
-			ImGui.TextColored(new Vector4(1f, 0.78f, 0.35f, 1f), FsdStartupPolicy.VNavReminder);
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.78f, 0.35f, 1f), FsdStartupPolicy.VNavReminder);
 		}
 		if (!string.IsNullOrEmpty(_runLogExportNotice))
 		{
 			if (_runLogExportFailed)
 			{
-				ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), _runLogExportNotice);
+				ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.55f, 1f), _runLogExportNotice);
 			}
 			else
 			{
@@ -402,14 +403,14 @@ internal partial class FsdEngine
 		}
 		if (!string.IsNullOrEmpty(_incidentDirectoryNotice))
 		{
-			ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), _incidentDirectoryNotice);
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.55f, 1f), _incidentDirectoryNotice);
 		}
 		if (_fsdStartDenialNoticeProvider != null)
 		{
 			string text2 = _fsdStartDenialNoticeProvider();
 			if (!string.IsNullOrEmpty(text2))
 			{
-				ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), text2);
+				ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.55f, 1f), text2);
 			}
 		}
 		ProgressionCheckpoint checkpoint = _checkpoint;
@@ -511,7 +512,7 @@ internal partial class FsdEngine
 		string text4 = (string)obj2;
 		if (!string.IsNullOrEmpty(text4))
 		{
-			ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.55f, 0.55f, 1f));
+			ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.55f, 1f));
 			ImGui.TextWrapped(text4);
 			ImGui.PopStyleColor();
 		}

@@ -767,7 +767,11 @@ internal sealed class OpenChestOp : FloorOperation
 				bool moved = Vector3.Distance(facts.PlayerPosition, _fallbackStartPosition) >= FallbackDisplacementThreshold;
 				ChestPositionObservation timeoutObs = native.ObserveChestPosition(_attempt, facts.Evidence);
 				_lastChestObservation = timeoutObs;
-				if (moved && timeoutObs.Available && timeoutObs.InRange)
+				bool inRangeBlockedByHostile = !_temporaryZeroOffsetRequested
+					&& timeoutObs.Available
+					&& timeoutObs.InRange
+					&& EvaluateChestOffsetGate(facts.PlayerPosition, chestPosition) == ChestOffsetRaiseGateResult.BlockedByHostile;
+				if ((moved && timeoutObs.Available && timeoutObs.InRange) || inRangeBlockedByHostile)
 				{
 					_unreachableFallbackNav = null;
 					_unreachableFallbackStartedAtUtc = default(DateTime);
@@ -1177,7 +1181,7 @@ internal sealed class OpenChestOp : FloorOperation
 		_clearingBlockingHostile = true;
 		_postFallbackTemporaryZeroAttempted = false;
 		_postFallbackVerifyStartedAtUtc = now;
-		Claim = new MoveClaim(OpPriority, new AttackTargetVerb(blockingTarget.Value.GameObjectId, mobPos), -1L);
+		Claim = new MoveClaim(OpPriority, new AttackTargetVerb(blockingTarget.Value.GameObjectId, mobPos, AllowUnaggroedRaise: true), -1L);
 		RecordFallbackState("clear-hostile-before-chest-raise", facts.PlayerPosition, chestPosition);
 		return true;
 	}

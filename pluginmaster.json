@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.6.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.6.zip",
-        "LastUpdate": "1798273282",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.7.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.7.zip",
+        "LastUpdate": "1798282249",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.2.6",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.6.zip",
-        "Changelog": "稳定性优化：补全全四宫「挖宝藏」模式意外团灭后的自动恢复流程——阵亡弹出结算界面后将自动退本、清理失败存档并从当前所选入口层段重新开始挂机（同样具备连续失败 3 次自动熔断保护，绝不触碰准备存档）。",
+        "AssemblyVersion": "1.0.2.7",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.7.zip",
+        "Changelog": "新增落星矿井、荒野烛火、方块遗迹三套主题，支持启动随机或固定主题。修复正统优雷卡五种模式的大漩涡应急使用，至少 3 只仇恨怪才触发，自动使用成功后冷却 30 秒。优化挡路怪清理、开箱重试和日志记录。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

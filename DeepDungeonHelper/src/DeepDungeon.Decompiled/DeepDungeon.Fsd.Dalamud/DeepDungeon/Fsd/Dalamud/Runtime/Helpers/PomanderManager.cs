@@ -9,6 +9,14 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
 public sealed class PomanderManager
 {
+	// A single manager survives floor changes. Use monotonic time, not the system clock.
+	private long? _lastStormsConfirmedMs;
+
+	internal bool StormsOnCooldown(long nowMs) =>
+		_lastStormsConfirmedMs is long last && nowMs - last < 30_000;
+
+	internal void ConfirmStorms(long nowMs) => _lastStormsConfirmedMs = nowMs;
+
 	private static readonly TimeSpan FailureLogInterval = TimeSpan.FromSeconds(5L);
 
 	private DateTime _nextFailureLogAtUtc = DateTime.MinValue;

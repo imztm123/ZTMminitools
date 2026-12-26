@@ -1,3 +1,4 @@
+// Theme preview modification, 2026-12-26. Original license applies.
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
@@ -6,6 +7,10 @@ namespace DeepDungeon.Fsd.Runtime;
 
 public sealed class FsdSettings
 {
+	public string UiThemeId { get; set; } = "starlight-gold";
+
+	public bool UseFixedUiTheme { get; set; }
+
 	[JsonIgnore]
 	private IFsdSettingsStore? _store;
 

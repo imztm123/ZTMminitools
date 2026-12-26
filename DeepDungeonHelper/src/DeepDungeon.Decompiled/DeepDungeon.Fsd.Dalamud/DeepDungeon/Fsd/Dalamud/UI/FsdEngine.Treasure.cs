@@ -1,3 +1,4 @@
+// Parchment theme contrast adjustment, 2026-12-26.
 #nullable enable
 #nullable disable warnings
 // Deep Dungeon Helper modification notice:
@@ -45,14 +46,14 @@ internal partial class FsdEngine
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksSilverBronze(farmingMode) || (((farmingMode == FarmingMode.Aetherpool) & v3) && !v4));
 		if (inline) ImGui.SameLine(start + third);
 		DrawIcon(25997);
-		ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.8f, .9f, 1, 1));
+		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(.8f, .9f, 1, 1));
 		bool num3 = num2 | ImGui.Checkbox("开启银宝箱", ref v3);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksSilverBronze(farmingMode) || (((farmingMode == FarmingMode.Aetherpool) & v4) && !v3));
 		if (inline) ImGui.SameLine(start + 2 * third);
 		DrawIcon(25997);
-		ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1, .69f, .47f, 1));
+		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1, .69f, .47f, 1));
 		bool num4 = num3 | ImGui.Checkbox("开启铜宝箱", ref v4);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();

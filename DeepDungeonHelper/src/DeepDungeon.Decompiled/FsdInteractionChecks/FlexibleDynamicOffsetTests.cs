@@ -192,6 +192,7 @@ public sealed class FlexibleDynamicOffsetTests
 		Assert.Equal(0, boundary.BeginTempZeroCalls);
 		AttackTargetVerb attackVerb = Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
 		Assert.Equal(9001uL, attackVerb.TargetId);
+		Assert.True(attackVerb.AllowUnaggroedRaise);
 
 		// Mob dies -> gate becomes Allowed -> next tick safely raises to open the hoard chest!
 		gate = ChestOffsetRaiseGateResult.Allowed;
@@ -199,8 +200,27 @@ public sealed class FlexibleDynamicOffsetTests
 		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(1.0), MakeAuth()));
 		Assert.Equal(1, boundary.BeginTempZeroCalls);
 
-		// 2) Only excluded elite nearby (ChaseTarget returns null) -> fails cleanly without pulling or raising.
+		// 2) Already standing in interact range (0.75m, zero displacement) when fallback times out under BlockedByHostile ->
+		// enters PostFallbackVerify and clears the blocking mob instead of failing fallback-timeout.
 		gate = ChestOffsetRaiseGateResult.BlockedByHostile;
+		boundary.NearbyChase = new EnemyChaseTarget(9002uL, new Vector3(4.0f, 0f, 0f));
+		boundary.BeginTempZeroCalls = 0;
+		OpenChestOp stationaryOp = new OpenChestOp(
+			new ChestInteractionTarget(chest, FloorChestKind.Banded),
+			hoardMode: () => true,
+			evaluateChestOffsetRaise: (_, _) => gate);
+		Assert.Equal(OpStatus.Running, stationaryOp.Tick(MakeFacts(new Vector3(0.75f, 0f, 0f)), boundary, t0, MakeAuth()));
+		Assert.True(stationaryOp.OnNavUnreachable(CreateExhaustion(chest), t0.AddSeconds(0.1), boundary, false, false));
+		Assert.Equal(OpStatus.Running, stationaryOp.Tick(MakeFacts(new Vector3(0.75f, 0f, 0f)), boundary, t0.AddSeconds(3.2), MakeAuth()));
+		Assert.Null(stationaryOp.Failure);
+		Assert.Equal(OpStatus.Running, stationaryOp.Tick(MakeFacts(new Vector3(0.75f, 0f, 0f)), boundary, t0.AddSeconds(3.3), MakeAuth()));
+		AttackTargetVerb stationaryAttack = Assert.IsType<AttackTargetVerb>(stationaryOp.Claim.Verb);
+		Assert.Equal(9002uL, stationaryAttack.TargetId);
+		Assert.True(stationaryAttack.AllowUnaggroedRaise);
+
+		// 3) Only excluded elite nearby (ChaseTarget returns null) -> fails cleanly without pulling or raising.
+		gate = ChestOffsetRaiseGateResult.BlockedByHostile;
+		boundary.NearbyChase = null;
 		boundary.BeginTempZeroCalls = 0;
 		OpenChestOp eliteBlockedOp = new OpenChestOp(
 			new ChestInteractionTarget(chest, FloorChestKind.Banded),
