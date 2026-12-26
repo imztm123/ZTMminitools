@@ -7,6 +7,7 @@ using Xunit;
 
 namespace FsdInteractionChecks;
 
+[Collection("FixedPartyOffsetBridge")]
 public sealed class OffsetSyncFinalTests
 {
 	[Fact]
@@ -93,11 +94,13 @@ public sealed class OffsetSyncFinalTests
 		int acquireCalls = 0;
 		int releaseCalls = 0;
 		bool throwOnAcquire = false;
-		FixedPartyOffsetBridge.Register((lease, target) =>
+		Action<string, float> acquire = (lease, target) =>
 		{
 			if (throwOnAcquire) throw new InvalidOperationException("test");
 			acquireCalls++;
-		}, lease => releaseCalls++);
+		};
+		Action<string> release = lease => releaseCalls++;
+		FixedPartyOffsetBridge.Register(acquire, release);
 		try
 		{
 			FixedPartyOffsetBridge.AcquireOnce("test:lease", -3.2f);
@@ -124,7 +127,7 @@ public sealed class OffsetSyncFinalTests
 		}
 		finally
 		{
-			FixedPartyOffsetBridge.Unregister((lease, target) => { }, lease => { });
+			FixedPartyOffsetBridge.Unregister(acquire, release);
 		}
 	}
 

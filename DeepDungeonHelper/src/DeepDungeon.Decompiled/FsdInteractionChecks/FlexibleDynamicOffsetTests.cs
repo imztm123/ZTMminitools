@@ -16,6 +16,7 @@ using Xunit;
 
 namespace FsdInteractionChecks;
 
+[Collection("FixedPartyOffsetBridge")]
 public sealed class FlexibleDynamicOffsetTests
 {
 	[Fact]
@@ -232,6 +233,124 @@ public sealed class FlexibleDynamicOffsetTests
 		Assert.Equal(OpStatus.Failed, eliteBlockedOp.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(0.3), MakeAuth()));
 		Assert.Equal(0, boundary.BeginTempZeroCalls);
 	}
+
+	private static readonly DateTime Start = new(2026, 12, 26, 11, 22, 38, DateTimeKind.Utc);
+
+	private static (OpenChestOp Op, FakeBoundary Boundary) ClearingChest(HoardChestRetryEntry? retry = null)
+	{
+		var boundary = new FakeBoundary
+		{
+			Obs = new ChestPositionObservation(true, false, true, true, 1073773907, Vector3.Zero,
+				new NavigationRange(2f), CombatSight.Clear, CombatSight.Blocked, true),
+			NearbyChase = new EnemyChaseTarget(9001, new Vector3(4, 0, 0))
+		};
+		var op = new OpenChestOp(new ChestInteractionTarget(Vector3.Zero, FloorChestKind.Banded),
+			hoardChest: retry, hoardMode: () => true, evaluateChestOffsetRaise: (_, _) => boundary.NearbyChase.HasValue
+				? ChestOffsetRaiseGateResult.BlockedByHostile : ChestOffsetRaiseGateResult.Allowed);
+		StartClear(op, boundary, Start);
+		return (op, boundary);
+	}
+
+	private static void StartClear(OpenChestOp op, FakeBoundary boundary, DateTime now)
+	{
+		boundary.Obs = boundary.Obs with { InRange = true, NormalSight = CombatSight.Clear };
+		boundary.NearbyChase = new EnemyChaseTarget(9001, new Vector3(4, 0, 0));
+		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(5, 0, 0)), boundary, now, MakeAuth()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(Vector3.Zero), now.AddSeconds(.1), boundary, false, false));
+		var near = MakeFacts(new Vector3(.25f, 0, 0));
+		Assert.Equal(OpStatus.Running, op.Tick(near, boundary, now.AddSeconds(.2), MakeAuth()));
+		Assert.Equal(OpStatus.Running, op.Tick(near, boundary, now.AddSeconds(.3), MakeAuth()));
+		Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Floor21_pulled_49m_away_reapproaches_after_combat_even_without_live_observation(bool visible)
+	{
+		var (op, boundary) = ClearingChest();
+		var far = MakeFacts(new Vector3(49.4f, 0, 0));
+		boundary.NearbyChase = null;
+		boundary.Obs = boundary.Obs with { Available = visible, InRange = false, NormalSight = CombatSight.Blocked };
+		Assert.Equal(OpStatus.Running, op.Tick(far with { InCombat = true }, boundary, Start.AddSeconds(1), MakeAuth()));
+		Assert.Null(op.Claim.Verb);
+		Assert.Equal(OpStatus.Running, op.Tick(far, boundary, Start.AddSeconds(90), MakeAuth()));
+		if (visible) Assert.Equal(1073773907UL, Assert.IsType<ChestTargetVerb>(op.Claim.Verb).TargetId);
+		else Assert.IsType<GoToVerb>(op.Claim.Verb);
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+		Assert.False(op.ProtectsCommit);
+		boundary.Obs = boundary.Obs with { Available = true, InRange = true, NormalSight = CombatSight.Clear,
+			OffsetSight = CombatSight.Clear, SightBlocked = false };
+		var near = MakeFacts(new Vector3(.25f, 0, 0));
+		op.Tick(near, boundary, Start.AddSeconds(97), MakeAuth());
+		op.OnNavArrived();
+		op.Tick(near, boundary, Start.AddSeconds(97.1), MakeAuth());
+		Assert.Equal(OpenChestActivityPhase.WaitingResult, op.GetActivityProjection().Phase);
+	}
+
+	[Fact]
+	public void Approaching_blocker_before_combat_does_not_consume_a_return()
+	{
+		var (op, boundary) = ClearingChest();
+		boundary.Obs = boundary.Obs with { InRange = false, NormalSight = CombatSight.Blocked };
+		var far = MakeFacts(new Vector3(6, 0, 0));
+		Assert.Equal(OpStatus.Running, op.Tick(far, boundary, Start.AddSeconds(2), MakeAuth()));
+		Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+		op.Tick(far with { InCombat = true }, boundary, Start.AddSeconds(3), MakeAuth());
+		Assert.Equal(OpStatus.Running, op.Tick(far, boundary, Start.AddSeconds(60), MakeAuth()));
+		Assert.IsType<ChestTargetVerb>(op.Claim.Verb);
+	}
+
+	[Fact]
+	public void Clear_gate_without_clear_sight_cannot_restart_verification_forever()
+	{
+		var (op, boundary) = ClearingChest();
+		boundary.NearbyChase = null;
+		boundary.Obs = boundary.Obs with { NormalSight = CombatSight.Blocked };
+		var near = MakeFacts(new Vector3(.25f, 0, 0));
+		Assert.Equal(OpStatus.Running, op.Tick(near, boundary, Start.AddSeconds(1), MakeAuth()));
+		Assert.Equal(OpStatus.Failed, op.Tick(near, boundary, Start.AddSeconds(2), MakeAuth()));
+		Assert.Equal(FailureKind.Unreachable, op.Failure);
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+	}
+
+	[Fact]
+	public void Repeated_displacement_exhausts_chest_without_fake_completion()
+	{
+		var entry = new HoardChestRetryEntry(21, Vector3.Zero, 1073773907);
+		var (op, boundary) = ClearingChest(entry);
+		for (int pass = 0; pass < 3; pass++)
+		{
+			var now = Start.AddSeconds(pass * 3);
+			if (pass > 0) StartClear(op, boundary, now);
+			boundary.NearbyChase = null;
+			boundary.Obs = boundary.Obs with { InRange = false, NormalSight = CombatSight.Blocked };
+			var status = op.Tick(MakeFacts(new Vector3(49.4f, 0, 0)), boundary, now.AddSeconds(1), MakeAuth());
+			Assert.Equal(pass < 2 ? OpStatus.Running : OpStatus.Failed, status);
+		}
+		Assert.Equal(HoardChestLifecycleState.ExhaustedUnconfirmed, entry.State);
+		Assert.Null(op.Claim.Verb);
+		Assert.False(op.ProtectsCommit);
+	}
+
+	[Fact]
+	public void No_progress_guard_ignores_combat_and_masked_time_but_not_jitter_or_missing_authority()
+	{
+		var op = new OpenChestOp(new ChestInteractionTarget(Vector3.Zero, FloorChestKind.Gold));
+		var boundary = new FakeBoundary { Obs = new ChestPositionObservation(true, false, false, true, 3, Vector3.Zero) };
+		var far = MakeFacts(new Vector3(25, 0, 0));
+		op.Tick(far, boundary, Start, OpAuthority.None);
+		op.Tick(far with { InCombat = true }, boundary, Start.AddSeconds(1), MakeAuth());
+		op.Tick(far, boundary, Start.AddSeconds(61), new OpAuthority(false, 0, .1f));
+		Assert.Equal(OpStatus.Running, op.Tick(far, boundary, Start.AddSeconds(120), OpAuthority.None));
+		var closer = MakeFacts(new Vector3(15, 0, 0));
+		Assert.Equal(OpStatus.Running, op.Tick(closer, boundary, Start.AddSeconds(150), OpAuthority.None));
+		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(14.95f, 0, 0)), boundary, Start.AddSeconds(184), OpAuthority.None));
+		Assert.Equal(OpStatus.Failed, op.Tick(closer, boundary, Start.AddSeconds(185), OpAuthority.None));
+		Assert.Equal(FailureKind.Unreachable, op.Failure);
+		Assert.Null(op.Claim.Verb);
+	}
+
 
 	private static FloorFacts MakeFacts(Vector3 pos)
 	{
