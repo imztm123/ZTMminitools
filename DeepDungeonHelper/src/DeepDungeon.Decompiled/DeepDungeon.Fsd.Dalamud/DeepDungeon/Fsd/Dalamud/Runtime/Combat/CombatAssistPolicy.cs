@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
@@ -82,6 +83,13 @@ internal sealed class CombatAssistPolicy
 		_holdFireInitialTargetPosition = default(Vector3);
 		if (!request.BossFloor)
 		{
+			// Re-evaluate before the sticky clearing target and highest-HP fallback.
+			if (request.InCombat && PriorityAggroTargeting.Pick(request.Context, out var threat,
+				attackFrom: position, range: request.Range) is { } priority)
+			{
+				if (_encounter.TrySelect(in request, out var directive)) return directive;
+				return new CombatTargetChoice(priority, threat == AggroThreat.Lethal ? "lethal-aggro" : "ranged-aggro");
+			}
 			ulong? num = request.Context?.ClearingTargetId;
 			if (num.HasValue)
 			{

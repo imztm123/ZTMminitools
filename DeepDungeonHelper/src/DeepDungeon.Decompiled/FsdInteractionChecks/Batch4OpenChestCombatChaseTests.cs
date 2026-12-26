@@ -10,6 +10,7 @@ using Xunit;
 
 namespace FsdInteractionChecks;
 
+[Collection("MechanicExecutionState")]
 public sealed class Batch4OpenChestCombatChaseTests
 {
 	private static readonly DateTime T0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

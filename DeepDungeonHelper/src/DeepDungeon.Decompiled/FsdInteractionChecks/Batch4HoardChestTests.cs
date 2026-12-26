@@ -14,6 +14,11 @@ using Xunit;
 
 namespace FsdInteractionChecks;
 
+// Publishing movement/action restrictions affects all concurrent floor operations.
+[CollectionDefinition("MechanicExecutionState", DisableParallelization = true)]
+public sealed class MechanicExecutionStateCollection { }
+
+[Collection("MechanicExecutionState")]
 public sealed class Batch4HoardChestTests
 {
 	private static readonly DateTime T0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

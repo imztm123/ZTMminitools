@@ -41,7 +41,8 @@ internal sealed class EnemyChaseHelper
 		acquisitionFailure = EnemyChaseAcquisitionFailure.None;
 		Func<IBattleChara, bool> eligible = (IBattleChara actor) =>
 			(canEngage == null || canEngage(actor)) && !IsDeprioritized(actor.GameObjectId);
-		IBattleChara battleChara = CombatTargetingHelpers.PickExcludedAggroTarget(context, eligible)
+		IBattleChara battleChara = PriorityAggroTargeting.Pick(context, out _, eligible)
+			?? CombatTargetingHelpers.PickExcludedAggroTarget(context, eligible)
 			?? PickAggroedHostileAnyRange(playerPosition, eligible);
 		if (battleChara != null)
 		{

@@ -24,9 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.2.8
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.8.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.8.zip)
+- 当前版本：v1.0.2.9
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.9.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.9.zip)
 - 最近修改日期：2026-12-26
+- 1.0.2.9 更新：四宫新增仇恨目标优先级。已进入自身仇恨列表的怪物中，优先处理秒杀及条件即死怪，其次处理远程怪，同类优先剩余血量最低的目标。没有符合条件的目标时按原流程清怪。保留原有主动拉怪限制与首领机制。
 - 1.0.2.8 更新：修复开箱清怪后角色远离宝箱、长时间停在“确认开箱条件”的问题。脱战后重新接近宝箱，连续回箱失败或长时间无进展时结束本次开箱，战斗和机制接管期间暂停计时。
 - 1.0.2.7 更新：新增落星矿井、荒野烛火、方块遗迹三套主题，支持启动随机或固定主题。修复正统优雷卡五种模式的大漩涡应急使用，至少 3 只仇恨怪才触发，自动使用成功后冷却 30 秒。优化挡路怪清理、开箱重试和日志记录。
 - 1.0.2.6 更新（稳定性优化）：补全全四宫「挖宝藏」模式意外阵亡后的自动退本、删死档并重开循环恢复流程（含连续失败 3 次熔断保护）。
