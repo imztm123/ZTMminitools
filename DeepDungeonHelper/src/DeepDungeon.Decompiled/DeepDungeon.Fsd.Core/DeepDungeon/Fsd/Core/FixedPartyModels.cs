@@ -980,11 +980,13 @@ public sealed class SpeedPauseLeaseSet
 
 public static class EurekaOrthosStormsPolicy
 {
+	public const int MinAggroedMobCount = 3;
+
 	public static bool ShouldUse(
 		uint dungeonId,
 		FarmingMode? mode,
 		bool bossFloor,
-		bool passageOpen,
+		int aggroedMobCount,
 		int stockCount,
 		bool isUsable,
 		bool nativeActive,
@@ -993,7 +995,7 @@ public static class EurekaOrthosStormsPolicy
 		byte banId,
 		FixedPartyOptions fixedParty)
 	{
-		if (dungeonId != EurekaOrthosPolicy.DungeonId || mode != FarmingMode.SpeedLeveling)
+		if (dungeonId != EurekaOrthosPolicy.DungeonId || !mode.HasValue)
 		{
 			return false;
 		}
@@ -1002,7 +1004,7 @@ public static class EurekaOrthosStormsPolicy
 			return false;
 		}
 		return !bossFloor
-			&& !passageOpen
+			&& aggroedMobCount >= MinAggroedMobCount
 			&& stockCount > 0
 			&& isUsable
 			&& !nativeActive

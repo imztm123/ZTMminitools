@@ -245,6 +245,29 @@ internal sealed class EnemyChaseHelper
 		return ReadAggro(targetId) == true;
 	}
 
+	public static int CountAggroedHostiles()
+	{
+		if (Service.GameObjects == null)
+		{
+			return 0;
+		}
+		int count = 0;
+		foreach (IGameObject gameObject in Service.GameObjects)
+		{
+			if (gameObject is IBattleChara battleChara
+				&& gameObject.ObjectKind == ObjectKind.BattleNpc
+				&& gameObject.SubKind == 5
+				&& battleChara.IsTargetable
+				&& !battleChara.IsDead
+				&& battleChara.CurrentHp > 0
+				&& IsAggroedToPlayer(battleChara.GameObjectId))
+			{
+				count++;
+			}
+		}
+		return count;
+	}
+
 	internal unsafe static bool? ReadAggro(ulong targetId)
 	{
 		if (targetId == 0L)

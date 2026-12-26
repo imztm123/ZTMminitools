@@ -162,7 +162,8 @@ internal sealed class FloorItemExecutor : IDisposable
 		{
 			return false;
 		}
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode))
+		if (dd == null || (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode)
+			&& !(purpose == FloorItemUsePurpose.EurekaOrthosStormsEmergency && slotIndex == EurekaOrthosPolicy.StormsPomanderSlotIndex && EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))))
 		{
 			return false;
 		}

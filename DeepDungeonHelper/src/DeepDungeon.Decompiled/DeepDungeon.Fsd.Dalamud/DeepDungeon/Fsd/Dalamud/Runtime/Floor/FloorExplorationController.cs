@@ -1657,11 +1657,6 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
-		{
-			TryUseHoardDiscoveryPomander(dd);
-			return;
-		}
 		ChestInteractionAttempt currentInteractionAttempt = CurrentInteractionAttempt;
 		if (currentInteractionAttempt == null)
 		{
@@ -1686,20 +1681,26 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		if (EurekaOrthosStormsPolicy.ShouldUse(
-			dd->DeepDungeonId,
-			_ctx?.FarmingPlan?.Mode,
-			_ctx?.Duty.IsBossFloor ?? false,
-			_ctx?.Duty.PassageOpen ?? false,
-			_pomanderManager.GetCount(EurekaOrthosPolicy.StormsPomanderSlotIndex),
-			_pomanderManager.IsUsable(EurekaOrthosPolicy.StormsPomanderSlotIndex),
-			_pomanderManager.IsActive(EurekaOrthosPolicy.StormsPomanderSlotIndex),
-			_ctx?.Knowledge.Floor?.WasPomanderUseConfirmed(EurekaOrthosPolicy.StormsPomanderSlotIndex) ?? false,
-			Items.Session.Pending != null,
-			dd->DeepDungeonBanId,
-			_ctx?.FarmingPlan?.FixedParty ?? FixedPartyOptions.Disabled)
-			&& TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex, dd, "EO speed leveling storms immediate", FloorItemUsePurpose.Automatic))
+		if (CanAttemptPomanderUse()
+			&& EurekaOrthosStormsPolicy.ShouldUse(
+				dd->DeepDungeonId,
+				_ctx?.FarmingPlan?.Mode,
+				_ctx?.Duty.IsBossFloor ?? false,
+				EnemyChaseHelper.CountAggroedHostiles(),
+				_pomanderManager.GetCount(EurekaOrthosPolicy.StormsPomanderSlotIndex),
+				_pomanderManager.IsUsable(EurekaOrthosPolicy.StormsPomanderSlotIndex),
+				_pomanderManager.IsActive(EurekaOrthosPolicy.StormsPomanderSlotIndex),
+				_ctx?.Knowledge.Floor?.WasPomanderUseConfirmed(EurekaOrthosPolicy.StormsPomanderSlotIndex) ?? false,
+				Items.Session.Pending != null,
+				dd->DeepDungeonBanId,
+				_ctx?.FarmingPlan?.FixedParty ?? FixedPartyOptions.Disabled)
+			&& TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex, dd, "EO storms (3+ aggroed mobs)", FloorItemUsePurpose.EurekaOrthosStormsEmergency))
 		{
+			return;
+		}
+		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
+		{
+			TryUseHoardDiscoveryPomander(dd);
 			return;
 		}
 		GeneralAutoPomanderDecision generalAutoPomanderDecision = GeneralAutoPomanderPlanner.Decide(BuildGeneralAutoPomanderSnapshot(allowStatusOverlap: false, HasHarmfulFloorEffect(dd)));
@@ -1924,7 +1925,8 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool TryUsePomander(uint slotIndex, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose = FloorItemUsePurpose.Automatic)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode))
+		if (dd == null || (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slotIndex, _ctx?.FarmingPlan?.Mode)
+			&& !(purpose == FloorItemUsePurpose.EurekaOrthosStormsEmergency && slotIndex == EurekaOrthosPolicy.StormsPomanderSlotIndex && EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))))
 		{
 			return false;
 		}

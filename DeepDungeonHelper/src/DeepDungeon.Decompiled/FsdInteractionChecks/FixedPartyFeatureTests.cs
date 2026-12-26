@@ -542,18 +542,28 @@ public sealed class FixedPartyFeatureTests
 	{
 		FixedPartyOptions solo = FixedPartyOptions.Disabled;
 		Assert.Equal(12u, EurekaOrthosPolicy.StormsPomanderSlotIndex);
-		Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, bossFloor: false, passageOpen: false, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
-		Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 3, true, false, false, false, 0, new FixedPartyOptions(true, FixedPartyRole.Leader)));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, true, 1, true, false, false, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, true, false, 1, true, false, false, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 1, true, true, false, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 1, true, false, true, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 1, true, false, false, true, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 0, true, false, false, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 1, false, false, false, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 1, true, false, false, false, 1, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, false, 1, true, false, false, false, 0, new FixedPartyOptions(true, FixedPartyRole.Member)));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(2u, FarmingMode.SpeedLeveling, false, false, 1, true, false, false, false, 0, solo));
-		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.DeepProgression, false, false, 1, true, false, false, false, 0, solo));
+		Assert.Equal(3, EurekaOrthosStormsPolicy.MinAggroedMobCount);
+
+		// All EO modes trigger Storms ONLY when aggroedMobCount >= 3 (never immediately on pickup with 0/1/2 mobs).
+		foreach (FarmingMode mode in new[] { FarmingMode.SpeedLeveling, FarmingMode.DeepProgression, FarmingMode.Hoard, FarmingMode.HoardDiscovery })
+		{
+			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 0, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
+			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 1, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
+			Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 2, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
+			Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 3, stockCount: 1, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
+			Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, mode, bossFloor: false, aggroedMobCount: 4, stockCount: 2, isUsable: true, nativeActive: false, confirmedThisFloor: false, hasPending: false, banId: 0, solo));
+		}
+
+		Assert.True(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 3, true, false, false, false, 0, new FixedPartyOptions(true, FixedPartyRole.Leader)));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, true, 3, 1, true, false, false, false, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 1, true, true, false, false, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 1, true, false, true, false, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 1, true, false, false, true, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 0, true, false, false, false, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 1, false, false, false, false, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 1, true, false, false, false, 1, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, FarmingMode.SpeedLeveling, false, 3, 1, true, false, false, false, 0, new FixedPartyOptions(true, FixedPartyRole.Member)));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(2u, FarmingMode.SpeedLeveling, false, 3, 1, true, false, false, false, 0, solo));
+		Assert.False(EurekaOrthosStormsPolicy.ShouldUse(3u, null, false, 3, 1, true, false, false, false, 0, solo));
 	}
 }

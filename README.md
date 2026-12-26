@@ -24,9 +24,10 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.2.4
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.4.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.4.zip)
+- 当前版本：v1.0.2.5
+- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.2.5.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.2.5.zip)
 - 最近修改日期：2026-12-26
+- 1.0.2.5 更新（稳定与效率优化）：优化正统优雷卡（U 宫）全模式「大漩涡」魔陶器使用逻辑——平时到手不再直接消耗，改为同时拉到 3 只及以上怪物进入仇恨时自动释放，兼顾多怪救急与清怪效率。
 - 1.0.2.4 更新（稳定性小修）：修复盲踩挖出的隐藏宝藏箱（无感知光点）不可达时无法触发放弃导致传送门已开却原地等待的问题。
 - 1.0.2.3 更新（功能与体验大更新）：新增 **「灵活动态偏移」独立开关**（默认关闭严格锁定当前偏移如 `-7`；开启后战斗优先全图找当前偏移可打怪再上浮、开箱采用房间感知安全门禁且被普通小怪挡路时先在深层清怪再安全上浮开箱）；死灵术士新增 **「紧急接手模式」**（支持副本内普通层/Boss 层直接接管手打/掉线存档，打完本组 10 层自动退本即停、绝不删档）；挖宝模式支持 **边打怪边踩隐藏宝藏** 并修复普通箱被误跳过；**「宝藏发现成就」模式正式开放全四宫**，重做极简道具逻辑（仅用感知宝藏/魔法效果解除/全景）并修复踩出宝藏后误报中断与 30 层以上准备存档边界误拦。
 - 1.0.2.2 更新（挖宝开箱稳定性优化）：修复挖出隐藏宝藏后 `FallbackMoving` 已走到贴箱交互范围内（如 0.75m）却因无法凑近至 0.25m 触发 3 秒超时放弃不开箱的问题；修复存在被跳过的非顺路普通箱子时阻塞「放弃不可达宝藏」导致传送门已开却原地发呆死锁的问题。

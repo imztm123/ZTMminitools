@@ -15,5 +15,6 @@ public enum FloorItemUsePurpose
 	BossSerenity = 9,
 	FloorClear = 10,
 	BossDemiclone = 11,
-	SpeedLevelingDemiclone = 12
+	SpeedLevelingDemiclone = 12,
+	EurekaOrthosStormsEmergency = 13
 }
