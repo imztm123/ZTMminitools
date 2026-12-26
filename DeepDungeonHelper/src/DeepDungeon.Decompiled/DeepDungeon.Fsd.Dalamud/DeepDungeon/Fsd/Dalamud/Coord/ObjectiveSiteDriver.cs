@@ -312,6 +312,16 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		_dist = new RoomSitePlanner.RoomDistanceEstimator(_anchors, (int a, int b) => (!_roomPaths.TryGetValue((a, b), out List<int> value)) ? null : value);
 	}
 
+	internal static bool ShouldDeferChestForHoardDuringCombat(bool hoardMode, bool inCombat, bool commitProtected, ObjectiveSiteKind headKind)
+	{
+		return hoardMode && inCombat && !commitProtected && headKind == ObjectiveSiteKind.ConfirmedChest;
+	}
+
+	internal static bool IsCombatWalkableHoardSite(ObjectiveSiteKind kind)
+	{
+		return kind == ObjectiveSiteKind.Hoard || kind == ObjectiveSiteKind.HoardIndicator || kind == ObjectiveSiteKind.Candidate;
+	}
+
 	internal static bool HasNoScheduledTreasureWork(int scheduledTreasureWorkCount)
 	{
 		return scheduledTreasureWorkCount <= 0;
@@ -445,6 +455,18 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				if (SiteKey(_routeWork[num4].Site) == _committedKey && _routeWork[num4].Site.Status == ObjectiveSiteStatus.Open)
 				{
 					head2 = _routeWork[num4].Site;
+					break;
+				}
+			}
+		}
+		else if (head2.HasValue && ShouldDeferChestForHoardDuringCombat(_hoardAbandonMode, _activity.InCombat, CommitProtected, head2.Value.Kind))
+		{
+			for (int i = 0; i < _routeWork.Count; i++)
+			{
+				ObjectiveSite siteCandidate = _routeWork[i].Site;
+				if (siteCandidate.Status == ObjectiveSiteStatus.Open && IsCombatWalkableHoardSite(siteCandidate.Kind))
+				{
+					head2 = siteCandidate;
 					break;
 				}
 			}

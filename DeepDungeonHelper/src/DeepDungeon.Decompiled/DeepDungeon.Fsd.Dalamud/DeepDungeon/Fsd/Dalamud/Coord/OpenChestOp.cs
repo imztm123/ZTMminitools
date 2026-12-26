@@ -55,7 +55,17 @@ internal sealed class OpenChestOp : FloorOperation
 
 	private readonly Func<bool>? _hoardTarget;
 
+	private readonly Func<Vector3, Vector3, bool>? _allowChestOffsetRaise;
+
+	private readonly Func<Vector3, Vector3, ChestOffsetRaiseGateResult>? _evaluateChestOffsetRaise;
+
 	private readonly Action<string, object>? _record;
+
+	private bool _clearingBlockingHostile;
+
+	private DateTime _clearingBlockingHostileStartedAtUtc;
+
+	private const double ClearingBlockingHostileTimeoutSeconds = 25.0;
 
 	private readonly NavigateOp _waypointNav;
 
@@ -143,9 +153,14 @@ internal sealed class OpenChestOp : FloorOperation
 			}
 			if (!Failure.HasValue)
 			{
-				if (!(_attempt.InteractionStartedAtUtc != default(DateTime)) && !(_preWaitSince != default(DateTime)))
+				if (!(_attempt.InteractionStartedAtUtc != default(DateTime))
+					&& !(_preWaitSince != default(DateTime))
+					&& !(_openWaitSince != default(DateTime))
+					&& _recoveryPhase != RecoveryPhase.FallbackMoving
+					&& _recoveryPhase != RecoveryPhase.PostFallbackVerify
+					&& _recoveryPhase != RecoveryPhase.DirectInteract)
 				{
-					return _openWaitSince != default(DateTime);
+					return false;
 				}
 				return true;
 			}
@@ -153,7 +168,7 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 	}
 
-	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null, Action<string, object>? record = null, Func<bool>? hoardTarget = null)
+	internal OpenChestOp(ChestInteractionTarget waypoint, SiteWorkToken token = default(SiteWorkToken), int maxAttempts = 6, ChestInteractionAttempt? overcap = null, HoardChestRetryEntry? hoardChest = null, Func<bool>? hoardMode = null, Action<string, object>? record = null, Func<bool>? hoardTarget = null, Func<Vector3, Vector3, bool>? allowChestOffsetRaise = null, Func<Vector3, Vector3, ChestOffsetRaiseGateResult>? evaluateChestOffsetRaise = null)
 		: base(FloorObjectiveKind.OpenVisibleBandedChest, 10, maxAttempts)
 	{
 		_waypoint = waypoint;
@@ -161,6 +176,8 @@ internal sealed class OpenChestOp : FloorOperation
 		_hoardChest = hoardChest;
 		_hoardMode = hoardMode;
 		_hoardTarget = hoardTarget;
+		_allowChestOffsetRaise = allowChestOffsetRaise;
+		_evaluateChestOffsetRaise = evaluateChestOffsetRaise;
 		_record = record;
 		_hoardChest?.ReopenIfCancelled();
 		_attempt = new ChestInteractionAttempt(waypoint)
@@ -232,6 +249,8 @@ internal sealed class OpenChestOp : FloorOperation
 		_lastInteractionGateKey = string.Empty;
 		_lastFallbackStateKey = string.Empty;
 		_lastObservedChestPosition = null;
+		_clearingBlockingHostile = false;
+		_clearingBlockingHostileStartedAtUtc = default(DateTime);
 		EndTemporaryZeroOffset();
 		_hoardChest?.MarkInactive();
 		base.OnRetired();
@@ -271,7 +290,7 @@ internal sealed class OpenChestOp : FloorOperation
 				return true;
 			}
 			float distanceToChest = Vector3.Distance(playerPosition, chestPosition);
-			if (ordinaryChest && distanceToChest > NearChestThreshold)
+			if (ordinaryChest && distanceToChest > NearChestThreshold && !HasChestOffsetGate)
 			{
 				_recoveryPhase = RecoveryPhase.Exhausted;
 				Claim = MoveClaim.None;
@@ -335,9 +354,27 @@ internal sealed class OpenChestOp : FloorOperation
 		return false;
 	}
 
+	private bool HasChestOffsetGate => _evaluateChestOffsetRaise != null || _allowChestOffsetRaise != null;
+
+	private ChestOffsetRaiseGateResult EvaluateChestOffsetGate(Vector3 playerPosition, Vector3 chestPosition)
+	{
+		if (_evaluateChestOffsetRaise != null)
+		{
+			return _evaluateChestOffsetRaise(playerPosition, chestPosition);
+		}
+		if (_allowChestOffsetRaise != null)
+		{
+			return _allowChestOffsetRaise(playerPosition, chestPosition)
+				? ChestOffsetRaiseGateResult.Allowed
+				: ChestOffsetRaiseGateResult.Disabled;
+		}
+		return ChestOffsetRaiseGateResult.Allowed;
+	}
+
 	private bool IsOrdinaryChest()
 	{
-		return _waypoint.Kind != FloorChestKind.Banded && !(_hoardMode?.Invoke() ?? false);
+		return _waypoint.Kind != FloorChestKind.Banded
+			&& (HasChestOffsetGate || !(_hoardMode?.Invoke() ?? false));
 	}
 
 	private bool IsOrdinaryProactiveOffsetCandidate(in FloorFacts facts, ChestPositionObservation observation)
@@ -405,6 +442,15 @@ internal sealed class OpenChestOp : FloorOperation
 		if (playerDead)
 		{
 			_lastTemporaryZeroOffsetReason = "player-dead";
+			return false;
+		}
+		Vector3 chestPosForGate = _lastChestObservation.Available ? _lastChestObservation.Position : (_lastObservedChestPosition ?? _waypoint.Position);
+		ChestOffsetRaiseGateResult gateResult = EvaluateChestOffsetGate(_lastPlayerPosition, chestPosForGate);
+		if (gateResult != ChestOffsetRaiseGateResult.Allowed)
+		{
+			_lastTemporaryZeroOffsetReason = gateResult == ChestOffsetRaiseGateResult.BlockedByHostile
+				? "hostile-nearby"
+				: "flexible-offset-disabled";
 			return false;
 		}
 		bool hoardMode = _hoardMode?.Invoke() ?? false;
@@ -523,6 +569,10 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			return false;
 		}
+		if (EvaluateChestOffsetGate(facts.PlayerPosition, observation.Position) != ChestOffsetRaiseGateResult.Allowed)
+		{
+			return false;
+		}
 		float currentOffset = CombatPositionNavigation.CurrentYOffset;
 		if (!float.IsFinite(currentOffset) || currentOffset >= CombatOffsetRaisePolicy.RaiseOffset)
 		{
@@ -622,7 +672,8 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		bool paused = IsPaused(in facts, in authority);
 		LastInterruptionFlags = BuildInterruptionFlags(in facts, in authority);
-		if (paused || facts.InCombat || facts.PlayerDead)
+		if (paused || facts.InCombat || facts.PlayerDead
+			|| (_temporaryZeroOffsetRequested && EvaluateChestOffsetGate(facts.PlayerPosition, _lastObservedChestPosition ?? _waypoint.Position) != ChestOffsetRaiseGateResult.Allowed))
 		{
 			if (_temporaryZeroOffsetRequested)
 			{
@@ -1041,6 +1092,10 @@ internal sealed class OpenChestOp : FloorOperation
 		double elapsed = (now - _postFallbackVerifyStartedAtUtc).TotalSeconds;
 		if (sightBlocked && !_temporaryZeroOffsetRequested)
 		{
+			if (TryClearHostileBlockingChestRaise(in facts, native, chestPosition, now))
+			{
+				return OpStatus.Running;
+			}
 			Failure = FailureKind.Unreachable;
 			_recoveryPhase = RecoveryPhase.Exhausted;
 			EndTemporaryZeroOffset();
@@ -1066,6 +1121,65 @@ internal sealed class OpenChestOp : FloorOperation
 		RecordInteractionGate(facts, observation, arrivedMatched, "wait", waitReason);
 		RecordFallbackState("post-fallback-wait", facts.PlayerPosition, chestPosition);
 		return OpStatus.Running;
+	}
+
+	private bool TryClearHostileBlockingChestRaise(in FloorFacts facts, INativeBoundary native, Vector3 chestPosition, DateTime now)
+	{
+		if (facts.InCombat || facts.PlayerDead || MechanicExecutionState.MovementBlocked)
+		{
+			return false;
+		}
+		ChestOffsetRaiseGateResult gate = EvaluateChestOffsetGate(facts.PlayerPosition, chestPosition);
+		if (gate == ChestOffsetRaiseGateResult.Allowed)
+		{
+			// Hostile cleared while we were waiting/fighting: retry temporary offset immediately!
+			_clearingBlockingHostile = false;
+			_clearingBlockingHostileStartedAtUtc = default(DateTime);
+			_postFallbackTemporaryZeroAttempted = false;
+			_postFallbackVerifyStartedAtUtc = now;
+			return true;
+		}
+		if (gate != ChestOffsetRaiseGateResult.BlockedByHostile)
+		{
+			_clearingBlockingHostile = false;
+			_clearingBlockingHostileStartedAtUtc = default(DateTime);
+			return false;
+		}
+		if (!_clearingBlockingHostile)
+		{
+			_clearingBlockingHostileStartedAtUtc = now;
+		}
+		else if ((now - _clearingBlockingHostileStartedAtUtc).TotalSeconds >= ClearingBlockingHostileTimeoutSeconds)
+		{
+			_clearingBlockingHostile = false;
+			_clearingBlockingHostileStartedAtUtc = default(DateTime);
+			return false;
+		}
+		EnemyChaseTarget? blockingTarget = native.ChaseTarget(facts.PlayerPosition, allowNewTargets: true);
+		if (!blockingTarget.HasValue)
+		{
+			_clearingBlockingHostile = false;
+			_clearingBlockingHostileStartedAtUtc = default(DateTime);
+			return false;
+		}
+		Vector3 mobPos = blockingTarget.Value.LivePosition;
+		float clearRadiusSq = FlexibleDynamicOffsetPolicy.ChestBlockingHostileClearRadiusMeters * FlexibleDynamicOffsetPolicy.ChestBlockingHostileClearRadiusMeters;
+		float pdx = mobPos.X - facts.PlayerPosition.X;
+		float pdz = mobPos.Z - facts.PlayerPosition.Z;
+		float cdx = mobPos.X - chestPosition.X;
+		float cdz = mobPos.Z - chestPosition.Z;
+		if (pdx * pdx + pdz * pdz > clearRadiusSq && cdx * cdx + cdz * cdz > clearRadiusSq)
+		{
+			_clearingBlockingHostile = false;
+			_clearingBlockingHostileStartedAtUtc = default(DateTime);
+			return false;
+		}
+		_clearingBlockingHostile = true;
+		_postFallbackTemporaryZeroAttempted = false;
+		_postFallbackVerifyStartedAtUtc = now;
+		Claim = new MoveClaim(OpPriority, new AttackTargetVerb(blockingTarget.Value.GameObjectId, mobPos), -1L);
+		RecordFallbackState("clear-hostile-before-chest-raise", facts.PlayerPosition, chestPosition);
+		return true;
 	}
 
 	private static bool IsDirectInteractionSightSafe(in ChestPositionObservation observation)

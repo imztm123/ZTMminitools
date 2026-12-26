@@ -252,7 +252,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		_diagTargetPosition = targetPosition;
 		_diagRange = range;
 		ulong gameObjectId = target.GameObjectId;
-		if (gameObjectId != _id)
+		if (gameObjectId != _id || !IsFlexibleDynamicOffsetEnabled)
 		{
 			ReleaseCombatRaise();
 		}
@@ -1027,10 +1027,18 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private NavOutcome FailTarget(NavigationSurface surface, string reason, uint hp)
 	{
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
-		if (!_combatRaiseLease)
+		if (!IsFlexibleDynamicOffsetEnabled)
 		{
+			ReleaseCombatRaise();
+		}
+		else if (!_combatRaiseLease)
+		{
+			bool canRaise = targetAggroed
+				|| FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(
+					IsFlexibleDynamicOffsetEnabled,
+					HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow));
 			CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
-			if (TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "fail-target:" + reason))
+			if (canRaise && TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "fail-target:" + reason))
 			{
 				return NavOutcome.Pending;
 			}
@@ -1100,6 +1108,40 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 	}
 
+	private bool IsFlexibleDynamicOffsetEnabled =>
+		FlexibleDynamicOffsetPolicy.AllowsCombatDynamicOffset(context?.Configuration?.FlexibleDynamicOffsetEnabled ?? false);
+
+	private bool HasOtherUntriedHostileOnFloor(ulong currentTargetId, DateTime now)
+	{
+		if (Service.GameObjects == null)
+		{
+			return false;
+		}
+		foreach (IGameObject gameObject in Service.GameObjects)
+		{
+			if (gameObject is not IBattleChara actor
+				|| gameObject.ObjectKind != global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc
+				|| gameObject.SubKind != 5
+				|| !actor.IsTargetable
+				|| actor.IsDead
+				|| actor.CurrentHp == 0
+				|| actor.GameObjectId == currentTargetId)
+			{
+				continue;
+			}
+			if (context != null && (!context.IsNewCombatTargetAllowed(actor) || context.IsCombatTargetSuppressed(actor.GameObjectId)))
+			{
+				continue;
+			}
+			if (_pullRecovery.IsTargetUnavailable(actor.GameObjectId, actor.Position, now))
+			{
+				continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
 	private bool TryAcquireCombatRaiseLease(
 		CombatOffsetLeasePhase phase,
 		NavigationSurface surface,
@@ -1108,6 +1150,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		float range,
 		string reason)
 	{
+		if (!IsFlexibleDynamicOffsetEnabled)
+		{
+			return false;
+		}
 		float currentOffset = CombatPositionNavigation.CurrentYOffset;
 		if (currentOffset >= CombatOffsetRaisePolicy.RaiseOffset)
 		{
@@ -1142,6 +1188,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private void StepCombatRaiseShallower(NavigationSurface surface, string reason, bool fastStallStep = false)
 	{
+		if (!IsFlexibleDynamicOffsetEnabled)
+		{
+			ReleaseCombatRaise();
+			return;
+		}
 		float previousOffset = _combatLeaseTarget;
 		float next = fastStallStep
 			? CombatOffsetRaisePolicy.NextStallStep(_combatLeaseTarget)
@@ -1180,6 +1231,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		DateTime now,
 		string reason)
 	{
+		if (!IsFlexibleDynamicOffsetEnabled)
+		{
+			return false;
+		}
 		if (HasAlternativeAggroTarget(target.GameObjectId, player, range, now))
 		{
 			return false;
@@ -1201,6 +1256,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private void AdvanceOffsetOnStall(NavigationSurface surface)
 	{
+		if (!IsFlexibleDynamicOffsetEnabled)
+		{
+			ReleaseCombatRaise();
+			return;
+		}
 		if (_combatRaiseLease)
 		{
 			if (_combatLeaseTarget < 0f)
@@ -1210,6 +1270,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			return;
 		}
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
+		if (!targetAggroed && !FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(IsFlexibleDynamicOffsetEnabled, HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow)))
+		{
+			return;
+		}
 		CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
 		TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "early-attack-stall");
 	}

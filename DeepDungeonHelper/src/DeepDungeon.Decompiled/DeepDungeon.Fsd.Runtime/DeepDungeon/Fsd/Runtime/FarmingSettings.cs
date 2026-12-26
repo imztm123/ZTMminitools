@@ -18,6 +18,8 @@ public sealed class FarmingSettings
 
 	public int HoardStartFloor { get; set; } = 21;
 
+	public bool DeepProgressionEmergencyTakeoverEnabled { get; set; }
+
 	public bool SpeedLevelingFixedPartyEnabled { get; set; }
 
 	public FixedPartyRole SpeedLevelingFixedPartyRole { get; set; } = FixedPartyRole.Leader;

@@ -59,7 +59,7 @@ public static class ProgressionPauseResumePolicy
 		uint currentDungeonId = (rawDungeonId == 1u || rawDungeonId == 2u || EurekaOrthosPolicy.IsEurekaOrthos(rawDungeonId))
 			? rawDungeonId
 			: 4u;
-		FarmingMode currentMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard)
+		FarmingMode currentMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard || farming.Mode == FarmingMode.HoardDiscovery)
 			? farming.Mode
 			: (currentDungeonId == 4u ? farming.Mode : FarmingMode.DeepProgression);
 

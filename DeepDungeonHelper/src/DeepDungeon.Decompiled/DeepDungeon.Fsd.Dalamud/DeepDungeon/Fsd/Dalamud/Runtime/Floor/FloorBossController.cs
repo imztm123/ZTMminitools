@@ -132,7 +132,13 @@ internal sealed class FloorBossController : IDisposable
 		_setStatus = setStatus;
 		_recordReplayEvent = recordReplayEvent;
 		_recordBossSnapshot = recordBossSnapshot;
-		UsesSpinStrategy = floorRuntime.Kind == FloorRuntimeKind.Boss && DeepDungeonBossPolicy.UsesSpin(floorRuntime.DungeonId, floor, context.FarmingPlan?.Mode);
+		bool baseUsesSpin = floorRuntime.Kind == FloorRuntimeKind.Boss && DeepDungeonBossPolicy.UsesSpin(floorRuntime.DungeonId, floor, context.FarmingPlan?.Mode);
+		UsesSpinStrategy = EmergencyTakeoverPolicy.AllowsBossSpin(
+			floorRuntime.DungeonId,
+			floor,
+			context.FarmingPlan?.EmergencyTakeover == true,
+			Service.LocalPlayer?.ClassJob.RowId,
+			baseUsesSpin);
 		if (!UsesSpinStrategy)
 		{
 			_movementStrategy = new NormalBossMovementStrategy(floorRuntime);

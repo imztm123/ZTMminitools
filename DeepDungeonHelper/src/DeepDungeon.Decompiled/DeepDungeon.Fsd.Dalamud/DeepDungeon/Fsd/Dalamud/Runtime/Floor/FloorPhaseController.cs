@@ -1198,6 +1198,7 @@ public sealed class FloorPhaseController
 		RecordReplayEvent("chat-watchers-state", info);
 		if (info.Reason == "LogMessage7274Observed")
 		{
+			_floorRuntime?.ObserveHoardDiscoveredLog();
 			_floorRuntime?.Survey.EvidenceSession?.ObserveSemanticMessage(7274u, accepted: false);
 		}
 		switch (info.Reason)

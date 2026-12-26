@@ -29,6 +29,8 @@ internal sealed class CoordPipeline
 
 	private readonly Func<bool>? _hoardMode;
 
+	private readonly Func<Vector3, Vector3, ChestOffsetRaiseGateResult>? _evaluateChestOffsetRaise;
+
 	private readonly CoordTickThrottle _coordTickThrottle = new CoordTickThrottle();
 
 	private FloorOperation? _objectiveOp;
@@ -77,10 +79,11 @@ internal sealed class CoordPipeline
 
 	internal ulong EncounterId => _encounter.EncounterId;
 
-	internal CoordPipeline(Action<string, object> recordEvent, Func<bool>? hoardMode = null)
+	internal CoordPipeline(Action<string, object> recordEvent, Func<bool>? hoardMode = null, Func<Vector3, Vector3, ChestOffsetRaiseGateResult>? evaluateChestOffsetRaise = null)
 	{
 		_record = recordEvent;
 		_hoardMode = hoardMode;
+		_evaluateChestOffsetRaise = evaluateChestOffsetRaise;
 	}
 
 	internal bool Handles(bool isBossFloor, bool isTerminalFloor)
@@ -384,7 +387,7 @@ internal sealed class CoordPipeline
 		{
 			value = head.Value.Kind switch
 			{
-				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode, _record, () => sb.IsHoardTarget(head.Value)), 
+				ObjectiveSiteKind.ConfirmedChest => (FloorOperation)new OpenChestOp(new ChestInteractionTarget(head.Value.Position, head.Value.Chest), headToken, head.Value.Chest == FloorChestKind.Banded ? 1 : 6, sb.TakeChestOvercapObservation(headToken.Key), sb.GetHoardChestRetryEntry(head.Value), _hoardMode, _record, () => sb.IsHoardTarget(head.Value), evaluateChestOffsetRaise: _evaluateChestOffsetRaise), 
 				ObjectiveSiteKind.Passage => new ExitPassageOp(facts.PassageDestination ?? head.Value.Position, facts.Floor, (facts.PassageRoomIndex >= 0) ? facts.PassageRoomIndex : head.Value.RoomIndex, () => _lastFacts.PassageRoomCenter, () => _lastFacts.PassageDestination, () => _lastFacts.PassageActorPosition, head.Value.ActorId), 
 				ObjectiveSiteKind.Quota => new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage), 
 				_ => new SiteWorkOp(head.Value, headToken, () => sb.KnowledgeHoardAcquired), 

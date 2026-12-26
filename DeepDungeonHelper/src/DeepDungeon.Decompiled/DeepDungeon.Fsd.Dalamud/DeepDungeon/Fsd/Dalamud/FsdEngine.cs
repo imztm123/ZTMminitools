@@ -1461,7 +1461,7 @@ internal partial class FsdEngine : IDisposable
 	private int GetEffectiveScenarioIndex()
 	{
 		int necromancerFsdScenarioIndex = _configuration.NecromancerFsdScenarioIndex;
-		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling && _configuration.Farming.Mode != FarmingMode.Hoard)
+		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling && _configuration.Farming.Mode != FarmingMode.Hoard && _configuration.Farming.Mode != FarmingMode.HoardDiscovery)
 		{
 			_configuration.Farming.DungeonId = ((_configuration.NecromancerFsdScenarioIndex == 4) ? 1u : 2u);
 			_configuration.Farming.Mode = FarmingMode.DeepProgression;
@@ -1993,6 +1993,44 @@ internal partial class FsdEngine : IDisposable
 		return StartSelectedFarming(new FsdStartRequest());
 	}
 
+	public FsdControlResult StartEmergencyTakeover()
+	{
+		if (ProgressionPauseLocked)
+		{
+			return new FsdControlResult(Ok: false, "当前存在死灵术士暂停记录，请先「继续探索」或「清除暂停状态」后再使用紧急接手。");
+		}
+		if (!TryEnsureInDutyState(out DutyState? dutyState))
+		{
+			return new FsdControlResult(Ok: false, "紧急接手模式需先手动进入深层迷宫副本内（任意普通层或 Boss 层）后再启动。");
+		}
+		if (!EmergencyTakeoverPolicy.TryCreatePlan(
+			dutyState!.DungeonId,
+			dutyState.Floor,
+			dutyState.IsInDuty,
+			dutyState.IsTransitioning,
+			dutyState.StateReadFailed,
+			out FarmingPlan? plan,
+			out string planError))
+		{
+			return new FsdControlResult(Ok: false, planError);
+		}
+		FarmingSession session = new FarmingSession(plan!, ownedSlot: -1);
+		if (!TryStartOutsideDutyFsd(() => new FarmingScenario(session), targetLoops: 1, infinite: false, detailedMapScenarioKey: null, out string error))
+		{
+			return new FsdControlResult(Ok: false, error);
+		}
+		ClearStalePauseFeedback();
+		_farmingError = null;
+		Service.Log.Info($"[EmergencyTakeover] Started: dungeon={plan!.DungeonId}, floor={dutyState.Floor}, segment={plan.StartFloor}-{plan.StopAfterFloor}");
+		return new FsdControlResult(Ok: true, string.Empty);
+	}
+
+	private bool TryEnsureInDutyState(out DutyState? dutyState)
+	{
+		dutyState = _dutyState;
+		return _currentInDeepDungeon && dutyState != null && dutyState.IsInDuty;
+	}
+
 	public FsdControlResult StartSelectedFarming(FsdStartRequest request)
 	{
 		FarmingSettings farming = _configuration.Farming;
@@ -2003,24 +2041,26 @@ internal partial class FsdEngine : IDisposable
 		{
 			return new FsdControlResult(Ok: false, "妖宫受控采集已移除。");
 		}
-		FarmingMode farmingMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard)
+		FarmingMode farmingMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard || farming.Mode == FarmingMode.HoardDiscovery)
 			? farming.Mode
 			: (flag ? farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = farming.GetPreferences(_configuration, farmingMode);
 		bool flag2 = farmingMode == FarmingMode.Aetherpool || farmingMode == FarmingMode.HoardDiscovery;
 		int startFloor = farmingMode == FarmingMode.SpeedLeveling
 			? farming.NormalizeSpeedLevelingEntrance(num)
-			: ((farmingMode == FarmingMode.DeepProgression)
-				? 1
-				: (num == 4u
-					? (_fsfScenarioIndex switch
-					{
-						0 => 21, 
-						1 => 31, 
-						2 => 71, 
-						_ => 21, 
-					})
-					: farming.NormalizeHoardEntrance(num)));
+			: (flag2
+				? 0
+				: ((farmingMode == FarmingMode.DeepProgression)
+					? 1
+					: (num == 4u
+						? (_fsfScenarioIndex switch
+						{
+							0 => 21, 
+							1 => 31, 
+							2 => 71, 
+							_ => 21, 
+						})
+						: farming.NormalizeHoardEntrance(num))));
 		FixedPartyOptions fixedParty = farmingMode == FarmingMode.SpeedLeveling
 			? new FixedPartyOptions(farming.SpeedLevelingFixedPartyEnabled, farming.SpeedLevelingFixedPartyRole)
 			: FixedPartyOptions.Disabled;
@@ -2270,7 +2310,7 @@ internal partial class FsdEngine : IDisposable
 			ClearStalePauseFeedback();
 			_farmingError = null;
 			_configuration.Farming.DungeonId = num6;
-			if (num6 == 4 || farmingMode2 == FarmingMode.SpeedLeveling || farmingMode2 == FarmingMode.Hoard)
+			if (num6 == 4 || farmingMode2 == FarmingMode.SpeedLeveling || farmingMode2 == FarmingMode.Hoard || farmingMode2 == FarmingMode.HoardDiscovery)
 			{
 				_configuration.Farming.Mode = farmingMode2;
 			}

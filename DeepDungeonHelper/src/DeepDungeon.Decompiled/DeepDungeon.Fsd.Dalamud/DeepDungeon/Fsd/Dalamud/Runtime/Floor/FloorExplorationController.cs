@@ -415,12 +415,59 @@ internal sealed class FloorExplorationController : IDisposable
 		return _ctx?.Encounters.Read(0uL).LocalHazards;
 	}
 
+	private unsafe ChestOffsetRaiseGateResult EvaluateChestDynamicOffsetAt(Vector3 playerPosition, Vector3 chestPosition)
+	{
+		bool flexibleEnabled = _ctx?.Configuration?.FlexibleDynamicOffsetEnabled ?? false;
+		if (!flexibleEnabled)
+		{
+			return ChestOffsetRaiseGateResult.Disabled;
+		}
+		return FlexibleDynamicOffsetPolicy.EvaluateChestDynamicOffset(flexibleEnabled, HasNearbyLiveHostile(_scopeDd, playerPosition, chestPosition));
+	}
+
+	private unsafe bool HasNearbyLiveHostile(InstanceContentDeepDungeon* dd, Vector3 playerPosition, Vector3 chestPosition)
+	{
+		if (Service.GameObjects == null)
+		{
+			return false;
+		}
+		int playerRoom = (dd != null) ? (RoomIndexOf(dd, playerPosition) ?? -1) : -1;
+		int chestRoom = (dd != null) ? (RoomIndexOf(dd, chestPosition) ?? -1) : -1;
+		List<HostilePresence>? hostiles = null;
+		foreach (IGameObject gameObject in Service.GameObjects)
+		{
+			if (gameObject is IBattleNpc battleNpc
+				&& gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc
+				&& gameObject.SubKind == 5
+				&& !battleNpc.IsDead
+				&& battleNpc.CurrentHp > 0)
+			{
+				int hostileRoom = (dd != null) ? (RoomIndexOf(dd, battleNpc.Position) ?? -1) : -1;
+				hostiles ??= new List<HostilePresence>();
+				hostiles.Add(new HostilePresence(battleNpc.Position, hostileRoom));
+			}
+		}
+		if (hostiles == null)
+		{
+			return false;
+		}
+		return FlexibleDynamicOffsetPolicy.IsAnyHostileThreateningChest(
+			playerPosition,
+			playerRoom,
+			chestPosition,
+			chestRoom,
+			hostiles);
+	}
+
 	private unsafe void EnsureCoordScope(InstanceContentDeepDungeon* dd)
 	{
 		_scopeDd = dd;
 		if (_coordPipeline == null)
 		{
-			_coordPipeline = new CoordPipeline(RecordReplayEvent, () => _ctx?.FarmingPlan?.Mode == FarmingMode.Hoard);
+			_coordPipeline = new CoordPipeline(
+				RecordReplayEvent,
+				() => _ctx?.FarmingPlan?.Mode == FarmingMode.Hoard,
+				EvaluateChestDynamicOffsetAt);
 		}
 		if (_navigation == null)
 		{
@@ -1547,6 +1594,11 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
+		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
+		{
+			TryUseHoardDiscoveryPomander(dd);
+			return;
+		}
 		FloorInitSnapshot snapshot = BuildFloorInitSnapshot(dd, HasHarmfulFloorEffect(dd));
 		if (!DungeonCatalog.SupportsNaturalPtStones(dd->DeepDungeonId) || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, 2, FloorItemExecutor.ToOrthosStonePurpose(FloorItemUsePurpose.NaturalPassageMazeroot)) || !ShouldUseNaturalMazerootForHoardExploration(in snapshot) || !Survey.TryUseNaturalMazeroot(dd, "S1 Sight fallback with 敏慧"))
 		{
@@ -1568,10 +1620,46 @@ internal sealed class FloorExplorationController : IDisposable
 		return false;
 	}
 
+	private unsafe bool TryUseHoardDiscoveryPomander(InstanceContentDeepDungeon* dd)
+	{
+		if (dd == null || _chatWatchers == null)
+		{
+			return false;
+		}
+		FloorKnowledge? floorKnowledge = _ctx?.Knowledge?.Floor;
+		bool canUsePomanders = DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId);
+		HoardDiscoveryPomanderSnapshot discoverySnapshot = new HoardDiscoveryPomanderSnapshot(
+			CanAttemptPomanderUse: CanAttemptPomanderUse(),
+			CanUsePomandersOnFloor: canUsePomanders,
+			HasHarmfulFloorEffect: HasHarmfulFloorEffect(dd),
+			HasFoundHoardThisFloor: HasFoundHoardThisFloor(floorKnowledge),
+			IntuitionActive: _nativeIntuitionActive || _pomanderManager.IsActive(FloorInitPlanner.IntuitionPomanderSlotIndex),
+			UsedIntuitionThisFloor: floorKnowledge?.HasCurrentFloorIntuitionUse ?? false,
+			ChatSaysHoard: floorKnowledge?.ChatSaysHoard ?? false,
+			ChatSaysNoHoard: floorKnowledge?.ChatSaysNoHoard ?? false,
+			ExactHoardPositionKnown: floorKnowledge?.ExactHoardPosition.HasValue ?? false,
+			IntuitionUsable: canUsePomanders && IsPomanderAvailableForFloorUse(FloorInitPlanner.IntuitionPomanderSlotIndex),
+			SerenityUsable: IsPomanderAvailableForFloorUse(FloorInitPlanner.SerenityPomanderSlotIndex),
+			SightUsable: canUsePomanders && IsPomanderAvailableForFloorUse(FloorInitPlanner.SightPomanderSlotIndex),
+			SightActive: _pomanderManager.IsActive(FloorInitPlanner.SightPomanderSlotIndex),
+			SightUseBlocked: IsSightUseBlocked());
+		FloorInitDecision decision = HoardDiscoveryPomanderPolicy.Decide(in discoverySnapshot);
+		if (decision.ShouldUse && decision.SlotIndex.HasValue)
+		{
+			return TryUsePomander(decision.SlotIndex.Value, dd, decision.Reason);
+		}
+		return false;
+	}
+
 	private unsafe void TryUseGeneralAutoPomander(InstanceContentDeepDungeon* dd)
 	{
 		if (dd == null)
 		{
+			return;
+		}
+		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
+		{
+			TryUseHoardDiscoveryPomander(dd);
 			return;
 		}
 		ChestInteractionAttempt currentInteractionAttempt = CurrentInteractionAttempt;
@@ -2172,6 +2260,13 @@ internal sealed class FloorExplorationController : IDisposable
 		return new FloorWorkDebugSnapshot(_phase, _coordPipeline?.CurrentObjective.ToString() ?? "None", _status, floor?.LatestHoardCount ?? 0, floor?.EvidenceState ?? HoardEvidenceState.Disabled, floor?.ExactHoardPosition, list2, hashSet, list);
 	}
 
+	private bool _sawHoardDiscoveredLog;
+
+	internal void ObserveHoardDiscoveredLog()
+	{
+		_sawHoardDiscoveredLog = true;
+	}
+
 	internal unsafe bool TryFinishHarvest(InstanceContentDeepDungeon* dd)
 	{
 		RunContext ctx = _ctx;
@@ -2186,23 +2281,52 @@ internal sealed class FloorExplorationController : IDisposable
 		if (ctx.FarmingPlan.Mode == FarmingMode.HoardDiscovery)
 		{
 			FloorObjectEvidenceSnapshot current = ObjectEvidence.Current;
-			if ((object)current != null && current.Available && BandedChestLocator.TryFindNearestToPlayer(current, out var position) && position.HasValue)
+			FloorKnowledge? floor = ctx.Knowledge.Floor;
+			bool liveBandedVisible = (object)current != null && current.Available && BandedChestLocator.TryFindNearestToPlayer(current, out var position) && position.HasValue;
+			if (HoardDiscoveryPomanderPolicy.IsHoardDiscoveryConfirmed(
+				liveBandedVisible,
+				floor?.HoardAcquired ?? false,
+				floor?.ObservedBandedPositions.Count ?? 0,
+				_sawHoardDiscoveredLog))
 			{
 				ctx.HoardDiscoveries++;
 				ctx.HarvestComplete = true;
 			}
 			else
 			{
-				FloorKnowledge floor = ctx.Knowledge.Floor;
 				if (floor != null && floor.ChatSaysNoHoard && !floor.ChatSaysHoard && !floor.ExactHoardPosition.HasValue)
 				{
 					ctx.HarvestComplete = true;
 				}
 				else if (HarvestWorkResolved(ctx))
 				{
-					ctx.AttemptAborted = true;
-					ctx.AttemptAbortReason = "宝藏检查没有取得可靠结果。";
-					ctx.StatusLine = "宝藏检查没有取得可靠结果；停止并保留准备存档。";
+					bool canUsePomanders = dd != null && DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId);
+					bool intuitionActive = _nativeIntuitionActive || _pomanderManager.IsActive(FloorInitPlanner.IntuitionPomanderSlotIndex);
+					bool usedIntuition = floor?.HasCurrentFloorIntuitionUse ?? false;
+					bool canStillUseIntuition = canUsePomanders && !intuitionActive && !usedIntuition && IsPomanderAvailableForFloorUse(FloorInitPlanner.IntuitionPomanderSlotIndex);
+					bool canStillClearBan = !canUsePomanders && !intuitionActive && !usedIntuition && IsPomanderAvailableForFloorUse(FloorInitPlanner.SerenityPomanderSlotIndex);
+					bool deferAbort = HoardDiscoveryPomanderPolicy.ShouldDeferUnreliableAbort(
+						hasPendingItemUse: ItemUse.Pending != null,
+						awaitingInheritedIntuition: Survey.AwaitingInheritedIntuition,
+						intuitionPending: floor?.EvidenceState == HoardEvidenceState.IntuitionPending,
+						canStillUseIntuition: canStillUseIntuition,
+						canStillClearBanWithSerenity: canStillClearBan,
+						evidenceUnavailable: (object)current == null || !current.Available);
+					if (deferAbort)
+					{
+						return false;
+					}
+					if (!canUsePomanders && !intuitionActive && !usedIntuition)
+					{
+						// Floor has Item Penalty and no Serenity available: leave cleanly and retry next run instead of hard-stopping the session.
+						ctx.HarvestComplete = true;
+					}
+					else
+					{
+						ctx.AttemptAborted = true;
+						ctx.AttemptAbortReason = "宝藏检查没有取得可靠结果。";
+						ctx.StatusLine = "宝藏检查没有取得可靠结果；停止并保留准备存档。";
+					}
 				}
 			}
 			goto IL_01ce;

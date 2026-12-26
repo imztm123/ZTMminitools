@@ -1,0 +1,262 @@
+#nullable enable
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Reflection;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud;
+using DeepDungeon.Fsd.Dalamud.Coord;
+using DeepDungeon.Fsd.Dalamud.Runtime;
+using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Runtime;
+using MasterPlayer.MechanicRuntime;
+using Xunit;
+
+namespace FsdInteractionChecks;
+
+public sealed class FlexibleDynamicOffsetTests
+{
+	[Fact]
+	public void Flexible_dynamic_offset_defaults_off_and_settings_validate_cleanly()
+	{
+		FsdSettings settings = new FsdSettings();
+		Assert.False(settings.FlexibleDynamicOffsetEnabled);
+		FsdSettingsValidator.ValidateOrThrow(settings);
+
+		settings.FlexibleDynamicOffsetEnabled = true;
+		FsdSettingsValidator.ValidateOrThrow(settings);
+	}
+
+	[Fact]
+	public void Combat_and_chest_policies_lock_offset_when_disabled_and_enforce_priority_and_safety_when_enabled()
+	{
+		// Disabled -> never raises in combat or chest.
+		Assert.False(FlexibleDynamicOffsetPolicy.AllowsCombatDynamicOffset(false));
+		Assert.False(FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(false, hasOtherUntriedHostileOnFloor: false));
+		Assert.False(FlexibleDynamicOffsetPolicy.AllowsChestDynamicOffset(false, anyHostileNearby: false));
+
+		// Enabled -> combat unaggroed raise waits until no other untried hostile remains on floor.
+		Assert.True(FlexibleDynamicOffsetPolicy.AllowsCombatDynamicOffset(true));
+		Assert.False(FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(true, hasOtherUntriedHostileOnFloor: true));
+		Assert.True(FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(true, hasOtherUntriedHostileOnFloor: false));
+
+		// Enabled -> chest raise requires zero hostiles nearby.
+		Assert.False(FlexibleDynamicOffsetPolicy.AllowsChestDynamicOffset(true, anyHostileNearby: true));
+		Assert.True(FlexibleDynamicOffsetPolicy.AllowsChestDynamicOffset(true, anyHostileNearby: false));
+
+		// Safety radius checks BOTH player and chest positions.
+		Vector3 player = new Vector3(0f, 0f, 0f);
+		Vector3 chest = new Vector3(10f, 0f, 0f);
+		Assert.True(FlexibleDynamicOffsetPolicy.IsAnyHostileWithinSafetyRadius(player, chest, new[] { new Vector3(-12f, 0f, 0f) }));
+		Assert.True(FlexibleDynamicOffsetPolicy.IsAnyHostileWithinSafetyRadius(player, chest, new[] { new Vector3(24f, 0f, 0f) }));
+		Assert.False(FlexibleDynamicOffsetPolicy.IsAnyHostileWithinSafetyRadius(player, chest, new[] { new Vector3(40f, 0f, 0f), new Vector3(-25f, 0f, 20f) }));
+
+		// Room-aware check: mob behind wall in another room at 12m does NOT block; same-room mob at 14m or any mob <=9.5m DOES block.
+		Assert.False(FlexibleDynamicOffsetPolicy.IsAnyHostileThreateningChest(
+			player, playerRoomIndex: 3, chest, chestRoomIndex: 3,
+			new[] { new HostilePresence(new Vector3(-12f, 0f, 0f), RoomIndex: 4) }));
+		Assert.True(FlexibleDynamicOffsetPolicy.IsAnyHostileThreateningChest(
+			player, playerRoomIndex: 3, chest, chestRoomIndex: 3,
+			new[] { new HostilePresence(new Vector3(-14f, 0f, 0f), RoomIndex: 3) }));
+		Assert.True(FlexibleDynamicOffsetPolicy.IsAnyHostileThreateningChest(
+			player, playerRoomIndex: 3, chest, chestRoomIndex: 3,
+			new[] { new HostilePresence(new Vector3(18f, 0f, 0f), RoomIndex: 4) })); // 8m from chest (x=10)
+	}
+
+	[Fact]
+	public void Hoard_mode_gold_chest_raises_when_flexible_gate_allows_and_defers_for_hoard_stepping_during_combat()
+	{
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		Vector3 chest = new Vector3(0f, 0f, 0f);
+		FakeBoundary boundary = new FakeBoundary
+		{
+			Obs = new ChestPositionObservation(
+				Available: true, WaitingForReply: false, InRange: false, SightBlocked: true,
+				GameObjectId: 200uL, Position: chest, Range: new NavigationRange(2f),
+				NormalSight: CombatSight.Clear, OffsetSight: CombatSight.Blocked, HasYOffset: true)
+		};
+
+		// Gold chest in Hoard mode with flexible gate ON + room clear must NOT be blocked by "not-banded".
+		OpenChestOp hoardGoldOp = new OpenChestOp(
+			new ChestInteractionTarget(chest, FloorChestKind.Gold),
+			hoardMode: () => true,
+			allowChestOffsetRaise: (_, _) => true);
+		Assert.Equal(OpStatus.Running, hoardGoldOp.Tick(MakeFacts(new Vector3(10.5f, 0f, 0f)), boundary, t0, MakeAuth()));
+		Assert.Equal(1, boundary.BeginTempZeroCalls);
+
+		// In Hoard mode while in combat, ConfirmedChest defers to walkable Hoard/HoardIndicator/Candidate spots.
+		Assert.True(ObjectiveSiteDriver.ShouldDeferChestForHoardDuringCombat(hoardMode: true, inCombat: true, commitProtected: false, ObjectiveSiteKind.ConfirmedChest));
+		Assert.False(ObjectiveSiteDriver.ShouldDeferChestForHoardDuringCombat(hoardMode: true, inCombat: false, commitProtected: false, ObjectiveSiteKind.ConfirmedChest));
+		Assert.False(ObjectiveSiteDriver.ShouldDeferChestForHoardDuringCombat(hoardMode: true, inCombat: true, commitProtected: true, ObjectiveSiteKind.ConfirmedChest));
+		Assert.False(ObjectiveSiteDriver.ShouldDeferChestForHoardDuringCombat(hoardMode: false, inCombat: true, commitProtected: false, ObjectiveSiteKind.ConfirmedChest));
+		Assert.True(ObjectiveSiteDriver.IsCombatWalkableHoardSite(ObjectiveSiteKind.Hoard));
+		Assert.True(ObjectiveSiteDriver.IsCombatWalkableHoardSite(ObjectiveSiteKind.HoardIndicator));
+		Assert.True(ObjectiveSiteDriver.IsCombatWalkableHoardSite(ObjectiveSiteKind.Candidate));
+		Assert.False(ObjectiveSiteDriver.IsCombatWalkableHoardSite(ObjectiveSiteKind.ConfirmedChest));
+	}
+
+	[Fact]
+	public void Disabling_flexible_dynamic_offset_immediately_releases_combat_and_chest_raise_leases()
+	{
+		List<string> released = new List<string>();
+		Action<string, float> acquire = (_, _) => { };
+		Action<string> release = lease => released.Add(lease);
+		FixedPartyOffsetBridge.Register(acquire, release);
+		try
+		{
+			FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.CombatRaiseLease, -3.2f);
+			FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.ChestRaiseLease, -2.0f);
+			Assert.True(FixedPartyOffsetBridge.IsActive(FixedPartyOffsetBridge.CombatRaiseLease));
+			Assert.True(FixedPartyOffsetBridge.IsActive(FixedPartyOffsetBridge.ChestRaiseLease));
+
+			FlexibleOffsetHotkeyBridge.NotifyFlexibleOffsetStateChanged(enabled: false);
+			Assert.False(FixedPartyOffsetBridge.IsActive(FixedPartyOffsetBridge.CombatRaiseLease));
+			Assert.False(FixedPartyOffsetBridge.IsActive(FixedPartyOffsetBridge.ChestRaiseLease));
+			Assert.Contains(FixedPartyOffsetBridge.CombatRaiseLease, released);
+			Assert.Contains(FixedPartyOffsetBridge.ChestRaiseLease, released);
+		}
+		finally
+		{
+			FixedPartyOffsetBridge.Unregister(acquire, release);
+		}
+	}
+
+	[Fact]
+	public void OpenChestOp_respects_flexible_offset_gate_and_cancels_active_raise_when_hostile_approaches()
+	{
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		Vector3 chest = new Vector3(0f, 0f, 0f);
+		bool allowRaise = false;
+		FakeBoundary boundary = new FakeBoundary
+		{
+			Obs = new ChestPositionObservation(
+				Available: true, WaitingForReply: false, InRange: false, SightBlocked: true,
+				GameObjectId: 100uL, Position: chest, Range: new NavigationRange(2f),
+				NormalSight: CombatSight.Clear, OffsetSight: CombatSight.Blocked, HasYOffset: true)
+		};
+
+		// Gate closed -> never starts temporary offset raise, even when walking closer via fallback.
+		OpenChestOp blockedOp = new OpenChestOp(
+			new ChestInteractionTarget(chest, FloorChestKind.Gold),
+			hoardMode: () => false,
+			allowChestOffsetRaise: (_, _) => allowRaise);
+		Assert.Equal(OpStatus.Running, blockedOp.Tick(MakeFacts(new Vector3(10.5f, 0f, 0f)), boundary, t0, MakeAuth()));
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+		Assert.True(blockedOp.OnNavUnreachable(CreateExhaustion(chest), t0.AddSeconds(0.1), boundary, false, false));
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+
+		// Gate open -> acquires temporary raise, then gate closes (hostile enters 16m or hotkey toggled off) -> immediately ends raise.
+		allowRaise = true;
+		OpenChestOp dynamicOp = new OpenChestOp(
+			new ChestInteractionTarget(chest, FloorChestKind.Gold),
+			hoardMode: () => false,
+			allowChestOffsetRaise: (_, _) => allowRaise);
+		Assert.Equal(OpStatus.Running, dynamicOp.Tick(MakeFacts(new Vector3(10.5f, 0f, 0f)), boundary, t0, MakeAuth()));
+		Assert.Equal(1, boundary.BeginTempZeroCalls);
+		Assert.Equal(0, boundary.EndTempZeroCalls);
+
+		allowRaise = false;
+		Assert.Equal(OpStatus.Running, dynamicOp.Tick(MakeFacts(new Vector3(8.0f, 0f, 0f)), boundary, t0.AddSeconds(0.2), MakeAuth()));
+		Assert.Equal(1, boundary.EndTempZeroCalls);
+	}
+
+	[Fact]
+	public void Banded_chest_blocked_by_nearby_hostile_clears_mob_first_then_raises_and_skips_when_no_attackable_mob()
+	{
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		Vector3 chest = new Vector3(0f, 0f, 0f);
+		ChestOffsetRaiseGateResult gate = ChestOffsetRaiseGateResult.BlockedByHostile;
+		FakeBoundary boundary = new FakeBoundary
+		{
+			Obs = new ChestPositionObservation(
+				Available: true, WaitingForReply: false, InRange: true, SightBlocked: true,
+				GameObjectId: 300uL, Position: chest, Range: new NavigationRange(2f),
+				NormalSight: CombatSight.Clear, OffsetSight: CombatSight.Blocked, HasYOffset: true),
+			NearbyChase = new EnemyChaseTarget(9001uL, new Vector3(4.3f, 0f, 0f))
+		};
+
+		// 1) Mob 4.3m away blocks chest raise -> OpenChestOp emits AttackTargetVerb instead of raising or exhausting.
+		OpenChestOp op = new OpenChestOp(
+			new ChestInteractionTarget(chest, FloorChestKind.Banded),
+			hoardMode: () => true,
+			evaluateChestOffsetRaise: (_, _) => gate);
+		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(5.0f, 0f, 0f)), boundary, t0, MakeAuth()));
+		Assert.True(op.OnNavUnreachable(CreateExhaustion(chest), t0.AddSeconds(0.1), boundary, false, false));
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+		// Arrive at 0.2m -> PostFallbackVerify -> BlockedByHostile -> issues AttackTargetVerb on mob 9001!
+		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(0.2), MakeAuth()));
+		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(0.3), MakeAuth()));
+		Assert.Null(op.Failure);
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+		AttackTargetVerb attackVerb = Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+		Assert.Equal(9001uL, attackVerb.TargetId);
+
+		// Mob dies -> gate becomes Allowed -> next tick safely raises to open the hoard chest!
+		gate = ChestOffsetRaiseGateResult.Allowed;
+		boundary.NearbyChase = null;
+		Assert.Equal(OpStatus.Running, op.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(1.0), MakeAuth()));
+		Assert.Equal(1, boundary.BeginTempZeroCalls);
+
+		// 2) Only excluded elite nearby (ChaseTarget returns null) -> fails cleanly without pulling or raising.
+		gate = ChestOffsetRaiseGateResult.BlockedByHostile;
+		boundary.BeginTempZeroCalls = 0;
+		OpenChestOp eliteBlockedOp = new OpenChestOp(
+			new ChestInteractionTarget(chest, FloorChestKind.Banded),
+			hoardMode: () => true,
+			evaluateChestOffsetRaise: (_, _) => gate);
+		Assert.Equal(OpStatus.Running, eliteBlockedOp.Tick(MakeFacts(new Vector3(5.0f, 0f, 0f)), boundary, t0, MakeAuth()));
+		Assert.True(eliteBlockedOp.OnNavUnreachable(CreateExhaustion(chest), t0.AddSeconds(0.1), boundary, false, false));
+		Assert.Equal(OpStatus.Running, eliteBlockedOp.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(0.2), MakeAuth()));
+		Assert.Equal(OpStatus.Failed, eliteBlockedOp.Tick(MakeFacts(new Vector3(0.2f, 0f, 0f)), boundary, t0.AddSeconds(0.3), MakeAuth()));
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+	}
+
+	private static FloorFacts MakeFacts(Vector3 pos)
+	{
+		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		return new FloorFacts(21, 1, new Observation<int>(1, t0, 1L), pos, ActorPose.Ordinary(pos, false, false), InCombat: false, PlayerDead: false, PassageOpen: false, Evidence: null);
+	}
+
+	private static OpAuthority MakeAuth()
+	{
+		return new OpAuthority(true, 0.1f, 0f);
+	}
+
+	private static NavigationRegionExhaustion CreateExhaustion(Vector3 target)
+	{
+		Type navigationGridType = typeof(NavigationRegionExhaustion).Assembly.GetType("MasterPlayer.MechanicRuntime.INavigationGrid", throwOnError: true)!;
+		ConstructorInfo constructor = typeof(NavigationRegionExhaustion).GetConstructor(
+			BindingFlags.Instance | BindingFlags.NonPublic,
+			null,
+			new[] { navigationGridType, typeof(Vector3), typeof(float), typeof(BitArray) },
+			null) ?? throw new InvalidOperationException("NavigationRegionExhaustion constructor unavailable.");
+		return (NavigationRegionExhaustion)constructor.Invoke(new object?[] { null, target, 0f, new BitArray(1) });
+	}
+
+	private sealed class FakeBoundary : INativeBoundary
+	{
+		public ChestPositionObservation Obs;
+		public int BeginTempZeroCalls;
+		public int EndTempZeroCalls;
+		public EnemyChaseTarget? NearbyChase;
+		public SiteSearchBoundary? Search => null;
+		public NavResult Execute(IClaimVerb? verb) => new NavResult(NavOutcome.Pending);
+		public NavOutcome Navigate(Vector3 dest, float arrivalRadius) => NavOutcome.Pending;
+		public void CancelMovement() { }
+		public float? RemainingDistance(Vector3 dest, float radius) => 5f;
+		public bool IsChestAccepted(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence, out ChestLifecycleSnapshot snapshot) { snapshot = default; return false; }
+		public bool IsChestTargetMissing(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence) => false;
+		public ChestPositionObservation ObserveChestPosition(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence) => Obs;
+		public bool CanStartChest(ChestInteractionAttempt attempt) => true;
+		public ChestOvercapProgress ResolveChestOvercap(ChestInteractionAttempt attempt) => ChestOvercapProgress.Ready;
+		public bool TryChestInteract(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot evidence, out ChestLifecycleSnapshot snapshot, out bool retry) { snapshot = default; retry = false; return true; }
+		public float ChestOpenTimeoutSeconds(ChestInteractionTarget waypoint) => 30f;
+		public void ResetChestRegion() { }
+		public bool TryFindNearbyStandPoint(Vector3 player, Vector3 target, float minDistance, float maxDistance, out Vector3 point) { point = default; return false; }
+		public void BeginTemporaryZeroOffset() => BeginTempZeroCalls++;
+		public void EndTemporaryZeroOffset() => EndTempZeroCalls++;
+		public EnemyChaseTarget? ChaseTarget(Vector3 player, bool allowNewTargets) => NearbyChase;
+	}
+}

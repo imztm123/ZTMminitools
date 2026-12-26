@@ -54,7 +54,7 @@ public sealed class EurekaOrthosBatch1Tests
 	[InlineData(FarmingMode.Hoard, SaveUse.Create, 31)]
 	[InlineData(FarmingMode.Hoard, SaveUse.Prepared, 1)]
 	[InlineData(FarmingMode.Aetherpool, SaveUse.Prepared, 1)]
-	[InlineData(FarmingMode.HoardDiscovery, SaveUse.Prepared, 1)]
+	[InlineData(FarmingMode.HoardDiscovery, SaveUse.Create, 1)]
 	[InlineData(FarmingMode.DeepProgression, SaveUse.Create, 0)]
 	[InlineData(FarmingMode.DeepProgression, SaveUse.Create, 21)]
 	[InlineData(FarmingMode.DeepProgression, SaveUse.Prepared, 1)]

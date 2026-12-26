@@ -43,6 +43,8 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 
 	public bool HoldAfterClear { get; init; }
 
+	public bool EmergencyTakeover { get; init; }
+
 	public bool StopsForTerminalReview
 	{
 		get
@@ -109,9 +111,9 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		{
 			obj = "不支援此地宫。";
 		}
-		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling && mode != FarmingMode.Hoard)
+		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling && mode != FarmingMode.Hoard && mode != FarmingMode.HoardDiscovery)
 		{
-			obj = "此地宫目前只支援深层攻略、速刷练级与挖宝模式。";
+			obj = "此地宫目前只支援挖宝、宝藏发现成就、死灵术士与速刷练级模式。";
 		}
 		else if (mode == FarmingMode.SpeedLeveling && saveUse != SaveUse.Create)
 		{

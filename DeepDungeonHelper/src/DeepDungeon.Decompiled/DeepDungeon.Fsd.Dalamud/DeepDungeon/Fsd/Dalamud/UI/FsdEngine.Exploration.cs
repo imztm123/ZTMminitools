@@ -54,6 +54,10 @@ internal partial class FsdEngine
 					_configuration.NecromancerFsdScenarioIndex = 0;
 				}
 			}
+			else if (farming.Mode == FarmingMode.HoardDiscovery)
+			{
+				// Supported across all 4 deep dungeons using a prepared save.
+			}
 			else if (farming.DungeonId != 4)
 			{
 				farming.Mode = FarmingMode.DeepProgression;
@@ -66,10 +70,10 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		FarmingMode[] availableModes = (farming.DungeonId == 4)
 			? new[] { FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling }
-			: new[] { FarmingMode.Hoard, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling };
+			: new[] { FarmingMode.Hoard, FarmingMode.HoardDiscovery, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling };
 		string[] availableLabels = (farming.DungeonId == 4)
 			? FarmingModeLabels
-			: new[] { "挖宝藏", "死灵术士", "速刷练级" };
+			: new[] { "挖宝藏", "宝藏发现成就", "死灵术士", "速刷练级" };
 		int currentModeIndex = Array.IndexOf(availableModes, farming.Mode);
 		if (currentModeIndex < 0)
 		{
@@ -150,8 +154,43 @@ internal partial class FsdEngine
 				ImGui.TextWrapped("请准备一份备有较多跳层松杜香的存档，起始层段不限。");
 				break;
 			case FarmingMode.HoardDiscovery:
-				ImGui.TextWrapped("请准备一份至少持有一个「感知宝藏」的存档，起始层段不限。");
+				ImGui.TextWrapped("请准备一份至少持有一个「感知宝藏」的存档（四宫通用，任意非 Boss 层段均可）。进本仅使用「感知宝藏」（必要时配合「魔法效果解除」和「全景」），不乱用其他魔陶器、不开普通箱、不打怪；踩出宝藏或确认无宝藏后自动退本重进循环。");
 				break;
+			case FarmingMode.DeepProgression:
+				{
+					bool emergencyEnabled = farming.DeepProgressionEmergencyTakeoverEnabled;
+					if (ImGui.Checkbox("紧急接手模式（接管当前副本内手打/掉线存档）", ref emergencyEnabled))
+					{
+						farming.DeepProgressionEmergencyTakeoverEnabled = emergencyEnabled;
+						_configuration.Save();
+						ClearStalePauseFeedback();
+					}
+					if (farming.DeepProgressionEmergencyTakeoverEnabled)
+					{
+						if (_currentInDeepDungeon && _currentDeepDungeonState.IsValid && _currentDeepDungeonState.IsInDuty && _currentDeepDungeonState.Floor > 0)
+						{
+							string liveDungeonName = _currentDeepDungeonState.DungeonId switch
+							{
+								1u => "死者宫殿",
+								2u => "天之御柱",
+								3u => "正统优雷卡",
+								_ => "朝圣交错路",
+							};
+							int segStart = EmergencyTakeoverPolicy.GetSegmentStartFloor(_currentDeepDungeonState.Floor);
+							int segEnd = EmergencyTakeoverPolicy.GetSegmentEndFloor(_currentDeepDungeonState.Floor);
+							ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.45f, 0.90f, 0.55f, 1f));
+							ImGui.TextWrapped($"已检测到当前副本：{liveDungeonName} · 第 {_currentDeepDungeonState.Floor} 层（将按死灵术士逻辑打完 {segStart}–{segEnd} 层后自动退本停止，不删档、不自动进下一层）。");
+							ImGui.PopStyleColor();
+						}
+						else
+						{
+							ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+							ImGui.TextWrapped("请先手动从需要接管的存档进入深层迷宫副本内（普通层或 Boss 层均可），进入后再点击下方「紧急接手」；打完当前 10 层或 Boss 层后自动退本停止，不删档、不自动进入下一层。");
+							ImGui.PopStyleColor();
+						}
+					}
+					break;
+				}
 			case FarmingMode.SpeedLeveling:
 				{
 					IReadOnlyList<int> entries = SpeedLevelingPolicy.GetEntryFloors(farming.DungeonId);
@@ -238,7 +277,7 @@ internal partial class FsdEngine
 		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
 		DrawFarmingSelection(running || ProgressionPauseLocked);
 
-		FarmingMode farmingMode = (_configuration.Farming.Mode == FarmingMode.SpeedLeveling || _configuration.Farming.Mode == FarmingMode.Hoard)
+		FarmingMode farmingMode = (_configuration.Farming.Mode == FarmingMode.SpeedLeveling || _configuration.Farming.Mode == FarmingMode.Hoard || _configuration.Farming.Mode == FarmingMode.HoardDiscovery)
 			? _configuration.Farming.Mode
 			: ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
@@ -253,14 +292,21 @@ internal partial class FsdEngine
 		float folderW = ImGui.CalcTextSize(folderLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
 		float w = (ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
 		bool active = _ddHost?.FsdActive ?? false;
+		bool emergencyTakeoverMode = farmingMode == FarmingMode.DeepProgression && _configuration.Farming.DeepProgressionEmergencyTakeoverEnabled && !ProgressionPauseLocked;
 		string palantirBlock = GetPalantirStartupBlockMessage();
 		ImGui.Spacing();
-		ImGui.BeginDisabled((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null);
-		if (Bevel("##fsf_start_top", ProgressionPauseLocked ? "继续探索" : "开始探索", w, true))
+		bool startDisabled = emergencyTakeoverMode
+			? (active || !inDungeon || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null)
+			: ((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null);
+		ImGui.BeginDisabled(startDisabled);
+		string primaryButtonLabel = ProgressionPauseLocked ? "继续探索" : (emergencyTakeoverMode ? "紧急接手" : "开始探索");
+		if (Bevel("##fsf_start_top", primaryButtonLabel, w, true))
 		{
 			try
 			{
-				FsdControlResult fsdControlResult = (ProgressionPauseLocked ? ResumeProgression() : StartSelectedFarming(new FsdStartRequest()));
+				FsdControlResult fsdControlResult = ProgressionPauseLocked
+					? ResumeProgression()
+					: (emergencyTakeoverMode ? StartEmergencyTakeover() : StartSelectedFarming(new FsdStartRequest()));
 				_farmingError = (fsdControlResult.Ok ? null : fsdControlResult.Error);
 				if (!fsdControlResult.Ok)
 				{

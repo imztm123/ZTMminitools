@@ -45,6 +45,13 @@ public static class FarmingSessionPolicy
 
 	public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result, int consecutiveFailures)
 	{
+		if (plan.EmergencyTakeover)
+		{
+			string message = (result.DutyCompleted && !result.DutyFailed && !result.Aborted)
+				? string.Empty
+				: "紧急接手已停止；保留游戏内存档，未删除存档、未进入下一层。";
+			return new FarmingSessionDecision(CountCycle: false, result.EntryFloor, DeleteOwnedSave: false, RecoverFailure: false, message);
+		}
 		bool deleteOwnedSave = EurekaOrthosPolicy.AllowsSaveDeletion(plan.DungeonId) && plan.SaveUse == SaveUse.Create;
 		if (plan.HoldOnFailure && (result.DutyFailed || result.Aborted))
 		{

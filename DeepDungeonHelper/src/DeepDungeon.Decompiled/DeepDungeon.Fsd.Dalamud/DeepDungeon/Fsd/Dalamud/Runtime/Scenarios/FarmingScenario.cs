@@ -62,7 +62,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			if (_entered && !_complete)
 			{
 				FarmingPlan plan = session.Plan;
-				if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && EurekaOrthosPolicy.AllowsProgressionPause(plan.DungeonId) && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
+				if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && !plan.EmergencyTakeover && EurekaOrthosPolicy.AllowsProgressionPause(plan.DungeonId) && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
 				{
 					RunContext context = _context;
 					if (context != null)
@@ -80,11 +80,13 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 	}
 
-	public string Name => $"{DungeonShortLabel(session.Plan.DungeonId)} {session.Plan.DisplayName} ({((session.Plan.SaveUse == SaveUse.Prepared) ? session.Source.Description : $"{session.NextFloor} 层")})";
+	public string Name => session.Plan.EmergencyTakeover
+		? $"{DungeonShortLabel(session.Plan.DungeonId)} 紧急接手 ({session.Plan.StartFloor}–{session.Plan.StopAfterFloor ?? (session.Plan.StartFloor + 9)} 层)"
+		: $"{DungeonShortLabel(session.Plan.DungeonId)} {session.Plan.DisplayName} ({((session.Plan.SaveUse == SaveUse.Prepared) ? session.Source.Description : $"{session.NextFloor} 层")})";
 
 	public bool IsComplete => _complete;
 
-	public bool ShouldLoop => !_aborted;
+	public bool ShouldLoop => !_aborted && !session.Plan.EmergencyTakeover;
 
 	public bool CountsAsCycle { get; private set; }
 
@@ -245,6 +247,25 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 		else
 		{
+			if (session.Plan.EmergencyTakeover && !_entered)
+			{
+				if (!context.Duty.StateReadFailed && !context.Duty.IsTransitioning && context.Duty.IsInDuty && context.Duty.DungeonId == _dungeon.DutyDungeonId && context.Duty.Floor > 0)
+				{
+					int segmentStart = EmergencyTakeoverPolicy.GetSegmentStartFloor(context.Duty.Floor);
+					int segmentEnd = EmergencyTakeoverPolicy.GetSegmentEndFloor(context.Duty.Floor);
+					context.StatusLine = $"紧急接手已启动：第 {context.Duty.Floor} 层（本组 {segmentStart}–{segmentEnd} 层），打完自动退本并停止。";
+					Service.Log.Info($"[EmergencyTakeover] attached in-duty dungeon={context.Duty.DungeonId} floor={context.Duty.Floor} segment={segmentStart}-{segmentEnd}");
+					BeginDuty(context, segmentStart);
+				}
+				else
+				{
+					context.StatusLine = "紧急接手需要已进入目标深层迷宫副本内。";
+					context.StatusIsError = true;
+					_aborted = true;
+					_complete = true;
+					return;
+				}
+			}
 			if (FixedPartyLeaderPolicy.ShouldAttachManualDuty(fixedLeader, _entered, context.Duty.IsInDuty, context.Duty.StateReadFailed, context.Duty.DungeonId, _dungeon.DutyDungeonId))
 			{
 				// Manual queue / starting already inside the target duty must never
@@ -290,13 +311,13 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				else if (context.DutyFailureObserved)
 				{
-					if (!context.TryHoldFailedAttempt("攻略失败") && (session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.Mode == FarmingMode.SpeedLeveling) && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
+					if (!context.TryHoldFailedAttempt("攻略失败") && !session.Plan.EmergencyTakeover && (session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.Mode == FarmingMode.SpeedLeveling) && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 					{
 						_recoverFailure = true;
 						RequestLeave();
 					}
 				}
-				else if (session.Plan.ReusesSave && (context.Duty.IsBossFloor || context.Duty.Floor >= 30 || context.HarvestComplete))
+				else if (session.Plan.ReusesSave && HoardDiscoveryPomanderPolicy.ShouldProtectPreparedSaveFloor(session.Plan.Mode, context.Duty.Floor, _entryFloor, context.Duty.IsBossFloor, context.HarvestComplete))
 				{
 					if (!context.HarvestComplete)
 					{
@@ -337,6 +358,17 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			_aborted |= context.AttemptAborted;
 			FarmingAttemptResult result = new FarmingAttemptResult(_entryFloor, context.DutyCompletionObserved, context.DutyFailureObserved, context.HarvestComplete, _aborted);
+			if (session.Plan.EmergencyTakeover)
+			{
+				_aborted = true;
+				_complete = true;
+				int endFloor = session.Plan.StopAfterFloor ?? (_entryFloor + 9);
+				context.StatusLine = (result.DutyCompleted && !result.DutyFailed && !result.Aborted)
+					? $"紧急接手已完成（已通关至第 {endFloor} 层并退本）；已自动停止，未删除存档、未进入下一层。"
+					: "紧急接手已结束；已自动停止并保留游戏内存档，未删除存档。";
+				Service.Log.Info($"[EmergencyTakeover] finished: completed={result.DutyCompleted} failed={result.DutyFailed} aborted={result.Aborted} range={_entryFloor}-{endFloor}");
+				return;
+			}
 			if (FarmingSessionPolicy.ReachedStopBoundary(session.Plan, in result))
 			{
 				_aborted = true;

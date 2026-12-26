@@ -353,6 +353,22 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.Unindent();
 		ImGui.EndDisabled();
 		ImGui.Spacing();
+		ImGui.Separator();
+		ImGui.Spacing();
+		bool flexibleEnabled = _configuration.Fsd.FlexibleDynamicOffsetEnabled;
+		if (ImGui.Checkbox("灵活动态偏移", ref flexibleEnabled))
+		{
+			_configuration.Fsd.FlexibleDynamicOffsetEnabled = flexibleEnabled;
+			_configuration.Save(_configuration.Fsd);
+			FlexibleOffsetHotkeyBridge.NotifyFlexibleOffsetStateChanged(flexibleEnabled);
+		}
+		ImGui.Indent();
+		ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.75f, .76f, .86f, 1f));
+		ImGui.TextWrapped("关闭（默认）：严格锁定当前偏移（如 -7），仅找当前偏移可打的怪与可开的箱子，战斗与开箱均不上浮。");
+		ImGui.TextWrapped("开启：先确认全图已无当前偏移可打的怪再上浮拉仇恨；开箱前确认当前房间及 9.5m 内无怪再上浮开箱。");
+		ImGui.PopStyleColor();
+		ImGui.Unindent();
+		ImGui.Spacing();
 	}
 
 	public void Dispose()

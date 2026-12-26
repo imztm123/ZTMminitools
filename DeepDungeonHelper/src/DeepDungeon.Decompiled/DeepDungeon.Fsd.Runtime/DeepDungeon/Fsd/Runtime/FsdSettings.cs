@@ -33,6 +33,8 @@ public sealed class FsdSettings
 
 	public int SightPriorityHotkey { get; set; }
 
+	public bool FlexibleDynamicOffsetEnabled { get; set; }
+
 	public bool NecromancerAutoOpenGoldChest { get; set; }
 
 	public bool NecromancerAutoOpenSilverChest { get; set; }
