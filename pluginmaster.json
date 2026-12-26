@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.3.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.3.zip",
-        "LastUpdate": "1798268824",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.4.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.4.zip",
+        "LastUpdate": "1798270846",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.2.3",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.3.zip",
-        "Changelog": "v1.0.2.3 功能与体验大更新：1）新增「灵活动态偏移」独立开关（设置→高度偏移，默认关闭严格锁定当前偏移如 -7，战斗与开箱均不上浮；开启后先找全图当前偏移可打怪再上浮，开箱前确认当前房间及 9.5m 内无怪再上浮，若被普通小怪挡路则先在深层清怪再安全上浮开箱，自动避让 U 宫精英怪）；2）死灵术士模式新增「紧急接手模式」，掉线重连或手动进本后可在任意普通层或 Boss 层直接副本内接管打完本组 10 层并自动退本停止，绝不删档、不进下一层；3）挖宝模式优化：支持拉怪时边打怪边踩隐藏宝藏，修复金/银/铜箱被误拦跳过；4）「宝藏发现成就」模式正式开放全四宫（死宫/天宫/U宫/妖宫），精简为仅使用感知宝藏/魔法效果解除/全景（不再乱砸宝箱增加与运气上升），修复踩出宝藏后偶发误报「宝藏检查没有取得可靠结果」与 30 层以上准备存档误触发边界的问题。",
+        "AssemblyVersion": "1.0.2.4",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.4.zip",
+        "Changelog": "稳定性小修：修复盲踩挖出的隐藏宝藏箱不可达时无法触发放弃、导致传送门已开却原地等待的问题。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

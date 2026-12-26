@@ -165,12 +165,29 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	internal bool IsHoardTarget(in ObjectiveSite site)
 	{
 		FloorKnowledge? floor = _knowledge?.Floor;
-		Vector3? exact = floor?.ExactHoardPosition;
-		if (site.Kind != ObjectiveSiteKind.ConfirmedChest || site.Chest != FloorChestKind.Banded || !exact.HasValue)
+		if (site.Kind != ObjectiveSiteKind.ConfirmedChest || site.Chest != FloorChestKind.Banded || floor == null)
 		{
 			return false;
 		}
-		return Vector3.DistanceSquared(site.Position, exact.Value) <= 0.25f;
+		Vector3? exact = floor.ExactHoardPosition;
+		if (exact.HasValue)
+		{
+			return Vector3.DistanceSquared(site.Position, exact.Value) <= 0.25f;
+		}
+		return floor.ObservedBandedPositions.Count > 0;
+	}
+
+	internal static Vector3? ResolveEffectiveHoardTarget(Vector3? exactHoardPosition, IReadOnlyList<Vector3>? observedBandedPositions)
+	{
+		if (exactHoardPosition.HasValue)
+		{
+			return exactHoardPosition;
+		}
+		if (observedBandedPositions != null && observedBandedPositions.Count > 0)
+		{
+			return observedBandedPositions[0];
+		}
+		return null;
 	}
 
 	internal string? BlockedWorkReason { get; private set; }
@@ -1005,14 +1022,16 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		bool hoardWorkAbandoned = fk.HoardDisposition == HoardWorkDisposition.AbandonedUnreachable;
 		HoardChestRetryEntry? abandonTarget = null;
-		bool targetExhaustedWithoutOtherChests = exactHoardPosition.HasValue
-			&& fk.HoardChestRetry.IsExhaustedTargetWithNoOtherTryableChests(exactHoardPosition.Value, out abandonTarget);
-		bool hoardDiscoveryConfirmed = exactHoardPosition.HasValue
+		Vector3? effectiveHoardTarget = ResolveEffectiveHoardTarget(exactHoardPosition, fk.ObservedBandedPositions);
+		bool targetExhaustedWithoutOtherChests = effectiveHoardTarget.HasValue
+			&& (fk.HoardChestRetry.IsExhaustedTargetWithNoOtherTryableChests(effectiveHoardTarget.Value, out abandonTarget)
+				|| (num16 == 0 && !fk.HoardAcquired && !fk.HasPendingHoardChest && _failedWorkKeys.Count > 0));
+		bool hoardDiscoveryConfirmed = effectiveHoardTarget.HasValue
 			&& hoardEvidenceState != HoardEvidenceState.BlindSearch
 			&& hoardEvidenceState != HoardEvidenceState.IntuitionPending;
 		bool noOtherTreasureWork = HasNoScheduledTreasureWork(num16);
-		string targetKey = exactHoardPosition.HasValue
-			? FormattableString.Invariant($"hoard:{exactHoardPosition.Value.X:0.###}:{exactHoardPosition.Value.Y:0.###}:{exactHoardPosition.Value.Z:0.###}")
+		string targetKey = effectiveHoardTarget.HasValue
+			? FormattableString.Invariant($"hoard:{effectiveHoardTarget.Value.X:0.###}:{effectiveHoardTarget.Value.Y:0.###}:{effectiveHoardTarget.Value.Z:0.###}")
 			: string.Empty;
 		HoardAbandonConditions abandonConditions = new HoardAbandonConditions(
 			TargetKey: targetKey,

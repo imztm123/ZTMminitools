@@ -67,6 +67,9 @@ public sealed class Batch8HoardAbandonAndWatchdogTests
 	{
 		Assert.True(ObjectiveSiteDriver.HasNoScheduledTreasureWork(0));
 		Assert.False(ObjectiveSiteDriver.HasNoScheduledTreasureWork(1));
+		Vector3 blindUnearthed = new Vector3(313.1f, 0.01f, -351.8f);
+		Assert.Equal(blindUnearthed, ObjectiveSiteDriver.ResolveEffectiveHoardTarget(null, new[] { blindUnearthed }));
+		Assert.Null(ObjectiveSiteDriver.ResolveEffectiveHoardTarget(null, Array.Empty<Vector3>()));
 		Assert.True(ObjectiveSiteDriver.PassageSearchAllowedAfterHoardAbandon(passageOpen: true, inCombat: false, searchObligationsResolved: true, noOtherTreasureWork: true));
 		Assert.False(ObjectiveSiteDriver.PassageSearchAllowedAfterHoardAbandon(passageOpen: false, inCombat: false, searchObligationsResolved: true, noOtherTreasureWork: true));
 		Assert.True(ObjectiveSiteDriver.QuotaFallbackAllowedAfterHoardAbandon(passageOpen: false, inCombat: false, noOtherTreasureWork: true, huntMobs: true, quotaFailed: false));
