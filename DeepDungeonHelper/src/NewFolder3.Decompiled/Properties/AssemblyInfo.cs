@@ -13,22 +13,22 @@ using System.Security.Permissions;
 [assembly: AssemblyConfiguration("Release")]
 [assembly: AssemblyDescription("深宫引路人 · 深层迷宫探索助手")]
 #if DDH_GLOBAL
-[assembly: AssemblyFileVersion("1.0.3.2")]
+[assembly: AssemblyFileVersion("1.0.3.3")]
 #else
-[assembly: AssemblyFileVersion("1.0.3.1")]
+[assembly: AssemblyFileVersion("1.0.3.2")]
 #endif
 #if DDH_GLOBAL
-[assembly: AssemblyInformationalVersion("1.0.3.2")]
+[assembly: AssemblyInformationalVersion("1.0.3.3")]
 #else
-[assembly: AssemblyInformationalVersion("1.0.3.1")]
+[assembly: AssemblyInformationalVersion("1.0.3.2")]
 #endif
-[assembly: AssemblyMetadata("ReleaseDate", "2026-12-27")]
+[assembly: AssemblyMetadata("ReleaseDate", "2026-12-28")]
 [assembly: AssemblyProduct("DeepDungeonHelper")]
 [assembly: AssemblyTitle("DeepDungeonHelper")]
 [assembly: TargetPlatform("Windows7.0")]
 [assembly: SupportedOSPlatform("Windows7.0")]
 #if DDH_GLOBAL
-[assembly: AssemblyVersion("1.0.3.2")]
+[assembly: AssemblyVersion("1.0.3.3")]
 #else
-[assembly: AssemblyVersion("1.0.3.1")]
+[assembly: AssemblyVersion("1.0.3.2")]
 #endif

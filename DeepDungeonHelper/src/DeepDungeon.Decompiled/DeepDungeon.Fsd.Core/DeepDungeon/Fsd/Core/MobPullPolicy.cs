@@ -26,7 +26,12 @@ public static class MobPullPolicy
 
 	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId, string? name = null)
 	{
-		if (IsForgivenDoubt(dungeonId, floor, nameId)) return false;
+		// Apply before mode-specific filters. These are BNpcName IDs, independent of UI language.
+		if (IsForgivenDoubt(dungeonId, floor, nameId)
+			|| (dungeonId == 4 && (nameId == 14204 || name?.Trim() == "交错路卡玛")) // 交错路卡玛
+			|| (dungeonId == 3 && (nameId is 12212 or 12218 or 12322 or 12323 or 12324
+				|| name?.Trim() is "正统百目妖" or "正统卡托布莱帕斯" or "正统卡托步莱帕斯")))
+			return false;
 		if (dungeonId == 3u && mode == FarmingMode.Hoard && IsEurekaOrthosExcludedName(name))
 		{
 			return false;

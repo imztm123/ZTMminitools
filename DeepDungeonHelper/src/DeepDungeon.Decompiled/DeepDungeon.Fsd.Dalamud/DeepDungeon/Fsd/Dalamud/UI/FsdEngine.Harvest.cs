@@ -71,12 +71,13 @@ internal partial class FsdEngine
 		const int pageSize = 8;
 		int pages = (rows.Count + pageSize - 1) / pageSize;
 		_historyPage = Math.Clamp(_historyPage, 0, pages - 1);
-		if (ImGui.BeginTable("##harvestLog", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+		if (ImGui.BeginTable("##harvestLog", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
 		{
 			try
 			{
 				ImGui.TableSetupColumn(L10n.Text("日期", "Date"), ImGuiTableColumnFlags.WidthStretch, 1.2f);
 				ImGui.TableSetupColumn(L10n.Text("区域 · 层段", "Area · Floors"), ImGuiTableColumnFlags.WidthStretch, 2.8f);
+				ImGui.TableSetupColumn(L10n.Text("模式", "Mode"), ImGuiTableColumnFlags.WidthStretch, 1.65f);
 				ImGui.TableSetupColumn(L10n.Text("时长", "Time"), ImGuiTableColumnFlags.WidthStretch, 1.5f);
 				ImGui.TableSetupColumn(L10n.Text("获得", "Found"));
 				ImGui.TableSetupColumn(L10n.Text("跳过", "Missed"));
@@ -92,20 +93,30 @@ internal partial class FsdEngine
 					ImGui.TextUnformatted(r.Area + " " + r.Segment);
 					if (ImGui.IsItemHovered()) ImGui.SetTooltip((L10n.English ? $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} loops · {r.Incidents} errors" : $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} 轮 · 异常 {r.Incidents} 次"));
 					ImGui.TableSetColumnIndex(2);
-					ImGui.TextUnformatted(r.Clock);
+					ImGui.TextUnformatted(r.ModeLabel);
+					if (ImGui.IsItemHovered()) ImGui.SetTooltip(r.ModeLabel);
 					ImGui.TableSetColumnIndex(3);
-					ImGui.TextColored(Gold, r.Found.ToString());
+					ImGui.TextUnformatted(r.Clock);
 					ImGui.TableSetColumnIndex(4);
-					ImGui.TextUnformatted(r.Skipped.ToString());
+					ImGui.TextColored(Gold, r.Found.ToString());
 					ImGui.TableSetColumnIndex(5);
-					ImGui.TextUnformatted(r.Rate);
+					ImGui.TextUnformatted(r.Skipped.ToString());
+					ImGui.TableSetColumnIndex(6);
+					ImGui.TextUnformatted(r.Found > 0 ? r.Rate : "—");
 				}
 			}
 			finally { ImGui.EndTable(); }
 		}
 		long found = _history.TotalFound;
-		TimeSpan duration = _history.TotalDuration;
-		ImGui.TextColored(Gold, (L10n.English ? $"Total {found:N0} hoards   Active {(int)duration.TotalHours} h {duration.Minutes} min   Average {SessionStatsTracker.Rate(found, duration)}/h" : $"累计宝藏 {found:N0} 个　有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时"));
+		TimeSpan total = _history.TotalDuration;
+		TimeSpan duration = _history.HoardDuration;
+		ImGui.TextColored(Gold, L10n.English
+			? $"Total {found:N0} hoards   Average {SessionStatsTracker.Rate(found, duration)}/h"
+			: $"累计宝藏 {found:N0} 个　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时");
+		ImGui.TextColored(Gold, L10n.English
+			? $"Hoard time {(int)duration.TotalHours} h {duration.Minutes} min   Total time {(int)total.TotalHours} h {total.Minutes} min"
+			: $"挖宝有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　总使用时长 {(int)total.TotalHours} 小时 {total.Minutes} 分");
+		if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("仅获得宝藏的记录计入挖宝有效时长和平均效率。总使用时长包含所有探索记录。", "Only runs with hoards count toward hoard time and the average. Total time includes all runs."));
 		if (pages > 1)
 		{
 			if (ImGui.SmallButton(L10n.Text("上一页##history", "Previous##history"))) _historyPage = Math.Max(0, _historyPage - 1);

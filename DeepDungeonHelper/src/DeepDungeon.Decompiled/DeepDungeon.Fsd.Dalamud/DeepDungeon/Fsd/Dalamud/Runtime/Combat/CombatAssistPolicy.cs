@@ -89,7 +89,12 @@ internal sealed class CombatAssistPolicy
 				attackFrom: position, range: request.Range) is { } priority)
 			{
 				if (_encounter.TrySelect(in request, out var directive)) return directive;
-				return new CombatTargetChoice(priority, threat == AggroThreat.Lethal ? "lethal-aggro" : "ranged-aggro");
+				return new CombatTargetChoice(priority, threat switch
+				{
+					AggroThreat.Lethal => "lethal-aggro",
+					AggroThreat.Mimic => "mimic-aggro",
+					_ => "ranged-aggro"
+				});
 			}
 			ulong? num = request.Context?.ClearingTargetId;
 			if (num.HasValue)
@@ -101,8 +106,8 @@ internal sealed class CombatAssistPolicy
 					_holdFireInitialTargetId = battleChara.GameObjectId;
 					_holdFireInitialTargetPosition = battleChara.Position;
 					if (!battleChara.IsDead && battleChara.IsTargetable && battleChara.CurrentHp > 0u
-						&& (!MobPullPolicy.IsForgivenDoubt(request.Context.Duty.DungeonId, request.Context.Duty.Floor, battleChara.NameId)
-							|| request.Context.IsNewCombatTargetAllowed(battleChara))
+						&& request.Context.IsNewCombatTargetAllowed(battleChara)
+						&& !request.Context.IsCombatTargetSuppressed(battleChara.GameObjectId)
 						&& CombatPositionNavigation.CheckAttack(position, battleChara.Position, request.Range).Allowed)
 					{
 						return new CombatTargetChoice(battleChara, "clearing-target");

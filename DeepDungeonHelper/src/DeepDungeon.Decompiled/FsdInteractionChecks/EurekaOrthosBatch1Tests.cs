@@ -422,6 +422,46 @@ public sealed class EurekaOrthosBatch1Tests
 		return (ChestOvercapProgress)method.Invoke(controller, new object[] { attempt })!;
 	}
 
+	[Theory]
+	[InlineData(1, 1)]
+	[InlineData(2, 1)]
+	[InlineData(3, 1)]
+	[InlineData(4, 1)]
+	[InlineData(5, 1)]
+	[InlineData(0, 1)]
+	[InlineData(6, 1)]
+	[InlineData(2, 0)]
+	public unsafe void DemicloneOverflowRecognizesOrthosAndIncense(uint incoming, byte count)
+	{
+		var source = (NativeDeepDungeonLogMessageSource)RuntimeHelpers.GetUninitializedObject(typeof(NativeDeepDungeonLogMessageSource));
+		using var watcher = new ChatWatchers(source);
+		ChatWatchers.StateChangedInfo? observed = null;
+		watcher.StateChanged += e => observed = e;
+		typeof(NativeDeepDungeonLogMessageSource).GetMethod("Publish", BindingFlags.Instance | BindingFlags.NonPublic)!
+			.Invoke(source, new object[] { new NativeDeepDungeonLogMessage(10287, incoming, 0, count) });
+		if (count == 0 || incoming is 0 or > 5)
+		{
+			Assert.Null(observed);
+			return;
+		}
+		Assert.Equal("SilverChestOvercapObserved", observed?.Reason);
+		Assert.Equal(incoming, observed!.SilverChestOvercapRowId);
+		if (incoming > 3) return;
+
+		InstanceContentDeepDungeon dd = default;
+		dd.DeepDungeonId = 3;
+		dd.Magicite[0] = 1;
+		dd.Magicite[1] = dd.Magicite[2] = 2;
+		var attempt = CreateOvercapAttempt(null, observed.SilverChestOvercapRowId);
+		Assert.Equal(EurekaOrthosPolicy.DemicloneDoga, EurekaOrthosPolicy.SelectSilverOvercapDemiclone(
+			3, dd.Magicite, 0, 3, false, false, false, IsNeverBlocked));
+		dd.Magicite[2] = 0;
+		attempt.NextInteractAt = DateTime.MaxValue;
+		Assert.Equal(ChestOvercapProgress.Ready, ResolveOvercap(CreateControllerForOvercap(&dd), attempt));
+		Assert.Null(attempt.PendingSilverOvercapStoneRowId);
+		Assert.Equal(DateTime.MinValue, attempt.NextInteractAt);
+	}
+
 	[Fact]
 	public unsafe void U_overcap_without_pending_is_ready_and_non_whitelist_is_policy_skipped()
 	{

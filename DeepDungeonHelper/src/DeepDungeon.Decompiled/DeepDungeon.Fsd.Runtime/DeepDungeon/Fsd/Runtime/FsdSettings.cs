@@ -57,6 +57,32 @@ public sealed class FsdSettings
 		set => _genericRecoveryPotionItemId = GenericRecoveryPotionCatalog.NormalizeGenericRecoveryPotionItemId(value);
 	}
 
+	public int CustomDungeonPotionHp { get; set; }
+	public int CustomGeneralPotionHp { get; set; }
+
+	[JsonIgnore]
+	public bool HasPotionPreset => CustomDungeonPotionHp is >= 1 and <= 99 && CustomGeneralPotionHp is >= 1 and <= 99;
+
+	public void SavePotionPreset()
+	{
+		CustomDungeonPotionHp = RecoveryPotionHpThresholdPercent;
+		CustomGeneralPotionHp = GenericRecoveryPotionHpThresholdPercent;
+	}
+
+	public void ApplyPotionPreset(bool hoard)
+	{
+		AutoUseRecoveryPotion = true;
+		RecoveryPotionHpThresholdPercent = hoard ? 45 : 75;
+		GenericRecoveryPotionHpThresholdPercent = hoard ? 75 : 50;
+	}
+
+	public void ApplyCustomPotionPreset()
+	{
+		if (!HasPotionPreset) return;
+		RecoveryPotionHpThresholdPercent = CustomDungeonPotionHp;
+		GenericRecoveryPotionHpThresholdPercent = CustomGeneralPotionHp;
+	}
+
 	public bool AutoUseFood { get; set; }
 
 	public uint FoodItemId { get; set; }

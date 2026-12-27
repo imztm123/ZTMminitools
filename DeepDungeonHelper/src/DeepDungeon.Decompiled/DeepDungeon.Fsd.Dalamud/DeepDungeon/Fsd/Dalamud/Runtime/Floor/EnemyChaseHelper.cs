@@ -22,6 +22,8 @@ internal sealed class EnemyChaseHelper
 
 	private readonly HashSet<uint> _reportedAvoidedNames = new HashSet<uint>();
 
+	private long _nextPullRiskCheck;
+
 	private int _lastTopologyPlayerRoomIndex = -1;
 
 	public EnemyChaseTarget? LastTarget
@@ -60,13 +62,19 @@ internal sealed class EnemyChaseHelper
 			IBattleChara battleCharaByGameObjectId = CombatTargetingHelpers.GetBattleCharaByGameObjectId(_currentTargetId);
 			if (battleCharaByGameObjectId != null && battleCharaByGameObjectId.IsTargetable && !battleCharaByGameObjectId.IsDead && IsNewTargetAllowed(battleCharaByGameObjectId))
 			{
-				if (playerRoomIndex != _lastTopologyPlayerRoomIndex && TryGetGraphHops(dd, normalGraph, playerRoomIndex, battleCharaByGameObjectId.Position, out var graphHops))
+				var risk = PriorityAggroTargeting.PullRisk(context, battleCharaByGameObjectId.NameId);
+				// Periodically recheck risky pulls without scanning the room graph every frame.
+				if ((playerRoomIndex != _lastTopologyPlayerRoomIndex || (risk != AggroThreat.Normal && Environment.TickCount64 >= _nextPullRiskCheck))
+					&& TryGetGraphHops(dd, normalGraph, playerRoomIndex, battleCharaByGameObjectId.Position, out var graphHops))
 				{
-					IBattleChara battleChara2 = PickTopologyNearestHostileAnyRange(dd, normalGraph, playerRoomIndex, playerPosition, out var graphHops2, out var _);
+					_nextPullRiskCheck = Environment.TickCount64 + 300;
+					IBattleChara battleChara2 = PickTopologyNearestHostileAnyRange(context, dd, normalGraph, playerRoomIndex, playerPosition, out var graphHops2, out var _);
 					if (battleChara2 != null)
 					{
 						_lastTopologyPlayerRoomIndex = playerRoomIndex;
-						if (battleChara2.GameObjectId != battleCharaByGameObjectId.GameObjectId && EnemyChaseTopologyRanking.ShouldReplaceSticky(graphHops, graphHops2))
+						var alternative = PriorityAggroTargeting.PullRisk(context, battleChara2.NameId);
+						if (battleChara2.GameObjectId != battleCharaByGameObjectId.GameObjectId
+							&& (alternative < risk || (alternative == risk && EnemyChaseTopologyRanking.ShouldReplaceSticky(graphHops, graphHops2))))
 						{
 							return TrackAndReturn(battleChara2, playerRoomIndex);
 						}
@@ -78,7 +86,7 @@ internal sealed class EnemyChaseHelper
 			_lastTarget = null;
 			_lastTopologyPlayerRoomIndex = -1;
 		}
-		IBattleChara battleChara3 = PickTopologyNearestHostileAnyRange(dd, normalGraph, playerRoomIndex, playerPosition, out var _, out acquisitionFailure);
+		IBattleChara battleChara3 = PickTopologyNearestHostileAnyRange(context, dd, normalGraph, playerRoomIndex, playerPosition, out var _, out acquisitionFailure);
 		if (battleChara3 == null)
 		{
 			return null;
@@ -101,6 +109,7 @@ internal sealed class EnemyChaseHelper
 		_currentTargetId = 0uL;
 		_lastTarget = null;
 		_lastTopologyPlayerRoomIndex = -1;
+		_nextPullRiskCheck = 0;
 		_reportedAvoidedNames.Clear();
 	}
 
@@ -141,7 +150,7 @@ internal sealed class EnemyChaseHelper
 		return false;
 	}
 
-	private unsafe IBattleChara? PickTopologyNearestHostileAnyRange(InstanceContentDeepDungeon* dd, NormalFloorGraphSnapshot? normalGraph, int playerRoomIndex, Vector3 playerPosition, out int graphHops, out EnemyChaseAcquisitionFailure acquisitionFailure)
+	private unsafe IBattleChara? PickTopologyNearestHostileAnyRange(RunContext? context, InstanceContentDeepDungeon* dd, NormalFloorGraphSnapshot? normalGraph, int playerRoomIndex, Vector3 playerPosition, out int graphHops, out EnemyChaseAcquisitionFailure acquisitionFailure)
 	{
 		graphHops = -1;
 		acquisitionFailure = EnemyChaseAcquisitionFailure.None;
@@ -183,7 +192,7 @@ internal sealed class EnemyChaseHelper
 				flag2 = true;
 				continue;
 			}
-			EnemyChaseCandidateRank candidate = new EnemyChaseCandidateRank(num, DistSqXZ(battleChara2.Position, playerPosition), battleChara2.GameObjectId);
+			EnemyChaseCandidateRank candidate = new EnemyChaseCandidateRank(num, DistSqXZ(battleChara2.Position, playerPosition), battleChara2.GameObjectId, PriorityAggroTargeting.PullRisk(context, battleChara2.NameId));
 			if (battleChara == null || EnemyChaseTopologyRanking.IsBetter(in candidate, in incumbent))
 			{
 				battleChara = battleChara2;

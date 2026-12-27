@@ -16,8 +16,9 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
 internal static class CombatTargetingHelpers
 {
-	public static IBattleChara? PickNearestHostile(float range, out bool withinRange, Func<IBattleChara, bool>? predicate = null)
+	public static IBattleChara? PickNearestHostile(float range, out bool withinRange, Func<IBattleChara, bool>? predicate = null, RunContext? pullContext = null)
 	{
+		var bestRisk = AggroThreat.Normal;
 		float num = range * range;
 		withinRange = false;
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
@@ -34,8 +35,10 @@ internal static class CombatTargetingHelpers
 				float num3 = gameObject.Position.X - localPlayer.Position.X;
 				float num4 = gameObject.Position.Z - localPlayer.Position.Z;
 				float num5 = num3 * num3 + num4 * num4;
-				if (num5 < num2)
+				var risk = PriorityAggroTargeting.PullRisk(pullContext, battleNpc.NameId);
+				if (battleChara == null || risk < bestRisk || (risk == bestRisk && num5 < num2))
 				{
+					bestRisk = risk;
 					battleChara = battleNpc;
 					num2 = num5;
 				}

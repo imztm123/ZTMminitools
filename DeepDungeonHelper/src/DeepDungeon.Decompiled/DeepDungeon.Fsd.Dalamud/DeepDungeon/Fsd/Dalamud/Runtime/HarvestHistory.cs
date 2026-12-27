@@ -43,10 +43,12 @@ internal sealed class HarvestHistory(string directory)
 	private readonly string _file = Path.Combine(directory, "DDH-Exploration.json");
 	internal List<HarvestRecord> Rows { get; private set; } = new();
 	internal long TotalFound { get; private set; }
+	internal TimeSpan HoardDuration { get; private set; }
 	internal TimeSpan TotalDuration { get; private set; }
 
 	private void SetRows(List<HarvestRecord> rows)
 	{
+		HoardDuration = TimeSpan.FromTicks(rows.Where(r => r.Found > 0).Sum(r => r.Ticks));
 		TotalDuration = TimeSpan.FromTicks(rows.Sum(r => r.Ticks));
 		TotalFound = rows.Sum(r => (long)r.Found);
 		Rows = rows;

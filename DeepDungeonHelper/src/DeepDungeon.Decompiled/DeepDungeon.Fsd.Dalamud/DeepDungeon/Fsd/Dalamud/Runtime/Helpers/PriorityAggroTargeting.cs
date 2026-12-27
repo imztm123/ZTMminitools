@@ -11,14 +11,20 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
-internal enum AggroThreat { Normal, Ranged, Lethal }
+internal enum AggroThreat { Normal, Ranged, Mimic, Lethal }
 
 internal static class PriorityAggroTargeting
 {
+	// Risk is minimized when pulling, maximized only among enemies already on the enmity list.
+	internal static AggroThreat PullRisk(RunContext? context, uint nameId) =>
+		context == null || context.Duty.IsBossFloor ? AggroThreat.Normal
+			: Classify(context.Duty.DungeonId, context.Duty.Floor, nameId);
+
 	// CN BNpcName row IDs. 14180 is both ranged and lethal, so it takes the lethal rank.
 	internal static AggroThreat Classify(uint dungeon, int floor, uint nameId) =>
 		(dungeon, floor, nameId) switch
 		{
+			(>= 1 and <= 4, > 0, 2566 or 14264 or 14265 or 14266) => AggroThreat.Mimic,
 			// 死者宫殿
 			(1, >= 1 and <= 3, 5479) => AggroThreat.Ranged, // 地宫元精
 			(1, >= 6 and <= 9, 4981) => AggroThreat.Lethal, // 地宫黄蜂
@@ -27,7 +33,7 @@ internal static class PriorityAggroTargeting
 			(1, >= 34 and <= 38, 5017) => AggroThreat.Ranged, // 噩梦之眼
 			(1, >= 36 and <= 39, 5019) => AggroThreat.Ranged, // 噩梦鬼鱼
 			(1, >= 36 and <= 39, 5020) => AggroThreat.Ranged, // 噩梦行吟诗人
-			(1, >= 41 and <= 43, 5026) => AggroThreat.Ranged, // 噩梦巨蝇
+			(1, >= 41 and <= 49, 5026) => AggroThreat.Ranged, // 噩梦巨蝇
 			(1, >= 51 and <= 53, 4996) => AggroThreat.Ranged, // 地宫软糊怪
 			(1, >= 53 and <= 56, 5301) => AggroThreat.Ranged, // 地宫小魔精
 			(1, >= 57 and <= 59, 5303) => AggroThreat.Ranged, // 地宫夺魂魔
@@ -36,13 +42,13 @@ internal static class PriorityAggroTargeting
 			(1, >= 101 and <= 103, 5480) => AggroThreat.Ranged, // 深宫元精
 			(1, >= 106 and <= 109, 5366) => AggroThreat.Lethal, // 深宫黄蜂
 			(1, >= 111 and <= 115, 5381) => AggroThreat.Ranged, // 深宫软糊怪
-			(1, >= 113 and <= 116, 5375) => AggroThreat.Ranged, // 深宫粘液怪
+			(1, >= 111 and <= 116, 5375) => AggroThreat.Ranged, // 深宫粘液怪
 			(1, >= 121 and <= 125, 5390) => AggroThreat.Ranged, // 深宫魔石精
 			(1, >= 131 and <= 135, 5399) => AggroThreat.Ranged, // 深宫百目妖
 			(1, >= 131 and <= 139, 5402) => AggroThreat.Ranged, // 深宫冥鬼之眼
 			(1, >= 136 and <= 139, 5404) => AggroThreat.Ranged, // 深宫鬼鱼
 			(1, >= 136 and <= 139, 5405) => AggroThreat.Ranged, // 深宫行吟诗人
-			(1, >= 141 and <= 143, 5412) => AggroThreat.Ranged, // 深宫巨虻
+			(1, >= 141 and <= 145, 5412) => AggroThreat.Ranged, // 深宫巨虻
 			(1, >= 151 and <= 154, 5381) => AggroThreat.Ranged, // 深宫软糊怪
 			(1, >= 153 and <= 156, 5437) => AggroThreat.Ranged, // 深宫魔力罐
 			(1, >= 155 and <= 159, 5431) => AggroThreat.Ranged, // 深宫小恶魔
@@ -52,6 +58,9 @@ internal static class PriorityAggroTargeting
 			(1, >= 181 and <= 185, 5463) => AggroThreat.Ranged, // 深宫瓦魔蛾幼虫
 			(1, >= 191 and <= 194, 5472) => AggroThreat.Ranged, // 深宫寒冰陷阱草
 			(1, >= 194 and <= 197, 5473) => AggroThreat.Ranged, // 深宫幽鬼之眼
+			(1, >= 71 and <= 80, 5331) or (1, >= 176 and <= 185, 5459) => AggroThreat.Ranged, // 安祖
+			(1, >= 81 and <= 99, 5344) or (1, >= 181 and <= 199, 5470) => AggroThreat.Ranged, // 奇美拉、加姆
+			(1, >= 181 and <= 199, 5469) => AggroThreat.Ranged, // 深宫瓦魔蛾
 			// 天之御柱
 			(2, >= 11 and <= 13, 7276) => AggroThreat.Ranged, // 天之滴
 			(2, >= 15 and <= 17, 7280) => AggroThreat.Ranged, // 天之阿帕斯
@@ -82,13 +91,36 @@ internal static class PriorityAggroTargeting
 			(3, >= 51 and <= 59, 12180) => AggroThreat.Ranged, // 正统冰元精
 			(3, >= 61 and <= 69, 12195) => AggroThreat.Lethal, // 正统忍者
 			(3, >= 71 and <= 79, 12205) => AggroThreat.Lethal, // 正统女忍
-			(3, >= 84 and <= 87, 12222) => AggroThreat.Ranged, // 正统深渊
-			(3, >= 87 and <= 89, 12216) => AggroThreat.Ranged, // 正统冥鬼之眼
+			(3, >= 84 and <= 89, 12222) => AggroThreat.Ranged, // 正统深渊
+			(3, >= 85 and <= 89, 12216) => AggroThreat.Ranged, // 正统冥鬼之眼
 			(3, >= 91 and <= 93, 12229) => AggroThreat.Ranged, // 正统系统α
-			(3, >= 91 and <= 94, 12224) => AggroThreat.Ranged, // 正统系统γ
-			(3, >= 91 and <= 98, 12223) => AggroThreat.Ranged, // 正统无人机
+			(3, >= 91 and <= 95, 12224) => AggroThreat.Lethal, // 正统系统γ
+			(3, >= 91 and <= 98, 12223) => AggroThreat.Lethal, // 正统无人机
 			(3, >= 93 and <= 95, 12232) => AggroThreat.Ranged, // 正统浮游炮主板
+			(3, >= 1 and <= 9, 12116) => AggroThreat.Ranged, // 正统浮灵
+			(3, > 0, 12322 or 12323 or 12324) => AggroThreat.Lethal, // 危险怪
+			(3, >= 36 and <= 39, 12156) => AggroThreat.Ranged, // 正统疫虫
+			(3, >= 71 and <= 75, 12199) => AggroThreat.Ranged, // 正统独角兽
+			(3, >= 81 and <= 89, 12212) => AggroThreat.Lethal, // 正统百目妖
+			(3, >= 81 and <= 89, 12210 or 12218 or 12220) => AggroThreat.Ranged, // 深瞳、卡托布莱帕斯、幽灵
+			(3, >= 85 and <= 89, 12211) => AggroThreat.Ranged, // 地生人，高低差时会放范围攻击
+			(3, >= 93 and <= 95, 12230) => AggroThreat.Lethal, // 正统扎戈斧龙
+			(3, >= 95 and <= 98, 12227) => AggroThreat.Lethal, // 正统整备工
+			(3, >= 96 and <= 98, 12226) => AggroThreat.Lethal, // 正统恐慌装甲
+			(3, >= 95 and <= 98, 12225 or 12235) => AggroThreat.Ranged, // 米特里达梯、杜尔迦
 			// 朝圣交错路
+			// Include charges and ranged mechanics that still hit at the configured offset.
+			(4, >= 1 and <= 9, 14101 or 14104 or 14106 or 14107) => AggroThreat.Ranged, // 石莲猬、苔菇、杀人蜂、铁线莲
+			(4, >= 11 and <= 19, 14123 or 14115 or 14118) => AggroThreat.Ranged, // 绿雕、蠢笨、违命
+			(4, >= 21 and <= 29, 14129 or 14138 or 14133) => AggroThreat.Ranged, // 残忍、狭隘、魔像
+			(4, >= 31 and <= 39, 14149 or 14139) => AggroThreat.Ranged, // 石狮、石兵
+			(4, >= 31 and <= 39, 14143) => AggroThreat.Lethal, // 偏见
+			(4, >= 41 and <= 49, 14161 or 14158) => AggroThreat.Ranged, // 兵装、蚁狮
+			(4, >= 51 and <= 59, 14169 or 14174) => AggroThreat.Ranged, // 巨蜥、怒嚎
+			(4, >= 61 and <= 69, 14179 or 14181) => AggroThreat.Ranged, // 主见、怨恨
+			(4, >= 71 and <= 79, 14194) => AggroThreat.Ranged, // 食岩狼
+			(4, >= 81 and <= 89, 14204 or 14205 or 14206) => AggroThreat.Ranged, // 卡玛、巴尔、骑兵
+			(4, >= 91 and <= 99, 14224 or 14221) => AggroThreat.Ranged, // 食人花、破坏本能
 			(4, >= 21 and <= 23, 8642 or 14136) => AggroThreat.Ranged, // 得到宽恕的贿赂
 			(4, >= 24 and <= 25, 14137) => AggroThreat.Ranged, // 交错路冰海天使
 			(4, >= 37 and <= 39, 14145) => AggroThreat.Ranged, // 得到宽恕的暴躁

@@ -49,10 +49,7 @@ internal partial class FsdEngine
 			});
 		}
 		ImGui.EndDisabled();
-		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-		{
-			ImGui.SetTooltip(L10n.Text("停止当前探索", "Stop this run"));
-		}
+		DrawStopWarning(mini: true);
 		ImGui.SameLine();
 		if (ImGui.SmallButton(L10n.Text("展开##fsdMiniExpand", "Expand##fsdMiniExpand")))
 		{

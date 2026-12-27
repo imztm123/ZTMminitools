@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Xunit;
@@ -37,6 +38,9 @@ public sealed unsafe class PriorityAggroTests
 	[Theory]
 	[InlineData(1, 6, 4981)]
 	[InlineData(1, 109, 5366)]
+	[InlineData(3, 84, 12212)]
+	[InlineData(3, 94, 12224)]
+	[InlineData(3, 97, 12226)]
 	[InlineData(3, 32, 12146)]
 	[InlineData(3, 69, 12195)]
 	[InlineData(3, 79, 12205)]
@@ -57,6 +61,12 @@ public sealed unsafe class PriorityAggroTests
 	}
 
 	[Theory]
+	[InlineData(1, 72, 5331)]
+	[InlineData(1, 183, 5469)]
+	[InlineData(3, 37, 12156)]
+	[InlineData(3, 81, 12218)]
+	[InlineData(4, 85, 14204)]
+	[InlineData(4, 94, 14221)]
 	[InlineData(1, 11, 4996)]
 	[InlineData(1, 53, 4996)]
 	[InlineData(1, 181, 5480)]
@@ -66,7 +76,7 @@ public sealed unsafe class PriorityAggroTests
 	[InlineData(3, 21, 12132)]
 	[InlineData(3, 16, 12120)]
 	[InlineData(3, 91, 12229)]
-	[InlineData(3, 94, 12224)]
+	[InlineData(3, 96, 12225)]
 	[InlineData(4, 21, 8642)]
 	[InlineData(4, 23, 14136)]
 	[InlineData(4, 98, 14219)]
@@ -78,7 +88,8 @@ public sealed unsafe class PriorityAggroTests
 	}
 
 	[Theory]
-	[InlineData(3, 93, 12229, 12223)]
+	[InlineData(3, 93, 12229, 12232)]
+	[InlineData(3, 93, 12224, 12223)]
 	[InlineData(4, 68, 14180, 14180)]
 	[InlineData(4, 76, 14200, 14200)]
 	public void Only_enmity_list_members_compete_by_current_hp_with_stable_ties(uint dungeon, int floor, uint name1, uint name2)
@@ -145,6 +156,62 @@ public sealed unsafe class PriorityAggroTests
 		Assert.Equal(AggroThreat.Normal, PriorityAggroTargeting.Classify(1, 136, 5381));
 		Assert.Equal(AggroThreat.Normal, PriorityAggroTargeting.Classify(3, 21, 99999));
 		Assert.Equal(AggroThreat.Normal, PriorityAggroTargeting.Classify(4, 69, 14180));
+	}
+
+	[Theory]
+	[InlineData(3, 81, 12212)]
+	[InlineData(3, 84, 12218)]
+	[InlineData(4, 85, 14204)]
+	public void NeverPullBlacklistedButRetaliateWhenEngaged(uint dungeon, int floor, uint name)
+	{
+		foreach (var mode in Enum.GetValues<FarmingMode>())
+		{
+			Assert.False(MobPullPolicy.CanInitiate(mode, dungeon, floor, name));
+			Assert.True(MobPullPolicy.CanInitiate(mode, 2, floor, name));
+		}
+		var attacker = Mob(name);
+		var objects = Objects(attacker);
+		Hater list = default;
+		Assert.Null(PriorityAggroTargeting.PickFromHaters(dungeon, floor, &list, objects, out _));
+		list.HaterCount = 1;
+		list.Haters[0].EntityId = 1;
+		Assert.Same(attacker, PriorityAggroTargeting.PickFromHaters(dungeon, floor, &list, objects, out _));
+	}
+
+	[Fact]
+	public void PreferSafePullsBeforeComparingRoomAndDistance()
+	{
+		var safe = new EnemyChaseCandidateRank(3, 500, 10, AggroThreat.Normal);
+		var ranged = new EnemyChaseCandidateRank(1, 100, 5, AggroThreat.Ranged);
+		var lethal = new EnemyChaseCandidateRank(0, 1, 1, AggroThreat.Lethal);
+		Assert.True(EnemyChaseTopologyRanking.IsBetter(safe, ranged));
+		Assert.True(EnemyChaseTopologyRanking.IsBetter(ranged, lethal));
+		Assert.False(EnemyChaseTopologyRanking.IsBetter(lethal, safe));
+		Assert.True(EnemyChaseTopologyRanking.IsBetter(ranged with { GraphHops = 0 }, ranged));
+	}
+
+	[Theory]
+	[InlineData(2566)]
+	[InlineData(14264)]
+	[InlineData(14265)]
+	[InlineData(14266)]
+	public void LethalBeforeMimicsThenRangedThenOrdinary(uint mimicId)
+	{
+		var normal = Mob(1);
+		var ranged = Mob(12229, 20);
+		var mimic = Mob(mimicId, 500);
+		var lethal = Mob(12224, 1000);
+		var objects = Objects(normal, ranged, mimic, lethal);
+		Hater list = default;
+		for (int i = 0; i < 4; i++) list.Haters[i].EntityId = (uint)i + 1;
+		list.HaterCount = 4;
+		Assert.Same(lethal, PriorityAggroTargeting.PickFromHaters(3, 93, &list, objects, out _));
+		list.HaterCount = 3;
+		Assert.Same(mimic, PriorityAggroTargeting.PickFromHaters(3, 93, &list, objects, out _));
+		list.HaterCount = 2;
+		Assert.Same(ranged, PriorityAggroTargeting.PickFromHaters(3, 93, &list, objects, out _));
+		list.HaterCount = 1;
+		Assert.Null(PriorityAggroTargeting.PickFromHaters(3, 93, &list, objects, out _)); // regular selection takes over
 	}
 
 	private static IBattleNpc Mob(uint name, uint hp = 1)

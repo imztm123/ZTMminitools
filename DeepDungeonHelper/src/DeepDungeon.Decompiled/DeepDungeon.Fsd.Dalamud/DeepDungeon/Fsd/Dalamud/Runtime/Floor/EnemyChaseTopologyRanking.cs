@@ -9,6 +9,8 @@ internal static class EnemyChaseTopologyRanking
 
 	public static bool IsBetter(in EnemyChaseCandidateRank candidate, in EnemyChaseCandidateRank incumbent)
 	{
+		if (candidate.Risk != incumbent.Risk)
+			return candidate.Risk < incumbent.Risk;
 		if (candidate.GraphHops != incumbent.GraphHops)
 		{
 			return candidate.GraphHops < incumbent.GraphHops;

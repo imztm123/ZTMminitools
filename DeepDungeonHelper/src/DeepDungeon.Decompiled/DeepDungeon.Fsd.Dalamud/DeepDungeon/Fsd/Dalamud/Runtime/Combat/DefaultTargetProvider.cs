@@ -54,7 +54,7 @@ internal sealed class DefaultTargetProvider : ICombatTargetProvider
 			var nearby = CombatTargetingHelpers.PickNearestHostile(request.Range, out _, mob =>
 				mob.CurrentHp > 0 && Vector3.DistanceSquared(origin, mob.Position) <= combatTargetRequest.Range * combatTargetRequest.Range
 				&& !leader.IsPullExcluded(mob) && !leader.IsCombatTargetSuppressed(mob.GameObjectId)
-				&& CombatPositionNavigation.CheckAttack(origin, mob.Position, combatTargetRequest.Range).Allowed);
+				&& CombatPositionNavigation.CheckAttack(origin, mob.Position, combatTargetRequest.Range).Allowed, leader);
 			choice = new CombatTargetChoice(nearby, "treasure-support");
 			return true;
 		}
@@ -74,7 +74,7 @@ internal sealed class DefaultTargetProvider : ICombatTargetProvider
 		}
 		else
 		{
-			battleChara = (combatTargetRequest.PassageOpen ? null : CombatTargetingHelpers.PickNearestHostile(combatTargetRequest.Range, out var _, ((CombatTargetRequest)combatTargetRequest).Allowed));
+			battleChara = (combatTargetRequest.PassageOpen ? null : CombatTargetingHelpers.PickNearestHostile(combatTargetRequest.Range, out var _, combatTargetRequest.Allowed, combatTargetRequest.Context));
 		}
 		choice = new CombatTargetChoice(battleChara, "default");
 		return true;

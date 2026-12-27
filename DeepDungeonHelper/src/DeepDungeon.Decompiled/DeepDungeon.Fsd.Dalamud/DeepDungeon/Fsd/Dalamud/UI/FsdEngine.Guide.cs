@@ -154,6 +154,45 @@ internal partial class FsdEngine
 		}
 	}
 
+	private static void DrawAcknowledgements()
+	{
+		Section(L10n.Text("致谢", "Acknowledgements"));
+		const string quote = "We stand on the shoulders of giants.";
+		string thanks = L10n.Text("感谢每一位分享经验、反馈问题的玩家。你们的智慧，让 DDH 不断成长。",
+			"To everyone who has helped shape DDH: this project is better because of you.");
+		float width = ImGui.GetContentRegionAvail().X;
+		float left = ImGui.GetCursorPosX();
+
+		void CenterLine(string text, bool emphasize = false)
+		{
+			var size = ImGui.CalcTextSize(text);
+			float margin = MathF.Max(0, (width - size.X) * .5f);
+			ImGui.SetCursorPosX(left + margin);
+			var pos = ImGui.GetCursorScreenPos();
+			ImGui.TextColored(emphasize ? Gold : Ivory, text);
+			if (!emphasize) return;
+
+			// Thicken the lettering without switching fonts or changing the page scale.
+			ImGui.GetWindowDrawList().AddText(pos + Vector2.UnitX, ImGui.GetColorU32(Gold), text);
+			if (margin >= Em * 1.6f)
+			{
+				var mid = pos + Vector2.UnitY * (size.Y * .5f);
+				Diamond(mid - Vector2.UnitX * Em, Em * .28f);
+				Diamond(mid + Vector2.UnitX * (size.X + Em), Em * .28f);
+			}
+		}
+
+		CenterLine(quote, true);
+		int split = thanks.IndexOf(L10n.English ? ':' : '。') + 1;
+		if (split > 0 && ImGui.CalcTextSize(thanks).X > width)
+		{
+			CenterLine(thanks[..split]);
+			CenterLine(thanks[split..].TrimStart());
+		}
+		else CenterLine(thanks);
+		ImGui.Spacing();
+	}
+
 	private void DrawGuideHelp()
 	{
 		Section(L10n.Text("深宫引路人", "Deep Dungeon Helper"));
@@ -198,6 +237,7 @@ internal partial class FsdEngine
 			ImGui.EndTable();
 		}
 		ImGui.Unindent(qqIndent);
+		DrawAcknowledgements();
 		Section(L10n.Text("出发前请确认", "Before you start"));
 		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
 		ImGui.BulletText(L10n.Text("请在自动输出插件中开启非战斗时主动攻击。", "Allow your rotation plugin to initiate attacks out of combat."));

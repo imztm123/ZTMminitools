@@ -578,7 +578,7 @@ internal sealed class FloorExplorationController : IDisposable
 		EnemyChaseTarget? enemyChaseTarget = _chaseHelper.GetClearingTarget(_ctx, _scopeDd, NormalGraph, LastObservedRoomIndex, position, out var acquisitionFailure, allowNew, canEngage);
 		if ((!enemyChaseTarget.HasValue & allowNew) && (acquisitionFailure == EnemyChaseAcquisitionFailure.PlayerRoomUnavailable || acquisitionFailure == EnemyChaseAcquisitionFailure.TargetRoomUnavailable))
 		{
-			IBattleChara battleChara = CombatTargetingHelpers.PickNearestHostile(range, out var _, (IBattleChara actor) => !_ctx.IsCombatTargetSuppressed(actor.GameObjectId) && !(_coordRecoveryController?.IsPullTargetUnavailable(actor.GameObjectId, actor.Position, utcNow) ?? false) && _ctx.IsNewCombatTargetAllowed(actor) && CombatPositionNavigation.CheckAttack(position, actor.Position, range).Allowed);
+			IBattleChara battleChara = CombatTargetingHelpers.PickNearestHostile(range, out var _, (IBattleChara actor) => !_ctx.IsCombatTargetSuppressed(actor.GameObjectId) && !(_coordRecoveryController?.IsPullTargetUnavailable(actor.GameObjectId, actor.Position, utcNow) ?? false) && _ctx.IsNewCombatTargetAllowed(actor) && CombatPositionNavigation.CheckAttack(position, actor.Position, range).Allowed, _ctx);
 			if (battleChara != null)
 			{
 				enemyChaseTarget = new EnemyChaseTarget(battleChara.GameObjectId, battleChara.Position);

@@ -43,6 +43,26 @@ public class HarvestAndStockTests
 		Assert.Equal(expected, HarvestRecord.FinishedLoops(count, resumed, reason));
 
 	[Fact]
+	public void PotionPresetsKeepGeneralChoiceAndCustomOnlyRestoresThresholds()
+	{
+		var s = new FsdSettings { RecoveryPotionHpThresholdPercent = 37, GenericRecoveryPotionHpThresholdPercent = 86 };
+		var item = s.GenericRecoveryPotionItemId;
+		Assert.False(s.HasPotionPreset);
+		s.SavePotionPreset();
+		s.ApplyPotionPreset(true);
+		Assert.True(s.AutoUseRecoveryPotion);
+		Assert.Equal((45, 75), (s.RecoveryPotionHpThresholdPercent, s.GenericRecoveryPotionHpThresholdPercent));
+		s.ApplyPotionPreset(false);
+		Assert.Equal((75, 50), (s.RecoveryPotionHpThresholdPercent, s.GenericRecoveryPotionHpThresholdPercent));
+		Assert.False(s.AutoUseGenericRecoveryPotion);
+		Assert.Equal(item, s.GenericRecoveryPotionItemId);
+		s.AutoUseRecoveryPotion = false;
+		s.ApplyCustomPotionPreset();
+		Assert.False(s.AutoUseRecoveryPotion);
+		Assert.Equal((37, 86), (s.RecoveryPotionHpThresholdPercent, s.GenericRecoveryPotionHpThresholdPercent));
+	}
+
+	[Fact]
 	public void LocalHistoryRoundTripsExportsAndClears()
 	{
 		string dir = Directory.CreateTempSubdirectory("ddh-history").FullName;
@@ -58,12 +78,19 @@ public class HarvestAndStockTests
 			Assert.Equal(first, a.Rows[1]);
 			Assert.Equal("18.0", first.Rate);
 			Assert.Equal("5.5", SessionStatsTracker.Rate(a.TotalFound, a.TotalDuration));
+			Assert.True(b.Save(first with { Mode = "死灵术士", Found = 0, Ticks = TimeSpan.FromHours(3).Ticks }));
+			Assert.True(b.Save(first with { Found = 0 }));
+			a.Load();
+			Assert.Equal(TimeSpan.FromMinutes(330), a.TotalDuration);
+			Assert.Equal(TimeSpan.FromHours(2), a.HoardDuration);
+			Assert.Equal("5.5", SessionStatsTracker.Rate(a.TotalFound, a.HoardDuration));
 			string csv = a.Export();
-			Assert.Equal(3, File.ReadAllLines(csv).Length);
+			Assert.Equal(5, File.ReadAllLines(csv).Length);
 			Assert.Contains("朝圣交错路", File.ReadAllText(csv));
 			Assert.True(a.Save(null));
 			b.Load();
 			Assert.Empty(b.Rows);
+			Assert.Equal(TimeSpan.Zero, b.HoardDuration);
 			Assert.Equal(TimeSpan.Zero, b.TotalDuration);
 			Assert.Equal(0, b.TotalFound);
 			Assert.True(File.Exists(csv));

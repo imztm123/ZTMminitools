@@ -144,6 +144,59 @@ internal partial class FsdEngine
 		DrawFill(v4, 1, 99, genericWidth);
 		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip((L10n.English ? $"Below {v4}% HP use {genericOption.Name} (HQ first)" : $"当血量低于 {v4}% 时使用{genericOption.Name}（优质品优先）"));
 		ImGui.TextWrapped((L10n.English ? $"Below the threshold, use HQ {genericOption.Name} first." : $"血量低于阈值时使用，优先使用优质{genericOption.Name}。"));
+		DrawPotionPresets();
+	}
+
+	private bool _editingPotionPreset;
+	private string _potionPresetMessage = string.Empty;
+	private double _potionPresetMessageUntil;
+
+	private void DrawPotionPresets()
+	{
+		var s = _configuration;
+		float spacing = ImGui.GetStyle().ItemSpacing.X;
+		float width = (ImGui.GetContentRegionAvail().X - spacing * 3) / 4;
+		var size = new Vector2(width, ImGui.GetFrameHeight() * 1.45f);
+		bool compact = width < ImGui.CalcTextSize(L10n.Text("应用自定义预设", "Apply custom")).X + 2 * ImGui.GetStyle().FramePadding.X;
+		ImGui.Spacing();
+		ImGui.BeginDisabled(_editingPotionPreset);
+		bool hoard = ImGui.Button(compact ? L10n.Text("挖宝", "Hoard") : L10n.Text("挖宝预设", "Hoard hunt"), size);
+		ImGui.SameLine();
+		bool climb = ImGui.Button(compact ? L10n.Text("下底", "Climb") : L10n.Text("下底预设", "Climb"), size);
+		ImGui.EndDisabled();
+		ImGui.SameLine();
+		string edit = _editingPotionPreset ? L10n.Text("保存预设", "Save") : L10n.Text("自定义预设", "Custom");
+		if (ImGui.Button(edit + "###editPotionPreset", size))
+		{
+			_editingPotionPreset = !_editingPotionPreset;
+			if (!_editingPotionPreset)
+			{
+				s.SavePotionPreset();
+				s.Save();
+				_potionPresetMessage = L10n.Text("自定义预设设置成功。", "Custom preset saved.");
+				_potionPresetMessageUntil = ImGui.GetTime() + 5;
+			}
+		}
+		ImGui.SameLine();
+		ImGui.BeginDisabled(_editingPotionPreset || !s.HasPotionPreset);
+		bool apply = ImGui.Button(compact ? L10n.Text("应用预设", "Apply") : L10n.Text("应用自定义预设", "Apply custom"), size);
+		ImGui.EndDisabled();
+		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+			ImGui.SetTooltip(s.HasPotionPreset
+				? (L10n.English ? $"Dungeon {s.CustomDungeonPotionHp}% / General {s.CustomGeneralPotionHp}%" : $"迷宫恢复药 {s.CustomDungeonPotionHp}% / 通用恢复药 {s.CustomGeneralPotionHp}%")
+				: L10n.Text("请先保存自定义预设。", "Save a custom preset first."));
+		if (hoard || climb || apply)
+		{
+			if (apply) s.ApplyCustomPotionPreset();
+			else s.ApplyPotionPreset(hoard);
+			s.Save();
+			_potionPresetMessage = L10n.Text("请将通用恢复药设为目标迷宫掉落的恢复药或更高品质的恢复药。", "Select a general potion of the same or higher grade as the dungeon drops.");
+			_potionPresetMessageUntil = ImGui.GetTime() + 10;
+		}
+		if (_editingPotionPreset)
+			ImGui.TextWrapped(L10n.Text("调整上方两项血量阈值，再点击「保存预设」。", "Adjust both HP thresholds above, then click Save."));
+		else if (_potionPresetMessage.Length > 0 && ImGui.GetTime() < _potionPresetMessageUntil)
+			ImGui.TextWrapped(_potionPresetMessage);
 	}
 
 	private void DrawMovementOptions()

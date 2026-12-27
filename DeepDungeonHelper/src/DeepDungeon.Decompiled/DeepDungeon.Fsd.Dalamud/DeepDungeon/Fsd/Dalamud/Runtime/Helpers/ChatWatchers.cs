@@ -165,16 +165,9 @@ public sealed class ChatWatchers : IDisposable
 			NotifyStateChanged("FalsePassageObserved", 0L, 0);
 			break;
 		case 10287u:
-			if (message.ParameterCount > 0)
-			{
-				uint value = message.Value1;
-				if (value == 4 || value == 5)
-				{
-					long attemptId = 0L;
-					uint? silverChestOvercapRowId = message.Value1;
-					NotifyStateChanged("SilverChestOvercapObserved", attemptId, 0, null, silverChestOvercapRowId);
-				}
-			}
+			// DeepDungeonDemiclone shares this notice between Orthos (1–3) and Traverse (4–5).
+			if (message.ParameterCount > 0 && message.Value1 is >= 1 and <= 5)
+				NotifyStateChanged("SilverChestOvercapObserved", silverChestOvercapRowId: message.Value1);
 			break;
 		case 7256u:
 			SightLogSequence++;

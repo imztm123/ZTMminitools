@@ -184,6 +184,9 @@ internal partial class FsdEngine
 						ImGui.TextWrapped(L10n.Text("沿用死灵术士的战斗策略。请先解锁最高入口并留出空存档槽。", "Uses solo climb combat. Unlock the highest entrance and leave a save slot free."));
 						break;
 					}
+					ImGui.TextWrapped(L10n.Text("尽量选择范围技能少的职业，并在 ACR 中关闭所有 AOE 技能，避免误拉其他怪物。", "Choose a job with few area attacks and disable all AoE skills in your rotation plugin to avoid extra pulls."));
+					if (farming.DungeonId == 3)
+						ImGui.TextWrapped(L10n.Text("正统优雷卡难度较高，首推黑魔法师。全程使用单体输出，减少额外仇恨，提高通关成功率。", "Black Mage is recommended for Eureka Orthos. Stick to single-target attacks to minimize extra pulls and improve your chances of clearing."));
 					if (farming.DungeonId == 3)
 						ImGui.TextWrapped(L10n.Text("请同时开启「自动偏移」和「灵活动态偏移」。正统优雷卡地图较为特殊，建议探索期间有人值守。", "Enable both Auto Offset and Dynamic Offset. Eureka Orthos has unusual terrain. Stay nearby to supervise the run."));
 					if (farming.DungeonId == 1) ImGui.TextWrapped(L10n.Text("默认只开金宝箱，如需强化可在「寻宝」页开启银宝箱。", "Gold chests only by default. Enable silver chests under Loot to raise aetherpool."));
@@ -274,6 +277,8 @@ internal partial class FsdEngine
 					break;
 				}
 		}
+		if (farmingMode == FarmingMode.Hoard)
+			ImGui.TextWrapped(L10n.Text("挖宝需要频繁移动、反复踩点，容易打断读条。推荐使用远敏职业（机工士、吟游诗人、舞者）。", "Frequent movement while locating hoards can interrupt casts. Physical ranged jobs (MCH, BRD, DNC) are recommended."));
 		if (farming.TeamEnabled || (farmingMode == FarmingMode.SpeedLeveling && farming.SpeedLevelingFixedPartyEnabled))
 		{
 			ImGui.TextWrapped(L10n.Text("共享道具仅由队长使用。推荐队长选机工士，队员选吟游诗人或舞者，方便队长稳住第一仇恨，并使用防御强化道具承伤。", "Only the leader uses shared items. Consider an MCH leader with BRD or DNC members to help the leader hold aggro and use Steel."));
@@ -358,6 +363,7 @@ internal partial class FsdEngine
 			StopFullSelfDelving();
 		}
 		ImGui.EndDisabled();
+		DrawStopWarning();
 		ImGui.SameLine();
 		if (Bevel("##fsf_export_logs_top", L10n.Text("导出日志", "Export logs"), w))
 		{
@@ -553,8 +559,40 @@ internal partial class FsdEngine
 			ImGui.TextWrapped(text4);
 			ImGui.PopStyleColor();
 		}
-		DrawSessionStats();
+		if (farmingMode != FarmingMode.DeepProgression || _configuration.Farming.TeamEnabled || _configuration.Farming.IsRush(farmingMode))
+			DrawSessionStats();
 		DrawHarvestHistory();
+	}
+
+	private void DrawStopWarning(bool mini = false)
+	{
+		if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+
+		ImGui.PushStyleColor(ImGuiCol.PopupBg, Rgb(0x29191b));
+		ImGui.PushStyleColor(ImGuiCol.Border, Rgb(0xff805f));
+		ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 2f);
+		ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(.9f, .7f) * Em);
+		try
+		{
+			ImGui.BeginTooltip();
+			try
+			{
+				ImGui.TextColored(Rgb(0xff9773), L10n.Text("警告！停止探索会立即结束自动化", "Warning! Stop ends automation immediately"));
+				ImGui.TextColored(Rgb(0xfff6ef), L10n.Text("停止后，插件将无法从当前位置继续自动探索。", "The plugin cannot resume this run from your current position."));
+				if (_ddHost?.ActiveFarming?.Session.PersistPause != null)
+					ImGui.TextColored(Rgb(0xffdc73), L10n.Text("已申请出本后暂停。现在停止会取消暂停申请。", "Pause already requested. Stopping now will cancel it."));
+				else if (CanRequestProgressionPause)
+					ImGui.TextColored(Rgb(0xffdc73), mini
+						? L10n.Text("如需暂停，请展开主窗口，点击「本组出本后暂停」。", "To pause, expand the window and select “Pause after set”.")
+						: L10n.Text("如需暂停，请点击「本组出本后暂停」。", "To pause, select “Pause after set”."));
+			}
+			finally { ImGui.EndTooltip(); }
+		}
+		finally
+		{
+			ImGui.PopStyleVar(2);
+			ImGui.PopStyleColor(2);
+		}
 	}
 
 	private DateTime _sessionStatsCopiedUntilUtc;

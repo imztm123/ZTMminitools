@@ -1,14 +1,16 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Experimental global build 1.0.3.2 · Dalamud API 15 · English game client**
+**Experimental global build 1.0.3.3 · Dalamud API 15 · English game client**
 
 This build has been compiled against global Dalamud 15.0.5.0 and tested offline. Live global gameplay, native integrations, Palantir availability, boss mechanics and third-party IPC still require verification. Start with a low floor, supervise your run and keep automatic grip exchange off until you verify the relevant NPC prompts.
 
-## Changes in 1.0.3.2
+## Changes in 1.0.3.3
 
-- Auto-eat can run while approaching a coffer. It still yields during actual interactions, potion use and duty transitions.
-- DDH distinguishes a loading ground mesh from missing Navex IPC endpoints and reports temporary fallback. When switching from a vnavmesh build with Navex compatibility, enable only one provider and restart the game.
-- [Download the global build](DeepDungeonHelper-v1.0.3.2-global.zip). This build passed 756 offline tests. Global in-game testing is still pending.
+- When pulling, DDH prefers ordinary enemies over ranged and lethal enemies. In combat, it prioritizes lethal threats, mimics, then ranged enemies. Enemies on the avoid list are skipped unless they engage you.
+- Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
+- Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
+- Added stop warnings, job and rotation tips, and acknowledgements in the guide.
+- [Download the global build](DeepDungeonHelper-v1.0.3.3-global.zip). This build passed 783 offline tests. Global in-game testing is still pending.
 
 ## Install
 
@@ -27,8 +29,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服测试说明
 
-本次修复前往宝箱途中无法自动进食的问题，并细分 Navex 的加载、接口缺失及重试提示。
+本次同步国服 1.0.3.2 的选怪策略、亚灵体满槽修复、恢复药预设、探索统计、停止提示和致谢。
 
 仅适用于国际服英文客户端测试。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。已完成离线测试，尚未验证国际服实机进本、导航、战斗和自动兑换。请先在低层值守测试，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `f6707ad46cb9bf970b50fe2bcee11dccdbaa24f6cf875cd186c6ec4bc74353b7`
+SHA-256 `09a5570190c9f8af11f303d77478df9477e085b2ac69b6145529670960df82cd`
