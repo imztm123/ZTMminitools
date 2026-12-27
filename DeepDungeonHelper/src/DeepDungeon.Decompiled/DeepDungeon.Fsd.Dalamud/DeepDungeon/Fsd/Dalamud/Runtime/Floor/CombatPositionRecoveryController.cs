@@ -11,6 +11,7 @@ using DeepDungeon.Fsd.Dalamud;
 using DeepDungeon.Fsd.Dalamud.Coord;
 using DeepDungeon.Fsd.Dalamud.Encounter;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
@@ -265,8 +266,20 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_attackWindowStartedAt = default;
 			return;
 		}
+		if (!context.Duty.IsBossFloor && !context.MayAttackClearingTarget(current, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen))
+		{
+			DropInvalidTarget(surface);
+			return;
+		}
+		if (_combatRaiseLease && !CanRaiseCurrentTarget())
+		{
+			ReleaseCombatRaise();
+			CancelAttackPreservingLease(surface, _id);
+			ResetAttackRecoveryTimers(_id);
+		}
 		if (HoldForTrap(surface, DateTime.UtcNow)) return;
 		bool? flag = EnemyChaseHelper.ReadAggro(_entityId);
+		if (flag == true && !CombatTargetingHelpers.IsFighting(current)) flag = false;
 		if (!flag.HasValue)
 		{
 			return;
@@ -277,11 +290,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 		else if (_aggroObserved)
 		{
-			IGameObject gameObject = Service.GameObjects.SearchById(_id);
-			if (gameObject is IBattleChara battleChara && !gameObject.IsDead && battleChara.CurrentHp != 0)
-			{
-				FailTarget(surface, "target-disengaged", battleChara.CurrentHp);
-			}
+			DropInvalidTarget(surface);
 		}
 	}
 
@@ -292,6 +301,12 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		_diagRange = range;
 		_allowImmediateUnaggroedRaise = allowImmediateUnaggroedRaise;
 		ulong gameObjectId = target.GameObjectId;
+		if (!context.Duty.IsBossFloor && !context.MayAttackClearingTarget(target, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen))
+		{
+			if (_id != 0) DropInvalidTarget(surface);
+			else surface.CancelAttack(gameObjectId);
+			return NavOutcome.Pending;
+		}
 		if (gameObjectId != _id || !IsFlexibleDynamicOffsetEnabled)
 		{
 			ReleaseCombatRaise();
@@ -302,7 +317,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_id = gameObjectId;
 			_entityId = target.EntityId;
 			_hp = target.CurrentHp;
-			_aggroObserved = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
+			_aggroObserved = CombatTargetingHelpers.IsEngaged(target);
 			_lastUpdate = now;
 			_attackTime = (_stalledMovementTime = default);
 			_recovering = (_hadAttackOpportunity = (_wasDriving = false));
@@ -327,7 +342,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_hp = target.CurrentHp;
 			return NavOutcome.Pending;
 		}
-		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
+		bool targetAggroed = CombatTargetingHelpers.IsEngaged(target);
 		if (targetAggroed)
 		{
 			_aggroObserved = true;
@@ -449,10 +464,14 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			if (actionEvidence != null && actionEvidence.HasUnansweredTargetedActionsSince(gameObjectId, checkSince, minCalls: 2))
 			{
 				_lastActionEvidenceStepAtUtc = now;
-				AdvanceOffsetOnStall(surface);
-				_attackTime = default;
-				_attackWindowStartedAt = default;
-				_hadAttackOpportunity = false;
+				// If a mimic blocks raising, keep the stall timer alive so the
+				// region search rejects this spot and moves at the original depth.
+				if (AdvanceOffsetOnStall(surface))
+				{
+					_attackTime = default;
+					_attackWindowStartedAt = default;
+					_hadAttackOpportunity = false;
+				}
 			}
 		}
 		bool rejectedAction = hasOffsetOrLease && flag && _attackTime >= CombatOffsetRaisePolicy.OffsetActionRejectedLimit
@@ -1069,10 +1088,37 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		return MathF.Sqrt(dx * dx + dz * dz);
 	}
 
+	private void DropInvalidTarget(NavigationSurface surface)
+	{
+		ulong id = _id;
+		ReleaseCombatRaise();
+		_pullRecovery.CancelMotionKeepCooldowns();
+		_pullRecovery.ForgetTarget(id);
+		chase.ReleaseTarget(id);
+		if (context.ClearingTargetId == id) context.ClearingTargetId = null;
+		if (context.LastResortTargetId == id) context.LastResortTargetId = 0;
+		if (BlockedAggroId == id) BlockedAggroId = 0;
+		_id = 0;
+		_aggroObserved = false;
+		CancelSurfaceNavigation(surface, id);
+		record("combat-target-no-longer-eligible", new { targetId = id });
+	}
+
+	private bool CanRaiseCurrentTarget()
+	{
+		if (!IsFlexibleDynamicOffsetEnabled || _id == 0 || Service.LocalPlayer is not { IsDead: false } player
+			|| Service.GameObjects.SearchById(_id) is not IBattleChara mob || mob.EntityId != _entityId) return false;
+		if (!context.MayAttackClearingTarget(mob, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen)) return false;
+		// Last-resort authorization permits a deep pull only, never a blind raise into an elite.
+		if (context.IsPullExcluded(mob) && !CombatTargetingHelpers.IsEngaged(mob)) return false;
+		return !PriorityAggroTargeting.IsMimic(mob.NameId)
+			&& !PriorityAggroTargeting.MimicNearby(player.Position, mob.Position);
+	}
+
 	private NavOutcome FailTarget(NavigationSurface surface, string reason, uint hp)
 	{
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
-		if (!IsFlexibleDynamicOffsetEnabled)
+		if (!CanRaiseCurrentTarget())
 		{
 			ReleaseCombatRaise();
 		}
@@ -1195,7 +1241,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		float range,
 		string reason)
 	{
-		if (!IsFlexibleDynamicOffsetEnabled)
+		if (!CanRaiseCurrentTarget())
 		{
 			return false;
 		}
@@ -1233,7 +1279,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private void StepCombatRaiseShallower(NavigationSurface surface, string reason, bool fastStallStep = false)
 	{
-		if (!IsFlexibleDynamicOffsetEnabled)
+		if (!CanRaiseCurrentTarget())
 		{
 			ReleaseCombatRaise();
 			return;
@@ -1299,28 +1345,24 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		return false;
 	}
 
-	private void AdvanceOffsetOnStall(NavigationSurface surface)
+	private bool AdvanceOffsetOnStall(NavigationSurface surface)
 	{
-		if (!IsFlexibleDynamicOffsetEnabled)
+		if (!CanRaiseCurrentTarget())
 		{
 			ReleaseCombatRaise();
-			return;
+			return false;
 		}
 		if (_combatRaiseLease)
 		{
-			if (_combatLeaseTarget < 0f)
-			{
-				StepCombatRaiseShallower(surface, "attack-stall", fastStallStep: true);
-			}
-			return;
+			if (_combatLeaseTarget >= 0f) return false;
+			StepCombatRaiseShallower(surface, "attack-stall", fastStallStep: true);
+			return _combatRaiseLease;
 		}
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
 		if (!targetAggroed && !FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(IsFlexibleDynamicOffsetEnabled, !_allowImmediateUnaggroedRaise && HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow)))
-		{
-			return;
-		}
+			return false;
 		CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
-		TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "early-attack-stall");
+		return TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "early-attack-stall");
 	}
 
 	internal static Vector3 ComputeSightProbeOrigin(Vector3 player, Vector3 target, float range)

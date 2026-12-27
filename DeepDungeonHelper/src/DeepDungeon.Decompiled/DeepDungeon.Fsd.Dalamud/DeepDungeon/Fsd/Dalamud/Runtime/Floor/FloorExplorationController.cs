@@ -326,6 +326,7 @@ internal sealed class FloorExplorationController : IDisposable
 		_pomanderManager = pomanders;
 		_chatWatchers = watchers;
 		context.ClearingTargetId = null;
+		context.LastResortTargetId = 0;
 		chase.IsTargetBlocked = id =>
 			context.IsCombatTargetSuppressed(id)
 			|| (_coordRecoveryController?.IsPullTargetUnavailable(id, _selectionNowUtc) ?? false);
@@ -418,45 +419,25 @@ internal sealed class FloorExplorationController : IDisposable
 	private unsafe ChestOffsetRaiseGateResult EvaluateChestDynamicOffsetAt(Vector3 playerPosition, Vector3 chestPosition)
 	{
 		bool flexibleEnabled = _ctx?.Configuration?.FlexibleDynamicOffsetEnabled ?? false;
-		if (!flexibleEnabled)
+		if (Service.GameObjects == null) return ChestOffsetRaiseGateResult.Disabled;
+		var dd = _scopeDd;
+		int playerRoom = dd != null ? RoomIndexOf(dd, playerPosition) ?? -1 : -1;
+		int chestRoom = dd != null ? RoomIndexOf(dd, chestPosition) ?? -1 : -1;
+		bool excluded = false;
+		bool mimic = false;
+		foreach (var obj in Service.GameObjects)
 		{
-			return ChestOffsetRaiseGateResult.Disabled;
+			if (obj is not IBattleNpc mob || mob.SubKind != 5 || mob.IsDead || mob.CurrentHp == 0) continue;
+			var pos = mob.Position;
+			if (!FlexibleDynamicOffsetPolicy.MimicThreatens(playerPosition, chestPosition, pos)) continue;
+			if (PriorityAggroTargeting.IsMimic(mob.NameId)) mimic = true;
+			var hostile = new HostilePresence(pos, dd != null ? RoomIndexOf(dd, pos) ?? -1 : -1);
+			if (!FlexibleDynamicOffsetPolicy.ThreatensChest(playerPosition, playerRoom, chestPosition, chestRoom, hostile)) continue;
+			if (_ctx.IsPullExcluded(mob) && !CombatTargetingHelpers.IsEngaged(mob)) excluded = true;
+			else return FlexibleDynamicOffsetPolicy.EvaluateChestDynamicOffset(flexibleEnabled, true);
 		}
-		return FlexibleDynamicOffsetPolicy.EvaluateChestDynamicOffset(flexibleEnabled, HasNearbyLiveHostile(_scopeDd, playerPosition, chestPosition));
-	}
-
-	private unsafe bool HasNearbyLiveHostile(InstanceContentDeepDungeon* dd, Vector3 playerPosition, Vector3 chestPosition)
-	{
-		if (Service.GameObjects == null)
-		{
-			return false;
-		}
-		int playerRoom = (dd != null) ? (RoomIndexOf(dd, playerPosition) ?? -1) : -1;
-		int chestRoom = (dd != null) ? (RoomIndexOf(dd, chestPosition) ?? -1) : -1;
-		List<HostilePresence>? hostiles = null;
-		foreach (IGameObject gameObject in Service.GameObjects)
-		{
-			if (gameObject is IBattleNpc battleNpc
-				&& gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc
-				&& gameObject.SubKind == 5
-				&& !battleNpc.IsDead
-				&& battleNpc.CurrentHp > 0)
-			{
-				int hostileRoom = (dd != null) ? (RoomIndexOf(dd, battleNpc.Position) ?? -1) : -1;
-				hostiles ??= new List<HostilePresence>();
-				hostiles.Add(new HostilePresence(battleNpc.Position, hostileRoom));
-			}
-		}
-		if (hostiles == null)
-		{
-			return false;
-		}
-		return FlexibleDynamicOffsetPolicy.IsAnyHostileThreateningChest(
-			playerPosition,
-			playerRoom,
-			chestPosition,
-			chestRoom,
-			hostiles);
+		if (excluded) return ChestOffsetRaiseGateResult.OnlyExcludedHostiles;
+		return FlexibleDynamicOffsetPolicy.EvaluateChestDynamicOffset(flexibleEnabled, mimic);
 	}
 
 	private unsafe void EnsureCoordScope(InstanceContentDeepDungeon* dd)
@@ -560,9 +541,10 @@ internal sealed class FloorExplorationController : IDisposable
 		goto IL_02e5;
 	}
 
-	private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew)
+	private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew, bool quotaSearchExhausted)
 	{
-		if (_ctx.TeamTreasureLeader && !_ctx.Duty.IsBossFloor) allowNew = false;
+		if (!_ctx.Duty.IsBossFloor && (_ctx.TeamTreasureLeader || _ctx.Duty.PassageOpen
+			|| _normalActivity.PassageOpen || _normalActivity.InCombat || CombatTargetingHelpers.CombatActive())) allowNew = false;
 		float range = _ctx.CombatAssist.GetEngageRange();
 		DateTime utcNow = DateTime.UtcNow;
 		_selectionNowUtc = utcNow;
@@ -583,6 +565,28 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				enemyChaseTarget = new EnemyChaseTarget(battleChara.GameObjectId, battleChara.Position);
 				acquisitionFailure = EnemyChaseAcquisitionFailure.AttackableWithoutRoomIndex;
+			}
+		}
+		// Only quota work can request the last resort, never chest recovery or generic combat.
+		ulong previousOverride = _ctx.LastResortTargetId;
+		_ctx.LastResortTargetId = 0;
+		if (!enemyChaseTarget.HasValue && quotaSearchExhausted && allowNew && !_ctx.Duty.PassageOpen
+			&& !_ctx.Duty.IsBossFloor && !_normalActivity.PassageOpen && !_normalActivity.InCombat)
+		{
+			var last = EnemyChaseHelper.PickQuotaFallback(Service.GameObjects, position, _ctx.IsPullExcluded,
+				mob => !_ctx.IsCombatTargetSuppressed(mob.GameObjectId)
+					&& !(_coordRecoveryController?.IsPullTargetUnavailable(mob.GameObjectId, mob.Position, utcNow) ?? false),
+				previousOverride);
+			if (last != null)
+			{
+				enemyChaseTarget = new EnemyChaseTarget(last.GameObjectId, last.Position);
+				acquisitionFailure = EnemyChaseAcquisitionFailure.None;
+				if (_ctx.IsPullExcluded(last))
+				{
+					_ctx.LastResortTargetId = last.GameObjectId;
+					if (previousOverride != last.GameObjectId)
+						RecordReplayEvent("quota-last-resort", new { floor = Floor, last.NameId, last.GameObjectId });
+				}
 			}
 		}
 		_ctx.ClearingTargetId = enemyChaseTarget?.GameObjectId;
@@ -1411,6 +1415,7 @@ internal sealed class FloorExplorationController : IDisposable
 			byte deepDungeonId = ptr2->DeepDungeonId;
 			if ((deepDungeonId == 2 || deepDungeonId == 4 || EurekaOrthosPolicy.IsEurekaOrthos(deepDungeonId)) && !IsDisposed && Floor == ptr2->Floor && currentInteractionAttempt != null && currentInteractionAttempt.EntityId != 0 && currentInteractionAttempt.Waypoint.Kind == FloorChestKind.Silver && stoneRowId.HasValue)
 			{
+				if (currentInteractionAttempt.AwaitingSilverReopen || currentInteractionAttempt.PendingSilverOvercapStoneRowId.HasValue) return;
 				currentInteractionAttempt.PendingSilverOvercapStoneRowId = stoneRowId;
 				RecordReplayEvent("silver-chest-overcap-correlated", new
 				{
@@ -1498,8 +1503,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			if (SiteSearchBoundary.ReadStoneCount(scopeDd) < 3)
 			{
-				attempt.PendingSilverOvercapStoneRowId = null;
-				attempt.NextInteractAt = DateTime.MinValue;
+				attempt.PrepareSilverReopen();
 				return ChestOvercapProgress.Ready;
 			}
 			if (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) && !DeepDungeonFloorItemUsePolicy.CanUseStones(EurekaOrthosPolicy.DungeonId, scopeDd->DeepDungeonBanId))
@@ -1510,14 +1514,16 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return ChestOvercapProgress.Waiting;
 			}
+			if (attempt.SilverReliefIssued) return ChestOvercapProgress.Waiting;
 			byte b = SelectSilverOvercapStone(scopeDd);
 			if (b == 0)
 			{
 				return ChestOvercapProgress.PolicySkipped;
 			}
-			if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() && TryDispatchFloorStone(b, scopeDd, (scopeDd->DeepDungeonId == 2) ? "silver overcap relief (HoH magicite)" : (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) ? "silver overcap relief (EO demiclone)" : "silver overcap relief (serenity incense)"), FloorItemUsePurpose.SilverChestOvercap) && scopeDd->DeepDungeonId == 2)
+			if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() && TryDispatchFloorStone(b, scopeDd, (scopeDd->DeepDungeonId == 2) ? "silver overcap relief (HoH magicite)" : (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) ? "silver overcap relief (EO demiclone)" : "silver overcap relief (serenity incense)"), FloorItemUsePurpose.SilverChestOvercap))
 			{
-				_magiciteAwaitingRelease = true;
+				attempt.SilverReliefIssued = true;
+				if (scopeDd->DeepDungeonId == 2) _magiciteAwaitingRelease = true;
 			}
 		}
 		return ChestOvercapProgress.Waiting;
@@ -1783,7 +1789,7 @@ internal sealed class FloorExplorationController : IDisposable
 			SpeedLeveling = _ctx?.FarmingPlan?.Mode == FarmingMode.SpeedLeveling,
 			SafetyUsable = (flag && IsPomanderAvailableForFloorUse(0u)),
 			SafetyActive = _pomanderManager.IsActive(0u),
-			FlightUsable = (flag && IsPomanderAvailableForFloorUse(5u)),
+			FlightUsable = (flag && _ctx?.FarmingPlan?.Mode != FarmingMode.DeepProgression && IsPomanderAvailableForFloorUse(5u)),
 			FortuneUsable = (flag && IsPomanderAvailableForFloorUse(8u)),
 			HasteUsable = (flag && dd->DeepDungeonId == 4 && CombatBuffUsable(11u)),
 			FlightActive = _pomanderManager.IsActive(5u),
@@ -1812,7 +1818,7 @@ internal sealed class FloorExplorationController : IDisposable
 			HasCurseStatus = HasLocalPlayerStatus(1087u),
 			HasHarmfulFloorEffect = hasHarmfulFloorEffect,
 			AllowStatusOverlap = allowStatusOverlap,
-			FlightUsable = IsPomanderAvailableForFloorUse(5u),
+			FlightUsable = _ctx?.FarmingPlan?.Mode != FarmingMode.DeepProgression && IsPomanderAvailableForFloorUse(5u),
 			FortuneUsable = IsPomanderAvailableForFloorUse(8u),
 			HasteUsable = (ptr2 != null && ptr2->DeepDungeonId == 4 && CombatBuffUsable(11u, allowStatusOverlap)),
 			FlightActive = _pomanderManager.IsActive(5u),

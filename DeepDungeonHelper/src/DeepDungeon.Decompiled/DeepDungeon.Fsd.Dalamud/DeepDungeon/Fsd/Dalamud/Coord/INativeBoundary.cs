@@ -69,6 +69,8 @@ internal interface INativeBoundary
 
 	EnemyChaseTarget? ChaseTarget(Vector3 playerPos, bool allowNewTargets);
 
+	EnemyChaseTarget? ChaseAfterQuotaSearch(Vector3 playerPos) => ChaseTarget(playerPos, true);
+
 	(Vector3 Position, float Radius)? SelectEncounterTarget(EncounterPlanningSnapshot snapshot)
 	{
 		EncounterHintState hints = snapshot.Hints;

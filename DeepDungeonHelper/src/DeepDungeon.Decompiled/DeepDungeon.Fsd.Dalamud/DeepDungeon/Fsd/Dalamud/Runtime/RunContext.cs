@@ -150,11 +150,23 @@ public sealed class RunContext : IDisposable
 		return !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, target.Name?.TextValue);
 	}
 
+	internal ulong LastResortTargetId { get; set; }
+
+	internal bool MayAttackClearingTarget(IBattleChara target, bool inCombat, bool passageOpen)
+	{
+		if (target.IsDead || target.CurrentHp == 0 || !target.IsTargetable || IsCombatTargetSuppressed(target.GameObjectId))
+			return false;
+		if (Duty.IsBossFloor) return IsNewCombatTargetAllowed(target);
+		if (inCombat || passageOpen) return CombatTargetingHelpers.IsEngaged(target);
+		return IsNewCombatTargetAllowed(target) || (target.GameObjectId != 0 && target.GameObjectId == LastResortTargetId
+			&& ClearingTargetId == target.GameObjectId && !TeamTreasureLeader);
+	}
+
 	internal bool IsNewCombatTargetAllowed(IBattleChara target)
 	{
 		if ((TeamTreasureLeader && !Duty.IsBossFloor) || IsPullExcluded(target))
 		{
-			return EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId);
+			return CombatTargetingHelpers.IsEngaged(target);
 		}
 		return true;
 	}

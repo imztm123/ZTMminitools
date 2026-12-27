@@ -19,7 +19,7 @@ namespace DeepDungeon.Fsd.Dalamud.Coord;
 
 internal sealed class NavigationSurface : INavSurface, IDisposable
 {
-	private sealed record PlanCompletion(EncounterRoute Route, DateTime StartedUtc, DateTime CompletedUtc, double ComputeMilliseconds, INavigationGrid? Terrain, IReadOnlyList<Vector3> RawPath, PlannerDiagnostics Diagnostics);
+	private sealed record PlanCompletion(EncounterRoute Route, DateTime StartedUtc, DateTime CompletedUtc, double ComputeMilliseconds, INavigationGrid? Terrain, IReadOnlyList<Vector3> RawPath, PlannerDiagnostics Diagnostics, OrthosArenaGuard.Report? ArenaSafety);
 
 	private readonly record struct PlannerDiagnostics(string Solver, string Work, int SearchEvaluations, int SearchExtensions, string? SearchExit, double FirstWaveSeconds, double SecondWaveSeconds, int IntervalExpanded, bool IntervalBudgetReached, int CandidateCount)
 	{
@@ -524,6 +524,14 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			return NavigationState.StuckRepathing;
 		}
 		NavigationCommand command = _follower.Step(in _observed);
+		if (!OrthosArenaGuard.Allows(_snapshot, new Vector2(playerPos.X, playerPos.Z), command))
+		{
+			DropRoute();
+			ReleaseDirect();
+			_nextReplan = utcNow;
+			Diag(utcNow, "orthos-unsafe-command");
+			return NavigationState.StuckRepathing;
+		}
 		_routeIndex = _follower.Index;
 		_commandedTarget = new Vector3(command.Target.X, playerPos.Y, command.Target.Y);
 		float? correctionTargetY = null;
@@ -663,7 +671,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		ObserveRouteDiscontinuity(utcNow, playerPos);
 		if (_watchdogRetreatPoint.HasValue)
 		{
-			bool retreatInterrupted = _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
+			bool retreatInterrupted = OrthosArenaGuard.Active(_snapshot) || _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
 			bool retreatFinished = utcNow >= _watchdogRetreatUntil
 				|| Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)) <= 0.15f;
 			if (retreatInterrupted || retreatFinished)
@@ -1299,6 +1307,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		DateTime utcNow = DateTime.UtcNow;
 		long timestamp = Stopwatch.GetTimestamp();
 		EncounterRoute route = planner.Plan(in request, token);
+		route = OrthosArenaGuard.ResolveReentry(in request, route, planner.CurrentTerrain);
 		double totalMilliseconds = Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
 		DateTime utcNow2 = DateTime.UtcNow;
 		INavigationGrid? currentTerrain = planner.CurrentTerrain;
@@ -1312,7 +1321,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		{
 			rawPath = planner.RawPath;
 		}
-		return new PlanCompletion(route, utcNow, utcNow2, totalMilliseconds, currentTerrain, rawPath, new PlannerDiagnostics(planner));
+		return new PlanCompletion(route, utcNow, utcNow2, totalMilliseconds, currentTerrain, rawPath, new PlannerDiagnostics(planner),
+			OrthosArenaGuard.Inspect(request.Encounter, request.Position, route));
 	}
 
 	private void RecordPlan(long id, int generation, in NavigationRequest request, Vector2 previousDirection, PlanCompletion? completion, string decision, DateTime observedAt)
@@ -1690,6 +1700,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 				originUtc = encounterRoute.OriginUtc,
 				kind = encounterRoute.Kind.ToString(),
 				hits = encounterRoute.PredictedHits,
+				arenaSafety = completion?.ArenaSafety,
 				exposure = Number(encounterRoute.Exposure),
 				expanded = encounterRoute.Expanded,
 				reason = encounterRoute.Reason,
@@ -1972,7 +1983,11 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			}
 			goto IL_0194;
 			IL_010b:
-			if (route.Kind != EncounterRouteKind.NoRoute)
+			if (result.ArenaSafety is { GeometryFailures: > 0 })
+			{
+				obj = "orthos-unsafe-route";
+			}
+			else if (route.Kind != EncounterRouteKind.NoRoute)
 			{
 				obj = ((flag && !AttackApproachMakesProgress(route, new Vector2(_goal.Position.X, _goal.Position.Z))) ? "approach-outdated" : CheckHandoff(pendingPlan.Request, route, speed, snapshot, result.Terrain));
 			}
@@ -2054,6 +2069,10 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 					return "mechanic-handoff-passed";
 				}
 				EncounterPlanningSnapshot planned = (((object)route == _route) ? _routeSnapshot : request.Encounter);
+				if (!OrthosArenaGuard.Allows(snapshot, _observed.Position, command))
+				{
+					return "orthos-unsafe-handoff";
+				}
 				if (!NavigationPlanner.CanStart(route, in _observed, in command, snapshot, terrain, speed, ReplanInterval.TotalSeconds, planned))
 				{
 					return "route-start-changed";
@@ -2084,6 +2103,12 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 				};
 			}
 			PlanCompletion planCompletion = MeasurePlan(_regionPlanner, effectiveRequest, CancellationToken.None);
+			if (planCompletion.ArenaSafety is { GeometryFailures: > 0 })
+			{
+				RecordPlan(id, _generation, in effectiveRequest, _lastDirection, planCompletion, "orthos-unsafe-route", now);
+				_nextReplan = now;
+				return;
+			}
 			string decision = blocked ? "blocked-approach-replan" : ((planCompletion.Route.Kind == EncounterRouteKind.Ready) ? "adopted" : "no-route");
 			RecordPlan(id, _generation, in effectiveRequest, _lastDirection, planCompletion, decision, now);
 			AdoptPlan(id, in effectiveRequest, planCompletion);

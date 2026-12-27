@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant. Experimental global build.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.3.3",
+    "AssemblyVersion": "1.0.3.4",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Experimental global build for the English client. Use /ddh for settings, /ddh mini for the mini bar /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition. Game behavior has not been verified on global servers.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.3.3-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.3.3-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.3.3-global.zip",
-    "LastUpdate": "1798387208",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.3.4-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.3.4-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.3.4-global.zip",
+    "LastUpdate": "1798405216",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Improved pull and combat priorities, including mimics. Fixed demiclone overflow in Eureka Orthos. Added potion presets, separate hoard and total times, stop warnings, job tips and acknowledgements."
+    "Changelog": "Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries. Improved Eureka Orthos floor 80 Barofield and Magnetism handling, and floor 99 arena edge and Thermal Divide positioning."
   }
 ]

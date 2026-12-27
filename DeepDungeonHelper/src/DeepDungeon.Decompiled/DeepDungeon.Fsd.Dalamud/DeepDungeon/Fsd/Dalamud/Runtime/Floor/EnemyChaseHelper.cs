@@ -119,7 +119,7 @@ internal sealed class EnemyChaseHelper
 		float num = float.MaxValue;
 		foreach (IGameObject gameObject in Service.GameObjects)
 		{
-			if (gameObject is IBattleChara battleChara && gameObject.ObjectKind == ObjectKind.BattleNpc && gameObject.SubKind == 5 && battleChara.IsTargetable && !battleChara.IsDead && IsAggroedToPlayer(battleChara.GameObjectId) && (canEngage == null || canEngage(battleChara)))
+			if (gameObject is IBattleChara battleChara && gameObject.ObjectKind == ObjectKind.BattleNpc && gameObject.SubKind == 5 && battleChara.IsTargetable && !battleChara.IsDead && CombatTargetingHelpers.IsEngaged(battleChara) && (canEngage == null || canEngage(battleChara)))
 			{
 				if (_currentTargetId != 0L && battleChara.GameObjectId == _currentTargetId)
 				{
@@ -134,6 +134,32 @@ internal sealed class EnemyChaseHelper
 			}
 		}
 		return result;
+	}
+
+	// After surveying reachable rooms, retry non-excluded enemies even without room metadata.
+	// A temporarily suppressed normal mob is not evidence that the entire floor is excluded.
+	internal static IBattleChara? PickQuotaFallback(IEnumerable<IGameObject> objects, Vector3 origin,
+		Func<IBattleChara, bool> excluded, Func<IBattleChara, bool> available, ulong previous)
+	{
+		IBattleChara? ordinary = null, lastResort = null;
+		bool hasOrdinary = false;
+		foreach (var obj in objects)
+		{
+			if (obj is not IBattleNpc mob || mob.ObjectKind != ObjectKind.BattleNpc || mob.SubKind != 5
+				|| mob.IsDead || !mob.IsTargetable || mob.CurrentHp == 0) continue;
+			bool avoided = excluded(mob);
+			if (!avoided) hasOrdinary = true;
+			if (!available(mob)) continue;
+			if (!avoided)
+			{
+				if (ordinary == null || DistSqXZ(origin, mob.Position) < DistSqXZ(origin, ordinary.Position))
+					ordinary = mob;
+			}
+			else if (lastResort == null || mob.GameObjectId == previous || (lastResort.GameObjectId != previous
+				&& DistSqXZ(origin, mob.Position) < DistSqXZ(origin, lastResort.Position)))
+				lastResort = mob;
+		}
+		return hasOrdinary ? ordinary : lastResort;
 	}
 
 	private bool IsNewTargetAllowed(IBattleChara target)
@@ -270,7 +296,7 @@ internal sealed class EnemyChaseHelper
 				&& battleChara.IsTargetable
 				&& !battleChara.IsDead
 				&& battleChara.CurrentHp > 0
-				&& IsAggroedToPlayer(battleChara.GameObjectId))
+				&& CombatTargetingHelpers.IsEngaged(battleChara))
 			{
 				count++;
 			}

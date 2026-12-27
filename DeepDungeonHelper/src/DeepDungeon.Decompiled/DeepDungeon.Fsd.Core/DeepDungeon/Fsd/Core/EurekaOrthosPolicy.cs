@@ -58,6 +58,7 @@ public static class EurekaOrthosPolicy
 
 	public static bool AllowsAutomaticPomanderSlot(uint dungeonId, uint slotIndex, FarmingMode? mode)
 	{
+		if (mode == FarmingMode.DeepProgression && slotIndex == 5u) return false;
 		if (mode == FarmingMode.HoardDiscovery)
 		{
 			return HoardDiscoveryPomanderPolicy.IsAllowedAutomaticSlot(slotIndex);

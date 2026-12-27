@@ -20,7 +20,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	private readonly Func<SiteSearchBoundary?> _search;
 
-	private readonly Func<Vector3, bool, EnemyChaseTarget?> _chase;
+	private readonly Func<Vector3, bool, bool, EnemyChaseTarget?> _chase;
 
 	private readonly Func<ChestInteractionAttempt, ChestOvercapProgress>? _chestOvercap;
 
@@ -38,7 +38,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	public string? LastNavFailure => _surface().Failure;
 
-	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, (Vector3 Position, float Radius)?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
+	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, (Vector3 Position, float Radius)?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
 	{
 		_surface = surface;
 		_playerPos = playerPos;
@@ -59,8 +59,10 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	public EnemyChaseTarget? ChaseTarget(Vector3 playerPos, bool allowNewTargets)
 	{
-		return _chase(playerPos, allowNewTargets);
+		return _chase(playerPos, allowNewTargets, false);
 	}
+
+	public EnemyChaseTarget? ChaseAfterQuotaSearch(Vector3 playerPos) => _chase(playerPos, true, true);
 
 	public ChestPositionObservation ObserveChestPosition(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence)
 	{

@@ -365,6 +365,10 @@ internal sealed class CoordPipeline
 
 	private void EnsureWorkOp(SiteSearchBoundary sb, in FloorFacts facts)
 	{
+		// A silver chest can disappear from the route for a few frames while a
+		// demiclone is summoned. Keep the bounded retry attached to that chest.
+		if (_objectiveOp is OpenChestOp { ActiveChestAttempt: { NeedsSilverRetry: true, EntityId: not 0 } }
+			&& !facts.PlayerDead) return;
 		ObjectiveSite? head = sb.Head;
 		SiteWorkToken headToken = sb.HeadToken;
 		if (!head.HasValue || headToken.Key.Length == 0)

@@ -12,6 +12,8 @@ internal sealed class ChaseMobsOp : FloorOperation
 
 	private bool _navigationClaimed;
 
+	private bool _quotaSearchExhausted;
+
 	private QuotaSearchRoom? _searchRoom;
 
 	private NavigateOp? _searchNav;
@@ -37,7 +39,10 @@ internal sealed class ChaseMobsOp : FloorOperation
 		{
 			return OpStatus.Failed;
 		}
-		EnemyChaseTarget? enemyChaseTarget = native.ChaseTarget(facts.PlayerPosition, !facts.PassageOpen);
+		if (facts.InCombat || facts.PassageOpen) _quotaSearchExhausted = false;
+		EnemyChaseTarget? enemyChaseTarget = _quotaSearchExhausted
+			? native.ChaseAfterQuotaSearch(facts.PlayerPosition)
+			: native.ChaseTarget(facts.PlayerPosition, !facts.PassageOpen && !facts.InCombat);
 		if (enemyChaseTarget.HasValue)
 		{
 			EnemyChaseTarget valueOrDefault = enemyChaseTarget.GetValueOrDefault();
@@ -50,6 +55,7 @@ internal sealed class ChaseMobsOp : FloorOperation
 			}
 			return OpStatus.Running;
 		}
+		_quotaSearchExhausted = false;
 		return SearchForQuota(in facts, native, now, in authority);
 	}
 
@@ -80,6 +86,7 @@ internal sealed class ChaseMobsOp : FloorOperation
 			}
 			if (!quotaSearchResult.Room.HasValue)
 			{
+				_quotaSearchExhausted = true;
 				return OpStatus.Running;
 			}
 			_searchRoom = quotaSearchResult.Room;

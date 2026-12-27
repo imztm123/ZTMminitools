@@ -1,8 +1,12 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Experimental global build 1.0.3.3 · Dalamud API 15 · English game client**
+**Experimental global build 1.0.3.4 · Dalamud API 15 · English game client**
 
 This build has been compiled against global Dalamud 15.0.5.0 and tested offline. Live global gameplay, native integrations, Palantir availability, boss mechanics and third-party IPC still require verification. Start with a low floor, supervise your run and keep automatic grip exchange off until you verify the relevant NPC prompts.
+
+## Changes in 1.0.3.4
+
+Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries. Improved Eureka Orthos floor 80 Barofield and Magnetism handling, and floor 99 arena edge and Thermal Divide positioning.
 
 ## Changes in 1.0.3.3
 
@@ -10,7 +14,7 @@ This build has been compiled against global Dalamud 15.0.5.0 and tested offline.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.3.3-global.zip). This build passed 783 offline tests. Global in-game testing is still pending.
+- [Download the global build](DeepDungeonHelper-v1.0.3.4-global.zip). This build passed 821 offline tests. Global in-game testing is still pending.
 
 ## Install
 
@@ -29,7 +33,7 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服测试说明
 
-本次同步国服 1.0.3.2 的选怪策略、亚灵体满槽修复、恢复药预设、探索统计、停止提示和致谢。
+本次同步国服 1.0.3.3。修复战斗中误拉新怪、开箱与上浮冲突和亚灵体溢出后漏拾。加强正统优雷卡 80 层中心禁区、磁力及 99 层电网与冰火剑走位保护。
 
 仅适用于国际服英文客户端测试。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。已完成离线测试，尚未验证国际服实机进本、导航、战斗和自动兑换。请先在低层值守测试，确认本机可用的 Palantir 和自动输出插件后再开始。
 

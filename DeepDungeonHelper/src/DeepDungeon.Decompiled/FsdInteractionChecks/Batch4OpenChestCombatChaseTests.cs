@@ -16,6 +16,27 @@ public sealed class Batch4OpenChestCombatChaseTests
 	private static readonly DateTime T0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
 	[Fact]
+	public void Closed_passage_does_not_permit_new_pulls_until_combat_ends()
+	{
+		var op = new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage);
+		var boundary = new FakeNativeBoundary();
+		var combat = Facts(Vector3.Zero, inCombat: true);
+		var authority = new OpAuthority(true, 0.1f, 0f);
+		Assert.Equal(OpStatus.Running, op.Tick(in combat, boundary, T0, authority));
+		Assert.False(boundary.LastAllowNewTargets);
+		Assert.IsType<HoldVerb>(op.Claim.Verb);
+
+		boundary.Chase = new EnemyChaseTarget(42, Vector3.One);
+		op.Tick(in combat, boundary, T0.AddSeconds(1), authority);
+		Assert.False(boundary.LastAllowNewTargets);
+		Assert.Equal(42uL, Assert.IsType<AttackTargetVerb>(op.Claim.Verb).TargetId);
+
+		var idle = Facts(Vector3.Zero);
+		op.Tick(in idle, boundary, T0.AddSeconds(2), authority);
+		Assert.True(boundary.LastAllowNewTargets);
+	}
+
+	[Fact]
 	public void Paused_combat_chase_uses_aggro_target_without_spending_budget()
 	{
 		Vector3 waypoint = Vector3.Zero;

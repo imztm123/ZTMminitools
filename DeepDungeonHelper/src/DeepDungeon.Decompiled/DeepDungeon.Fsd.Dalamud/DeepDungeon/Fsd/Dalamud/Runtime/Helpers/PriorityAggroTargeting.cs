@@ -15,6 +15,20 @@ internal enum AggroThreat { Normal, Ranged, Mimic, Lethal }
 
 internal static class PriorityAggroTargeting
 {
+	internal static bool IsMimic(uint nameId) => nameId is 2566 or 14264 or 14265 or 14266;
+
+	internal static bool MimicNearby(Vector3 player, Vector3 destination) =>
+		MimicNearby(player, destination, Service.GameObjects);
+
+	internal static bool MimicNearby(Vector3 player, Vector3 destination, System.Collections.Generic.IEnumerable<IGameObject> actors)
+	{
+		foreach (var obj in actors)
+			if (obj is IBattleNpc mob && mob.SubKind == 5 && IsMimic(mob.NameId)
+				&& !mob.IsDead && mob.CurrentHp > 0
+				&& FlexibleDynamicOffsetPolicy.MimicThreatens(player, destination, mob.Position)) return true;
+		return false;
+	}
+
 	// Risk is minimized when pulling, maximized only among enemies already on the enmity list.
 	internal static AggroThreat PullRisk(RunContext? context, uint nameId) =>
 		context == null || context.Duty.IsBossFloor ? AggroThreat.Normal
@@ -24,7 +38,7 @@ internal static class PriorityAggroTargeting
 	internal static AggroThreat Classify(uint dungeon, int floor, uint nameId) =>
 		(dungeon, floor, nameId) switch
 		{
-			(>= 1 and <= 4, > 0, 2566 or 14264 or 14265 or 14266) => AggroThreat.Mimic,
+			(>= 1 and <= 4, > 0, _) when IsMimic(nameId) => AggroThreat.Mimic,
 			// 死者宫殿
 			(1, >= 1 and <= 3, 5479) => AggroThreat.Ranged, // 地宫元精
 			(1, >= 6 and <= 9, 4981) => AggroThreat.Lethal, // 地宫黄蜂
@@ -168,7 +182,8 @@ internal static class PriorityAggroTargeting
 		{
 			uint id = haters->Haters[i].EntityId;
 			if (id == 0 || objects.SearchByEntityId(id) is not IBattleNpc mob
-				|| mob.ObjectKind != ObjectKind.BattleNpc || mob.SubKind != 5 || !mob.IsTargetable || mob.IsDead)
+				|| mob.ObjectKind != ObjectKind.BattleNpc || mob.SubKind != 5 || !mob.IsTargetable || mob.IsDead
+				|| !CombatTargetingHelpers.IsFighting(mob))
 				continue;
 			var rank = Classify(dungeon, floor, mob.NameId);
 			if (rank == AggroThreat.Normal) continue;

@@ -352,6 +352,29 @@ public sealed class FlexibleDynamicOffsetTests
 	}
 
 
+	[Fact]
+	public void Mimic_guard_uses_horizontal_distance_to_player_and_destination()
+	{
+		Vector3 player = new(0, -7, 0), destination = new(40, -7, 0);
+		Assert.True(FlexibleDynamicOffsetPolicy.MimicThreatens(player, destination, new(-25, 0, 0)));
+		Assert.True(FlexibleDynamicOffsetPolicy.MimicThreatens(player, destination, new(50, 0, 0)));
+		Assert.False(FlexibleDynamicOffsetPolicy.MimicThreatens(player, destination, new(0, 0, 27)));
+	}
+
+	[Fact]
+	public void Excluded_only_chest_is_retired_without_a_pull_raise_or_false_completion()
+	{
+		var entry = new HoardChestRetryTracker(1).GetOrCreate(Vector3.Zero);
+		var op = new OpenChestOp(new ChestInteractionTarget(Vector3.Zero, FloorChestKind.Banded), hoardChest: entry,
+			evaluateChestOffsetRaise: (_, _) => ChestOffsetRaiseGateResult.OnlyExcludedHostiles);
+		var boundary = new FakeBoundary { NearbyChase = new EnemyChaseTarget(99, Vector3.One) };
+		Assert.Equal(OpStatus.Failed, op.Tick(MakeFacts(Vector3.Zero), boundary, Start, MakeAuth()));
+		Assert.True(entry.IsExhausted);
+		Assert.Equal("chest-only-excluded-hostiles", entry.LastFailureReason);
+		Assert.Equal(0, boundary.BeginTempZeroCalls);
+		Assert.Null(op.Claim.Verb);
+	}
+
 	private static FloorFacts MakeFacts(Vector3 pos)
 	{
 		DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

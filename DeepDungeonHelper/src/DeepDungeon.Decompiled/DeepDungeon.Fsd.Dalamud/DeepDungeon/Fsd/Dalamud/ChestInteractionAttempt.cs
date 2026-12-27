@@ -24,6 +24,22 @@ internal sealed class ChestInteractionAttempt
 
 	internal uint? PendingSilverOvercapStoneRowId;
 
+	internal bool SilverReliefIssued;
+	internal bool AwaitingSilverReopen;
+	internal bool SilverReopenDispatched;
+
+	internal bool NeedsSilverRetry => PendingSilverOvercapStoneRowId.HasValue || AwaitingSilverReopen;
+
+	internal void PrepareSilverReopen()
+	{
+		// Retain the exact entity. Only the next real dispatch starts a new completion window.
+		PendingSilverOvercapStoneRowId = null;
+		AwaitingSilverReopen = true;
+		AcceptanceRecorded = false;
+		NextInteractAt = DateTime.MinValue;
+		Reapproaching = false;
+	}
+
 	internal int InteractionCallCount;
 
 	internal int NativeDispatchCount;

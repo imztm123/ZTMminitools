@@ -7,6 +7,10 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Runtime;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Runtime;
+using MasterPlayer.MechanicRuntime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -214,6 +218,106 @@ public sealed unsafe class PriorityAggroTests
 		Assert.Null(PriorityAggroTargeting.PickFromHaters(3, 93, &list, objects, out _)); // regular selection takes over
 	}
 
+	[Fact]
+	public void Floor74_wolf_cannot_interrupt_a_fight_until_engaged_and_on_own_enmity_list()
+	{
+		Assert.False(MobPullPolicy.CanInitiate(FarmingMode.DeepProgression, 4, 74, 14194));
+		var current = Mob(1, 100);
+		var wolf = Mob(14194, 300);
+		var table = Objects(current, wolf);
+		Hater list = default;
+		list.Haters[0].EntityId = 1;
+		list.Haters[1].EntityId = 2;
+		list.HaterCount = 1;
+		Assert.Null(PriorityAggroTargeting.PickFromHaters(4, 74, &list, table, out _));
+
+		// A stale list row alone must not authorize retaliation.
+		list.HaterCount = 2;
+		((Fake)wolf).InCombat = false;
+		Assert.Null(PriorityAggroTargeting.PickFromHaters(4, 74, &list, table, out _));
+		((Fake)wolf).InCombat = true;
+		Assert.Same(wolf, PriorityAggroTargeting.PickFromHaters(4, 74, &list, table, out var rank));
+		Assert.Equal(AggroThreat.Ranged, rank);
+	}
+
+	[Fact]
+	public void Quota_override_prefers_any_ordinary_enemy_then_nearest_excluded_and_never_suppressed()
+	{
+		var far = Mob(14200);
+		var near = Mob(14194);
+		var normal = Mob(1);
+		((Fake)far).Position = new Vector3(9, 0, 0);
+		((Fake)near).Position = new Vector3(2, 0, 0);
+		((Fake)normal).Position = new Vector3(20, 0, 0);
+		var mobs = new[] { far, near, normal };
+		bool Excluded(IBattleChara mob) => !MobPullPolicy.CanInitiate(FarmingMode.DeepProgression, 4, 74, mob.NameId);
+		Assert.Same(normal, EnemyChaseHelper.PickQuotaFallback(mobs, Vector3.Zero, Excluded, _ => true, 0));
+		Assert.Null(EnemyChaseHelper.PickQuotaFallback(mobs, Vector3.Zero, Excluded, m => m != normal, 0));
+		((Fake)normal).Dead = true;
+		Assert.Same(near, EnemyChaseHelper.PickQuotaFallback(mobs, Vector3.Zero, Excluded, _ => true, 0));
+		Assert.Same(far, EnemyChaseHelper.PickQuotaFallback(mobs, Vector3.Zero, Excluded, m => m != near, 0));
+		Assert.Null(EnemyChaseHelper.PickQuotaFallback(mobs, Vector3.Zero, Excluded, _ => false, 0));
+	}
+
+	[Theory]
+	[InlineData(1)]
+	[InlineData(2)]
+	[InlineData(3)]
+	[InlineData(4)]
+	public void Progression_withholds_flight_without_disabling_other_modes(uint dungeon)
+	{
+		Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dungeon, 5, FarmingMode.DeepProgression));
+		Assert.True(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dungeon, 4, FarmingMode.DeepProgression));
+		Assert.True(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dungeon, 5, FarmingMode.Hoard));
+	}
+
+	[Fact]
+	public void Stale_clearing_target_is_never_reused_in_combat_or_after_the_passage_opens()
+	{
+		var duty = new DutyState();
+		typeof(DutyState).GetProperty(nameof(DutyState.DungeonId))!.SetValue(duty, 4u);
+		typeof(DutyState).GetProperty(nameof(DutyState.Floor))!.SetValue(duty, (byte)74);
+		using var ctx = new RunContext(DispatchProxy.Create<IEncounterSource, Fake>(), new FsdSettings(), duty,
+			new DetailedMapRunSnapshot(DetailedMapRuntimePolicy.PalantirOnly, null, null));
+		var mob = Mob(14200); // never initiate Forgiven Doubt in ordinary selection
+		((Fake)mob).InCombat = false;
+		ctx.ClearingTargetId = mob.GameObjectId;
+		Assert.False(ctx.MayAttackClearingTarget(mob, false, false));
+		ctx.LastResortTargetId = mob.GameObjectId;
+		Assert.True(ctx.MayAttackClearingTarget(mob, false, false));
+		Assert.False(ctx.MayAttackClearingTarget(mob, true, false));
+		Assert.False(ctx.MayAttackClearingTarget(mob, false, true));
+		Assert.False(ctx.IsNewCombatTargetAllowed(mob));
+		ctx.SuppressCombatTarget(mob.GameObjectId);
+		Assert.False(ctx.MayAttackClearingTarget(mob, false, false));
+		var ordinary = Mob(1);
+		((Fake)ordinary).InCombat = false;
+		Assert.True(ctx.MayAttackClearingTarget(ordinary, false, false));
+		Assert.False(ctx.MayAttackClearingTarget(ordinary, true, false));
+		Assert.False(ctx.MayAttackClearingTarget(ordinary, false, true));
+	}
+
+	[Theory]
+	[InlineData(2566)]
+	[InlineData(14264)]
+	[InlineData(14265)]
+	[InlineData(14266)]
+	public void Live_mimic_blocks_raising_even_when_another_mob_is_targeted(uint mimicId)
+	{
+		var mimic = Mob(mimicId);
+		var npc = (Fake)mimic;
+		npc.InCombat = false;
+		npc.Targetable = false;
+		npc.Position = new Vector3(8, 0, 0);
+		var actors = new[] { Mob(1), mimic };
+		Assert.True(PriorityAggroTargeting.MimicNearby(Vector3.Zero, Vector3.One, actors));
+		npc.Position = new Vector3(70, 0, 0);
+		Assert.False(PriorityAggroTargeting.MimicNearby(Vector3.Zero, Vector3.One, actors));
+		Assert.True(PriorityAggroTargeting.MimicNearby(Vector3.Zero, npc.Position, actors));
+		npc.Dead = true;
+		Assert.False(PriorityAggroTargeting.MimicNearby(Vector3.Zero, npc.Position, actors));
+	}
+
 	private static IBattleNpc Mob(uint name, uint hp = 1)
 	{
 		var actor = DispatchProxy.Create<IBattleNpc, Fake>();
@@ -233,8 +337,9 @@ public sealed unsafe class PriorityAggroTests
 	public class Fake : DispatchProxy
 	{
 		public readonly Dictionary<uint, IBattleNpc> Actors = new();
+		public Vector3 Position;
 		public uint NameId, Hp;
-		public bool Dead, Targetable = true;
+		public bool Dead, Targetable = true, InCombat = true;
 
 		protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
 		{
@@ -242,10 +347,13 @@ public sealed unsafe class PriorityAggroTests
 			"get_ObjectKind" => ObjectKind.BattleNpc,
 			"get_SubKind" => (byte)5,
 			"get_NameId" => NameId,
+			"get_Name" => null,
 			"get_CurrentHp" => Hp,
+			"get_StatusFlags" => InCombat ? StatusFlags.InCombat : (StatusFlags)0,
 			"get_IsDead" => Dead,
 			"get_IsTargetable" => Targetable,
-			"get_Position" => Vector3.Zero,
+			"get_Position" => Position,
+			"get_GameObjectId" => (ulong)NameId,
 			_ => throw new NotSupportedException(method?.Name)
 		};
 	}

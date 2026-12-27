@@ -170,6 +170,14 @@ internal sealed class FixedPartyDutyController : IDisposable
 			CancelRaise(context);
 			return;
 		}
+		// Party revival also requests ground height. Defer it, releasing movement
+		// to normal combat, while a mimic is close to either end of the approach.
+		if (!context.Duty.IsBossFloor && context.Configuration.FlexibleDynamicOffsetEnabled
+			&& PriorityAggroTargeting.MimicNearby(local.Position, ResolvePosition(target.Value.EntityId) ?? local.Position))
+		{
+			if (_raising || _raiseLease) CancelRaise(context);
+			return;
+		}
 		if (now >= _nextPhoenixScanAtUtc)
 		{
 			_nextPhoenixScanAtUtc = now.AddSeconds(1.0);

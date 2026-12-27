@@ -16,6 +16,30 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
 internal static class CombatTargetingHelpers
 {
+	internal static bool IsFighting(IBattleChara actor) =>
+		(actor.StatusFlags & StatusFlags.InCombat) != 0;
+
+	internal static bool IsEngaged(IBattleChara actor) =>
+		IsFighting(actor) && Floor.EnemyChaseHelper.IsAggroedToPlayer(actor.EntityId);
+
+	// Player and enmity updates can arrive on different frames. Never initiate in that gap.
+	internal static unsafe bool CombatActive()
+	{
+		if (Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]
+			|| (Service.LocalPlayer is { } player && IsFighting(player))) return true;
+		var ui = UIState.Instance();
+		if (ui == null) return false;
+		var rows = &ui->Hater;
+		int count = Math.Clamp((int)rows->HaterCount, 0, rows->Haters.Length);
+		for (int i = 0; i < count; i++)
+		{
+			uint id = rows->Haters[i].EntityId;
+			if (id != 0 && Service.GameObjects.SearchByEntityId(id) is IBattleNpc { IsDead: false, CurrentHp: > 0 } mob
+				&& IsFighting(mob)) return true;
+		}
+		return false;
+	}
+
 	public static IBattleChara? PickNearestHostile(float range, out bool withinRange, Func<IBattleChara, bool>? predicate = null, RunContext? pullContext = null)
 	{
 		var bestRisk = AggroThreat.Normal;
@@ -220,7 +244,7 @@ internal static class CombatTargetingHelpers
 		for (int i = 0; i < num; i++)
 		{
 			uint entityId = ptr2->Haters[i].EntityId;
-			if (entityId != 0 && Service.GameObjects.SearchByEntityId(entityId) is IBattleNpc battleNpc && battleNpc != null && battleNpc.IsTargetable && !battleNpc.IsDead && battleNpc.CurrentHp != 0 && battleNpc.SubKind == 5 && context.IsPullExcluded(battleNpc) && (battleChara == null || (battleNpc.CurrentHp <= battleChara.CurrentHp && (battleNpc.CurrentHp != battleChara.CurrentHp || battleNpc.GameObjectId < battleChara.GameObjectId))) && allowed(battleNpc))
+			if (entityId != 0 && Service.GameObjects.SearchByEntityId(entityId) is IBattleNpc battleNpc && battleNpc != null && battleNpc.IsTargetable && !battleNpc.IsDead && battleNpc.CurrentHp != 0 && battleNpc.SubKind == 5 && IsFighting(battleNpc) && context.IsPullExcluded(battleNpc) && (battleChara == null || (battleNpc.CurrentHp <= battleChara.CurrentHp && (battleNpc.CurrentHp != battleChara.CurrentHp || battleNpc.GameObjectId < battleChara.GameObjectId))) && allowed(battleNpc))
 			{
 				battleChara = battleNpc;
 			}
@@ -271,7 +295,7 @@ internal static class CombatTargetingHelpers
 			bool flag = false;
 			for (int j = 0; j < num2; j++)
 			{
-				if (span[j] == battleChara.GameObjectId)
+				if (span[j] == battleChara.EntityId && IsFighting(battleChara))
 				{
 					flag = true;
 					break;

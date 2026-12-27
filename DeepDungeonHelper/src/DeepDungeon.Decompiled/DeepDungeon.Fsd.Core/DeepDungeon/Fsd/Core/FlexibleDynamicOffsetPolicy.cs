@@ -14,11 +14,22 @@ public enum ChestOffsetRaiseGateResult
 {
 	Allowed = 0,
 	Disabled = 1,
-	BlockedByHostile = 2
+	BlockedByHostile = 2,
+	OnlyExcludedHostiles = 3
 }
 
 public static class FlexibleDynamicOffsetPolicy
 {
+	// Horizontal distance: the current Y offset must not hide a nearby mimic.
+	public const float MimicSafetyRadiusMeters = 25f;
+
+	public static bool MimicThreatens(Vector3 player, Vector3 destination, Vector3 mob)
+	{
+		const float limit = MimicSafetyRadiusMeters * MimicSafetyRadiusMeters;
+		static float XZ(Vector3 a, Vector3 b) => (a.X-b.X)*(a.X-b.X) + (a.Z-b.Z)*(a.Z-b.Z);
+		return XZ(player, mob) <= limit || XZ(destination, mob) <= limit;
+	}
+
 	public const float ChestSafeHostileRadiusMeters = 16.0f;
 
 	public const float ChestDirectAggroRadiusMeters = 9.5f;
@@ -103,33 +114,25 @@ public static class FlexibleDynamicOffsetPolicy
 		{
 			return false;
 		}
-		float sameRoomSq = sameRoomRadiusMeters * sameRoomRadiusMeters;
-		float directSq = directRadiusMeters * directRadiusMeters;
 		foreach (HostilePresence hostile in hostiles)
-		{
-			Vector3 pos = hostile.Position;
-			if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Z))
-			{
-				continue;
-			}
-			float pdx = pos.X - playerPosition.X;
-			float pdz = pos.Z - playerPosition.Z;
-			float pDistSq = pdx * pdx + pdz * pdz;
-			float cdx = pos.X - chestPosition.X;
-			float cdz = pos.Z - chestPosition.Z;
-			float cDistSq = cdx * cdx + cdz * cdz;
-			if (pDistSq <= directSq || cDistSq <= directSq)
-			{
-				return true;
-			}
-			bool sameRoom = hostile.RoomIndex >= 0
-				&& (hostile.RoomIndex == playerRoomIndex || hostile.RoomIndex == chestRoomIndex);
-			bool unknownRoom = hostile.RoomIndex < 0 && playerRoomIndex < 0 && chestRoomIndex < 0;
-			if ((sameRoom || unknownRoom) && (pDistSq <= sameRoomSq || cDistSq <= sameRoomSq))
-			{
-				return true;
-			}
-		}
+			if (ThreatensChest(playerPosition, playerRoomIndex, chestPosition, chestRoomIndex, hostile,
+				sameRoomRadiusMeters, directRadiusMeters)) return true;
+		return false;
+	}
+
+	public static bool ThreatensChest(Vector3 playerPosition, int playerRoomIndex, Vector3 chestPosition,
+		int chestRoomIndex, HostilePresence hostile, float sameRoomRadiusMeters = ChestSafeHostileRadiusMeters,
+		float directRadiusMeters = ChestDirectAggroRadiusMeters)
+	{
+		var pos = hostile.Position;
+		if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Z)) return false;
+		float pdx = pos.X - playerPosition.X, pdz = pos.Z - playerPosition.Z;
+		float cdx = pos.X - chestPosition.X, cdz = pos.Z - chestPosition.Z;
+		float nearestSq = Math.Min(pdx*pdx + pdz*pdz, cdx*cdx + cdz*cdz);
+		if (nearestSq <= directRadiusMeters * directRadiusMeters) return true;
+		bool sameRoom = hostile.RoomIndex >= 0 && (hostile.RoomIndex == playerRoomIndex || hostile.RoomIndex == chestRoomIndex);
+		bool unknownRoom = hostile.RoomIndex < 0 && playerRoomIndex < 0 && chestRoomIndex < 0;
+		if ((sameRoom || unknownRoom) && nearestSq <= sameRoomRadiusMeters * sameRoomRadiusMeters) return true;
 		return false;
 	}
 }

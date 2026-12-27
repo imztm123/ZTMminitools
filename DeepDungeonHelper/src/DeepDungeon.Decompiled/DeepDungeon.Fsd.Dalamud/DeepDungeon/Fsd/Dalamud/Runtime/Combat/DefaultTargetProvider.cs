@@ -39,10 +39,14 @@ internal sealed class DefaultTargetProvider : ICombatTargetProvider
 				choice = new CombatTargetChoice(battleChara2, "excluded-aggro");
 				return true;
 			}
-			battleChara = CombatTargetingHelpers.PickHostileHighestHP(combatTargetRequest.Range, onlyInRange: true, mustBeInCombat: true, ((CombatTargetRequest)combatTargetRequest).Allowed);
+			// A mob fighting somebody else is not a pull opportunity.
+			bool Engaged(IBattleChara mob) => combatTargetRequest.Allowed(mob) && (CombatTargetingHelpers.IsEngaged(mob)
+				|| (combatTargetRequest.Context?.FarmingPlan?.IsTeam == true && CombatTargetingHelpers.IsFighting(mob)
+					&& Service.LocalPlayer is { } self && TargetsTeammate(mob.TargetObjectId, self.GameObjectId)));
+			battleChara = CombatTargetingHelpers.PickHostileHighestHP(combatTargetRequest.Range, onlyInRange: true, mustBeInCombat: true, Engaged);
 			if (battleChara == null)
 			{
-				battleChara = CombatTargetingHelpers.PickNearestAggroedHostile(((CombatTargetRequest)combatTargetRequest).Allowed);
+				battleChara = CombatTargetingHelpers.PickNearestAggroedHostile(Engaged);
 			}
 		}
 		else if (request.AllowTreasureSupport && !request.PassageOpen && !request.BossFloor

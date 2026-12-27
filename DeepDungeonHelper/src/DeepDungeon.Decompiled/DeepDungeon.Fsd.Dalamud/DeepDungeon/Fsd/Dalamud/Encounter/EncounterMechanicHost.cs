@@ -9,6 +9,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using DeepDungeon.Fsd.Dalamud.Coord;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using GameActionType = FFXIVClientStructs.FFXIV.Client.Game.ActionType;
@@ -936,6 +937,16 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_planningBuilder = new EncounterHintSnapshotBuilder();
 		}
 		_encounterSnapshot = _planningBuilder.Capture(_session, _aiHints);
+		if (_encounterSnapshot is { Territory: 1106, BossOID: 15640 } snapshot)
+		{
+			var boss = _session.BossModules.ActiveModule?.PrimaryActor;
+			bool active = boss != null && boss.InstanceID == snapshot.EncounterId && boss.FindStatus(3420u).HasValue;
+			_encounterSnapshot = OrthosArenaGuard.Protect(snapshot, active);
+		}
+		else if (_encounterSnapshot is { Territory: 1108, BossOID: 15612 } excalibur)
+		{
+			_encounterSnapshot = OrthosArenaGuard.ProtectExcalibur(excalibur, _session.BossModules.ActiveModule);
+		}
 	}
 
 	private void ResetPlanningSnapshot()

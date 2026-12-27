@@ -105,9 +105,7 @@ internal sealed class CombatAssistPolicy
 					_holdFireHasInitialTarget = true;
 					_holdFireInitialTargetId = battleChara.GameObjectId;
 					_holdFireInitialTargetPosition = battleChara.Position;
-					if (!battleChara.IsDead && battleChara.IsTargetable && battleChara.CurrentHp > 0u
-						&& request.Context.IsNewCombatTargetAllowed(battleChara)
-						&& !request.Context.IsCombatTargetSuppressed(battleChara.GameObjectId)
+					if (request.Context.MayAttackClearingTarget(battleChara, request.InCombat, request.PassageOpen)
 						&& CombatPositionNavigation.CheckAttack(position, battleChara.Position, request.Range).Allowed)
 					{
 						return new CombatTargetChoice(battleChara, "clearing-target");
@@ -191,7 +189,7 @@ internal sealed class CombatAssistPolicy
 			{
 				return;
 			}
-			bool flag = Service.Condition[ConditionFlag.InCombat];
+			bool flag = isBossFloor ? Service.Condition[ConditionFlag.InCombat] : CombatTargetingHelpers.CombatActive();
 			float engageRange = GetEngageRange();
 			ulong previousTarget = SelectedId;
 			CombatTargetChoice decision = SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter)
@@ -204,7 +202,7 @@ internal sealed class CombatAssistPolicy
 			if (target == null)
 			{
 				// Drop only our own stale target when a teammate's attacker disengages.
-				if (decision.Source == "summit-support" && previousTarget != 0
+				if ((decision.Source == "summit-support" || (!isBossFloor && (flag || passageOpen))) && previousTarget != 0
 					&& Service.TargetManager.Target?.GameObjectId == previousTarget)
 					Service.TargetManager.Target = null;
 				if (!flag && !passageOpen && Service.TargetManager.Target is IBattleChara battleChara && (!context.IsNewCombatTargetAllowed(battleChara) || context.IsCombatTargetSuppressed(battleChara.GameObjectId)))
