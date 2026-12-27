@@ -20,6 +20,22 @@ public sealed class FarmingSettings
 
 	public bool DeepProgressionEmergencyTakeoverEnabled { get; set; }
 
+	public bool SummitRush { get; set; }
+	public bool IsRush(FarmingMode mode) => SummitRush && !TeamEnabled && mode == FarmingMode.DeepProgression;
+	public bool AllowPalaceSilver(FarmingMode mode) => DungeonId == 1 && !TeamEnabled && mode == FarmingMode.DeepProgression;
+
+	public bool TeamEnabled { get; set; }
+	public FixedPartyRole SummitRole { get; set; }
+	public FixedPartyRole TreasureRole { get; set; }
+
+	public FixedPartyOptions PartyFor(FarmingMode mode) => mode switch
+	{
+		FarmingMode.SpeedLeveling => new(SpeedLevelingFixedPartyEnabled, SpeedLevelingFixedPartyRole),
+		FarmingMode.DeepProgression when TeamEnabled => new(true, SummitRole),
+		FarmingMode.Hoard when TeamEnabled => new(true, TreasureRole),
+		_ => FixedPartyOptions.Disabled
+	};
+
 	public bool SpeedLevelingFixedPartyEnabled { get; set; }
 
 	public FixedPartyRole SpeedLevelingFixedPartyRole { get; set; } = FixedPartyRole.Leader;
@@ -48,19 +64,28 @@ public sealed class FarmingSettings
 		HoardStartFloor = HoardEntryPolicy.DefaultEntry(dungeonId);
 	}
 
+	public string PreferenceKey(FarmingMode farmingMode) => farmingMode switch
+	{
+		FarmingMode.Hoard => "Hoard:Create",
+		FarmingMode.Aetherpool => "Aetherpool:Prepared",
+		FarmingMode.HoardDiscovery => "HoardDiscovery:Prepared",
+		FarmingMode.SpeedLeveling => "SpeedLeveling:Create",
+		_ when IsRush(farmingMode) && DungeonId == 1 => "SummitRush:Palace",
+		_ when IsRush(farmingMode) => "SummitRush:Create",
+		_ when AllowPalaceSilver(farmingMode) => "DeepProgression:Palace",
+		_ => "DeepProgression:Create",
+	};
+
 	public FarmingPreferences GetPreferences(FsdSettings legacy, FarmingMode? modeOverride = null)
 	{
 		FarmingMode farmingMode = modeOverride ?? Mode;
-		string key = farmingMode switch
-		{
-			FarmingMode.Hoard => "Hoard:Create", 
-			FarmingMode.Aetherpool => "Aetherpool:Prepared", 
-			FarmingMode.HoardDiscovery => "HoardDiscovery:Prepared", 
-			FarmingMode.SpeedLeveling => "SpeedLeveling:Create", 
-			_ => "DeepProgression:Create", 
-		};
+		string key = PreferenceKey(farmingMode);
 		if (!Preferences.TryGetValue(key, out FarmingPreferences value))
 		{
+			// Splitting the Palace chest defaults should preserve existing loop settings.
+			FarmingPreferences prior = null;
+			if (AllowPalaceSilver(farmingMode) && !IsRush(farmingMode))
+				Preferences.TryGetValue("DeepProgression:Create", out prior);
 			value = new FarmingPreferences
 			{
 				OpenGold = (farmingMode == FarmingMode.SpeedLeveling || (farmingMode != FarmingMode.HoardDiscovery && legacy.NecromancerAutoOpenGoldChest)),
@@ -69,6 +94,7 @@ public sealed class FarmingSettings
 					FarmingMode.SpeedLeveling => true, 
 					FarmingMode.HoardDiscovery => false, 
 					FarmingMode.Aetherpool => true, 
+					_ when AllowPalaceSilver(farmingMode) => false,
 					_ => legacy.NecromancerAutoOpenSilverChest, 
 				},
 				OpenBronze = farmingMode switch
@@ -78,8 +104,8 @@ public sealed class FarmingSettings
 					FarmingMode.Aetherpool => true, 
 					_ => legacy.NecromancerAutoOpenBronzeChest, 
 				},
-				Cycles = legacy.NecromancerFsdLoopCount,
-				Infinite = legacy.NecromancerFsdLoopInfinite
+				Cycles = prior?.Cycles ?? legacy.NecromancerFsdLoopCount,
+				Infinite = prior?.Infinite ?? legacy.NecromancerFsdLoopInfinite
 			};
 			Preferences.Add(key, value);
 		}
@@ -92,7 +118,7 @@ public sealed class FarmingSettings
 			bool? bandedEnabled2 = value2;
 			farmingPreferences.BandedEnabled = bandedEnabled2;
 		}
-		FarmingTargets farmingTargets = FarmingTargetPolicy.Constrain(farmingMode, new FarmingTargets(value.BandedEnabled.Value, value.OpenGold, value.OpenSilver, value.OpenBronze));
+		FarmingTargets farmingTargets = FarmingTargetPolicy.Constrain(farmingMode, new FarmingTargets(value.BandedEnabled.Value, value.OpenGold, value.OpenSilver, value.OpenBronze), AllowPalaceSilver(farmingMode));
 		value.BandedEnabled = farmingTargets.Hoard;
 		value.OpenGold = farmingTargets.Gold;
 		value.OpenSilver = farmingTargets.Silver;

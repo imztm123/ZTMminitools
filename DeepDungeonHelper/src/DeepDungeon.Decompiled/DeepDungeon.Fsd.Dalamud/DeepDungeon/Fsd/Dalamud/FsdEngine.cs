@@ -219,6 +219,8 @@ internal partial class FsdEngine : IDisposable
 
 	private RecoveryPotionHelper? _recoveryPotion;
 
+	private readonly AutoFoodHelper _food = new();
+
 	private GenericRecoveryPotionHelper? _genericRecoveryPotion;
 
 	private readonly Runtime.Floor.FixedPartyDutyController _fixedPartyDuty = new();
@@ -1398,6 +1400,8 @@ internal partial class FsdEngine : IDisposable
 		GuideTheme.StartSession(_configuration, System.Random.Shared);
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
+		_history = new HarvestHistory(pluginConfigDirectory);
+		_history.Load();
 		_checkpointPath = Path.Combine(pluginConfigDirectory, "FsdProgressionPause.json");
 		LoadProgressionCheckpoint();
 		FloorMapSource.Live?.Initialize(pluginConfigDirectory);
@@ -1462,7 +1466,7 @@ internal partial class FsdEngine : IDisposable
 	private int GetEffectiveScenarioIndex()
 	{
 		int necromancerFsdScenarioIndex = _configuration.NecromancerFsdScenarioIndex;
-		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling && _configuration.Farming.Mode != FarmingMode.Hoard && _configuration.Farming.Mode != FarmingMode.HoardDiscovery)
+		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling && _configuration.Farming.Mode != FarmingMode.Hoard && _configuration.Farming.Mode != FarmingMode.HoardDiscovery && _configuration.Farming.Mode != FarmingMode.Aetherpool)
 		{
 			_configuration.Farming.DungeonId = ((_configuration.NecromancerFsdScenarioIndex == 4) ? 1u : 2u);
 			_configuration.Farming.Mode = FarmingMode.DeepProgression;
@@ -1565,7 +1569,7 @@ internal partial class FsdEngine : IDisposable
 			}
 			else
 			{
-				Service.Log.Info("[FsdEngine] Exited deep dungeon (host kept alive for FSD multi-loop)");
+				Service.Log.Info("[FsdEngine] Exited deep dungeon (host kept alive for DDH multi-loop)");
 			}
 			_dutyState?.MarkOutsideDuty();
 			RefreshDeepDungeonStateSnapshot();
@@ -1672,6 +1676,7 @@ internal partial class FsdEngine : IDisposable
 		_stateObserver?.Invoke(_currentDeepDungeonState);
 		UpdateCompanionControls();
 		UpdateNotificationDeathEdge();
+		CheckPotionStock();
 		_fixedPartyDuty.Update(_ddHost?.Context);
 		long hostStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		_ddHost?.Update(framework);
@@ -1702,6 +1707,15 @@ internal partial class FsdEngine : IDisposable
 			|| _bridgeDeleteSaveFlow != null;
 		try
 		{
+			if (flag && _currentInDeepDungeon && !priorityOperationActive)
+				priorityOperationActive = _food.Update(_configuration, in _currentDeepDungeonState);
+		}
+		catch (Exception ex)
+		{
+			Service.Log.Error(ex, "[DDH] 自动进食检查失败");
+		}
+		try
+		{
 			_autoSprint?.Update(in _currentDeepDungeonState, priorityOperationActive);
 		}
 		catch (Exception ex)
@@ -1710,6 +1724,8 @@ internal partial class FsdEngine : IDisposable
 		}
 		NavDebug.Tick();
 		PublishActivitySnapshot();
+		UpdateDesktop();
+		UpdateRemoteReports();
 		UpdateNotificationCountdown();
 		if (!flag || !_currentInDeepDungeon)
 		{
@@ -1906,6 +1922,9 @@ internal partial class FsdEngine : IDisposable
 		Utilities.DirectMovementController.StopOffsetSyncPulse();
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
+		try { SaveDesktopPosition(); }
+		catch (Exception ex) { Service.Log.Warning(ex, "[DDH] 保存桌面位置失败"); }
+		CloseDesktop();
 		DisposeNotifications();
 		FloorMapSource.Live?.Dispose();
 		_rotationControl.Reset();
@@ -1998,7 +2017,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (ProgressionPauseLocked)
 		{
-			return new FsdControlResult(Ok: false, "当前存在死灵术士暂停记录，请先「继续探索」或「清除暂停状态」后再使用紧急接手。");
+			return new FsdControlResult(Ok: false, "当前存在登顶暂停记录，请先「继续探索」或「清除暂停状态」后再使用紧急接手。");
 		}
 		if (!TryEnsureInDutyState(out DutyState? dutyState))
 		{
@@ -2037,14 +2056,11 @@ internal partial class FsdEngine : IDisposable
 		FarmingSettings farming = _configuration.Farming;
 		uint dungeonId = farming.DungeonId;
 		uint num = ((dungeonId == 1 || dungeonId == 2 || EurekaOrthosPolicy.IsEurekaOrthos(dungeonId)) ? farming.DungeonId : 4u);
-		bool flag = num == 4;
 		if (request.Scenario == FsdStartScenario.ControlledSurvey)
 		{
 			return new FsdControlResult(Ok: false, "妖宫受控采集已移除。");
 		}
-		FarmingMode farmingMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard || farming.Mode == FarmingMode.HoardDiscovery)
-			? farming.Mode
-			: (flag ? farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = farming.Mode;
 		FarmingPreferences preferences = farming.GetPreferences(_configuration, farmingMode);
 		bool flag2 = farmingMode == FarmingMode.Aetherpool || farmingMode == FarmingMode.HoardDiscovery;
 		int startFloor = farmingMode == FarmingMode.SpeedLeveling
@@ -2052,7 +2068,7 @@ internal partial class FsdEngine : IDisposable
 			: (flag2
 				? 0
 				: ((farmingMode == FarmingMode.DeepProgression)
-					? 1
+					? (farming.IsRush(farmingMode) ? FarmingPlan.SummitEntry(num) : 1)
 					: (num == 4u
 						? (_fsfScenarioIndex switch
 						{
@@ -2062,12 +2078,11 @@ internal partial class FsdEngine : IDisposable
 							_ => 21, 
 						})
 						: farming.NormalizeHoardEntrance(num))));
-		FixedPartyOptions fixedParty = farmingMode == FarmingMode.SpeedLeveling
-			? new FixedPartyOptions(farming.SpeedLevelingFixedPartyEnabled, farming.SpeedLevelingFixedPartyRole)
-			: FixedPartyOptions.Disabled;
+		FixedPartyOptions fixedParty = farming.PartyFor(farmingMode);
 		FsdFarmingRequest request2 = new FsdFarmingRequest(farmingMode, flag2 ? SaveUse.Prepared : SaveUse.Create, startFloor, preferences.Cycles, preferences.Infinite, new FarmingTargets(preferences.BandedEnabled == true, preferences.OpenGold, preferences.OpenSilver, preferences.OpenBronze), request, num)
 		{
-			FixedParty = fixedParty
+			FixedParty = fixedParty,
+			SummitRush = farming.IsRush(farmingMode)
 		};
 		string error;
 		return new FsdControlResult(TryStartFarming(request2, out error), error);
@@ -2077,10 +2092,27 @@ internal partial class FsdEngine : IDisposable
 	{
 		var (farmingMode2, saveUse2, num4, num5, infinite, farmingTargets2, fsdStartRequest2, num6) = request;
 		FixedPartyOptions fixedParty = request.FixedParty;
-		if (fixedParty.Enabled && (farmingMode2 != FarmingMode.SpeedLeveling || !Enum.IsDefined(fixedParty.Role)))
+		if (fixedParty.Enabled && (farmingMode2 is not (FarmingMode.SpeedLeveling or FarmingMode.DeepProgression or FarmingMode.Hoard) || !Enum.IsDefined(fixedParty.Role)))
 		{
-			error = "固定队模式仅允许用于速刷练级，且身份必须为队长或队员。";
+			error = "固定队模式或职责不正确。";
 			return false;
+		}
+		TeamRoster team = default;
+		bool coordinated = fixedParty.Enabled && farmingMode2 != FarmingMode.SpeedLeveling;
+		if (coordinated)
+		{
+			if (!TeamRoster.TryRead(farmingMode2, fixedParty.Role, out team, out error)) return false;
+			if (fsdStartRequest2?.ResumeSlot != null || fsdStartRequest2?.DiagnosticStartFloor != null || saveUse2 != SaveUse.Create)
+			{
+				error = "组队模式请从副本外统一开始或使用暂停续跑。";
+				return false;
+			}
+			farmingTargets2 = TeamPolicy.Targets(farmingMode2, fixedParty.Role);
+			if (farmingMode2 == FarmingMode.DeepProgression)
+			{
+				num5 = 1;
+				infinite = false;
+			}
 		}
 		bool Hoard = farmingMode2 == FarmingMode.DeepProgression && (num6 == 1 || num6 == 2);
 		bool Gold;
@@ -2101,7 +2133,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		if (Hoard)
 		{
-			error = "死宫／天宫死灵术士模式仅支援机工士、吟游诗人、舞者。请切换职业后再启动。";
+			error = "死宫／天宫登顶仅支持机工士、吟游诗人、舞者。请切换职业后再启动。";
 			return false;
 		}
 		FarmingTargets farmingTargets3 = farmingTargets2;
@@ -2140,7 +2172,12 @@ internal partial class FsdEngine : IDisposable
 			error = $"停止层数只支援深层攻略模式，且必须为 10 至 {num9} 的十层边界。";
 			return false;
 		}
-		if (!FarmingPlan.TryCreate(farmingMode2, saveUse2, num4, num5, infinite, flag2, flag3, flag4, flag5, out FarmingPlan plan, out error, num6))
+		if (request.SummitRush && (fixedParty.Enabled || num7.HasValue || num8.HasValue || stopAfterFloor.HasValue || flag6 || flag7))
+		{
+			error = "登顶速刷从最高入口新建存档，不支持组队或指定层段。";
+			return false;
+		}
+		if (!FarmingPlan.TryCreateForRun(farmingMode2, saveUse2, num4, num5, infinite, flag2, flag3, flag4, flag5, out FarmingPlan plan, out error, num6, request.SummitRush))
 		{
 			return false;
 		}
@@ -2258,10 +2295,14 @@ internal partial class FsdEngine : IDisposable
 		IL_039a:
 		plan = plan with
 		{
+			PalaceSilverConfigured = plan.AllowPalaceSilver && !coordinated,
 			StopAfterFloor = stopAfterFloor,
 			StartFloor = (num7 ?? plan.StartFloor),
 			HoldOnFailure = flag6,
 			HoldAfterClear = flag7,
+			TeamRoster = team.Key ?? "",
+			MemberIndex = team.Index,
+			MemberCount = team.Count,
 			FixedParty = fixedParty
 		};
 		DutyState dutyState = _dutyState;
@@ -2302,7 +2343,7 @@ internal partial class FsdEngine : IDisposable
 			detailedMapScenarioKey = null;
 		}
 		bool flag10 = TryStartOutsideDutyFsd(
-			() => plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Member
+			() => plan.Mode == FarmingMode.SpeedLeveling && plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Member
 				? (IScenario)new FixedPartyMemberScenario(session)
 				: new FarmingScenario(session),
 			num5, infinite, detailedMapScenarioKey, out error);
@@ -2311,10 +2352,8 @@ internal partial class FsdEngine : IDisposable
 			ClearStalePauseFeedback();
 			_farmingError = null;
 			_configuration.Farming.DungeonId = num6;
-			if (num6 == 4 || farmingMode2 == FarmingMode.SpeedLeveling || farmingMode2 == FarmingMode.Hoard || farmingMode2 == FarmingMode.HoardDiscovery)
-			{
-				_configuration.Farming.Mode = farmingMode2;
-			}
+			_configuration.Farming.Mode = farmingMode2;
+			_configuration.Farming.SummitRush = request.SummitRush;
 			if (farmingMode2 == FarmingMode.SpeedLeveling)
 			{
 				_configuration.Farming.SpeedLevelingStartFloor = plan.StartFloor;
@@ -2352,7 +2391,7 @@ internal partial class FsdEngine : IDisposable
 		if (_tryAuthorizeFsdStart != null && !_tryAuthorizeFsdStart(out var _))
 		{
 			error = "启动请求被宿主拒绝。";
-			Service.Log.Warning("[FsdEngine] FSD start rejected: " + error);
+			Service.Log.Warning("[FsdEngine] DDH start rejected: " + error);
 			return false;
 		}
 		if (!TryAuthorizeOutsideDutyOperation(OutsideDutyOperation.StartOrEnter, out error, resumePausedProgression))
@@ -2367,13 +2406,13 @@ internal partial class FsdEngine : IDisposable
 		if (_dutyState == null)
 		{
 			error = "Deep Dungeon duty state is unavailable.";
-			Service.Log.Error("[FsdEngine] FSD start rejected: " + error);
+			Service.Log.Error("[FsdEngine] DDH start rejected: " + error);
 			return false;
 		}
 		bool detailedMapEnabled = _configuration.UseDetailedMap && _detailedMapHostOptions.HasOnlineCatalogService;
 		if (!_detailedMapCatalogManager.TryAcquireRunSnapshot(detailedMapEnabled, detailedMapScenarioKey, out DetailedMapRunSnapshot snapshot, out error))
 		{
-			Service.Log.Warning("[FsdEngine] FSD start rejected: " + error);
+			Service.Log.Warning("[FsdEngine] DDH start rejected: " + error);
 			return false;
 		}
 		try
@@ -2384,6 +2423,10 @@ internal partial class FsdEngine : IDisposable
 				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
 			}
 			_activitySessionGeneration++;
+			_remoteRun = new RemoteRun(completedLoops);
+			_ddHost.OnHarvestEnded = FinishHarvest;
+			_potionWatch.Reset();
+			_summary = null;
 			_ddHost.StartFsd(scenarioFactory, targetLoops, infinite, snapshot, completedLoops);
 		}
 		catch (Exception ex)
@@ -2418,7 +2461,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			_executionLease.Release();
 		}
-		Service.Log.Error("[FsdEngine] FSD start rejected: " + error);
+		Service.Log.Error("[FsdEngine] DDH start rejected: " + error);
 		return false;
 	}
 
@@ -2426,7 +2469,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (ProgressionPauseLocked && !resumePausedProgression)
 		{
-			error = _checkpointIssue?.Message ?? "死灵术士任务已要求暂停，请由「继续」接回任务。";
+			error = _checkpointIssue?.Message ?? "登顶任务已要求暂停，请由「继续」接回任务。";
 			return false;
 		}
 		OutsideDutyOperationDecision outsideDutyOperationDecision = GetOutsideDutyOperationDecision(requestedOperation);
@@ -2775,7 +2818,7 @@ internal partial class FsdEngine : IDisposable
 		ProgressionCheckpoint checkpoint = _checkpoint;
 		if ((object)checkpoint == null)
 		{
-			return new FsdControlResult(Ok: false, _checkpointIssue?.Message ?? "没有暂停中的死灵术士任务。");
+			return new FsdControlResult(Ok: false, _checkpointIssue?.Message ?? "没有暂停中的登顶任务。");
 		}
 		if (!EurekaOrthosPolicy.AllowsProgressionPause(checkpoint.Plan.DungeonId))
 		{
@@ -2797,7 +2840,7 @@ internal partial class FsdEngine : IDisposable
 					dungeonId = localPlayer.ClassJob.RowId;
 					if (dungeonId != 23 && dungeonId != 31 && dungeonId != 38)
 					{
-						return new FsdControlResult(Ok: false, "死宫／天宫死灵术士模式仅支援机工士、吟游诗人、舞者。");
+						return new FsdControlResult(Ok: false, "死宫／天宫登顶仅支持机工士、吟游诗人、舞者。");
 					}
 				}
 				ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
@@ -2805,6 +2848,9 @@ internal partial class FsdEngine : IDisposable
 				{
 					return new FsdControlResult(Ok: false, pauseValidation.ErrorMessage);
 				}
+				if (checkpoint.Plan.IsTeam && (!TeamRoster.TryRead(checkpoint.Plan.Mode, checkpoint.Plan.FixedParty.Role, out var resumed, out var reason)
+					|| resumed.Key != checkpoint.Plan.TeamRoster))
+					return new FsdControlResult(false, reason.Length > 0 ? reason : "请恢复暂停时的固定队与队长。");
 				FarmingSession session = new FarmingSession(checkpoint.Plan);
 				session.RestoreCheckpoint(checkpoint.Slot, checkpoint.Failures, checkpoint.Character, ConfirmProgressionResume, (string reason) =>
 				{
@@ -3668,6 +3714,7 @@ internal partial class FsdEngine : IDisposable
 
 	public unsafe void DrawDeepDungeonDebugPanel()
 	{
+		using var colors = new GuideTheme.ColorScope();
 		_showBgCollisionOverlay = false;
 		try
 		{
@@ -3679,7 +3726,7 @@ internal partial class FsdEngine : IDisposable
 			DrawPilgrimsDebugStarts();
 			if (!DeepDungeonHelper.IsInDeepDungeon())
 			{
-				ImGui.TextColored(new Vector4(0.8f, 0.8f, 0.8f, 1f), "当前不在深宫/独立副本");
+				ImGui.TextColored(GuideTheme.MutedText, "当前不在深宫/独立副本");
 				ImGui.Unindent();
 				ImGui.Separator();
 				return;
@@ -3687,7 +3734,7 @@ internal partial class FsdEngine : IDisposable
 			EventFramework* ptr = EventFramework.Instance();
 			if (ptr == null)
 			{
-				ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), "EventFramework 为空");
+				ImGui.TextColored(GuideTheme.ErrorText, "EventFramework 为空");
 				ImGui.Unindent();
 				ImGui.Separator();
 				return;
@@ -3695,7 +3742,7 @@ internal partial class FsdEngine : IDisposable
 			InstanceContentDeepDungeon* instanceContentDeepDungeon = ptr->GetInstanceContentDeepDungeon();
 			if (instanceContentDeepDungeon == null)
 			{
-				ImGui.TextColored(new Vector4(1f, 0.6f, 0.2f, 1f), "未检测到深宫导演 (DeepDungeon director)");
+				ImGui.TextColored(GuideTheme.WarningText, "未检测到深宫导演 (DeepDungeon director)");
 				ImGui.Unindent();
 				ImGui.Separator();
 				return;
@@ -3905,7 +3952,7 @@ internal partial class FsdEngine : IDisposable
 								bool flag2 = m == floorWorkDebugSnapshot.CurrentRoomIdx;
 								if (flag)
 								{
-									Vector4 col = new Vector4(0.5f, 0.5f, 0.5f, 1f);
+									Vector4 col = GuideTheme.MutedText;
 									ImU8String text14 = new ImU8String(5, 1);
 									text14.AppendLiteral("✓ 房间 ");
 									text14.AppendFormatted(num);
@@ -3913,7 +3960,7 @@ internal partial class FsdEngine : IDisposable
 								}
 								else if (flag2)
 								{
-									Vector4 col = new Vector4(0.6f, 1f, 0.6f, 1f);
+									Vector4 col = GuideTheme.SuccessText;
 									ImU8String text15 = new ImU8String(9, 1);
 									text15.AppendLiteral("→ 房间 ");
 									text15.AppendFormatted(num);
@@ -3956,7 +4003,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		catch (Exception ex)
 		{
-			Vector4 col = new Vector4(1f, 0.4f, 0.4f, 1f);
+			Vector4 col = GuideTheme.ErrorText;
 			ImU8String text18 = new ImU8String(22, 1);
 			text18.AppendLiteral("DeepDungeon Debug 错误: ");
 			text18.AppendFormatted(ex.Message);

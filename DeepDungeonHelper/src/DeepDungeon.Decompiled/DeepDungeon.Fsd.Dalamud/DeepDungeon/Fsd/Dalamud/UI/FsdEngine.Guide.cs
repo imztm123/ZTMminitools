@@ -15,6 +15,8 @@ internal partial class FsdEngine
 	private static readonly string[] Pages = { "探索", "地图", "寻宝", "辅助", "设置", "说明" };
 	private Page _guidePage;
 	private DateTime _qqGroupCopiedUntilUtc;
+	private const string DiscordInvite = "https://discord.gg/9p9yw6bqPb";
+	private DateTime _discordCopiedUntilUtc;
 
 	internal void DrawGuide(Action<Action<uint>> drawHeight)
 	{
@@ -54,6 +56,7 @@ internal partial class FsdEngine
 						if (_guidePage == Page.Settings)
 						{
 							applySavedTheme = GuideTheme.ThemePicker(_configuration);
+							DrawDesktopOptions();
 							drawHeight(DrawIcon);
 							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
 							DrawQuickCommands();
@@ -171,6 +174,21 @@ internal partial class FsdEngine
 				ImGui.SetClipboardText("1141438784");
 				_qqGroupCopiedUntilUtc = DateTime.UtcNow.AddSeconds(2.0);
 			}
+			ImGui.TableNextRow();
+			ImGui.TableSetColumnIndex(0);
+			ImGui.AlignTextToFramePadding();
+			ImGui.TextWrapped("欢迎加入 Discord，约队爬塔、交流攻略、反馈问题。  " + DiscordInvite);
+			ImGui.TableSetColumnIndex(1);
+			if (ImGui.SmallButton("加入 Discord##ddhDiscord"))
+			{
+				try { global::Dalamud.Utility.Util.OpenLink(DiscordInvite); }
+				catch
+				{
+					ImGui.SetClipboardText(DiscordInvite);
+					_discordCopiedUntilUtc = DateTime.UtcNow.AddSeconds(4);
+				}
+			}
+			if (DateTime.UtcNow < _discordCopiedUntilUtc) ImGui.TextWrapped("打开失败，已复制链接。");
 			ImGui.EndTable();
 		}
 		ImGui.Unindent(qqIndent);

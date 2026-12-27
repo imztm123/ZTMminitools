@@ -1,0 +1,126 @@
+#nullable enable
+using System;
+using Dalamud.Bindings.ImGui;
+using DeepDungeon.Fsd.Dalamud.Runtime;
+using static DeepDungeon.Fsd.Dalamud.GuideTheme;
+
+namespace DeepDungeon.Fsd.Dalamud;
+
+internal partial class FsdEngine
+{
+	private DesktopOverlay? _desktop;
+	private long _nextDesktopSample, _previewUntil, _desktopErrorUntil;
+	private int _desktopReset;
+	private bool _desktopActive;
+	private string? _desktopFault;
+
+	private void SaveDesktopPosition()
+	{
+		if (_desktop?.TakePosition() is not { } position) return;
+		_configuration.DesktopX = position.X;
+		_configuration.DesktopY = position.Y;
+		_configuration.Save();
+	}
+
+	private void CloseDesktop()
+	{
+		var overlay = _desktop;
+		_desktop = null;
+		overlay?.Dispose();
+		_desktopActive = false;
+		_previewUntil = _desktopErrorUntil = 0;
+	}
+
+	private void UpdateDesktop()
+	{
+		var s = _configuration;
+		if (!s.DesktopOverlayEnabled && _desktop == null) return;
+		long now = Environment.TickCount64;
+		var activity = CurrentActivitySnapshot;
+		if (now < _nextDesktopSample && activity.IsActive == _desktopActive && s.DesktopOverlayEnabled) return;
+		_nextDesktopSample = now + 1000;
+		try
+		{
+			SaveDesktopPosition();
+			if (!s.DesktopOverlayEnabled) { CloseDesktop(); return; }
+			if (_desktopFault != null) return;
+			if (_desktop?.Fault is { } failure) throw new InvalidOperationException(failure);
+			bool error = activity.Kind == FsdActivityKind.ErrorStopped;
+			if (_desktopActive && !activity.IsActive && error) _desktopErrorUntil = now + 15000;
+			if (activity.IsActive || !error) _desktopErrorUntil = 0;
+			_desktopActive = activity.IsActive;
+
+			var stats = _ddHost?.FloorController.SessionStats.CurrentRun;
+			var last = activity.IsActive ? null : _lastHarvest;
+			string area = activity.DungeonName ?? "深宫引路人";
+			if (activity.HasValidFloor) area += "  ·  " + FsdMiniPresenter.FormatFloor(activity);
+			else if (last != null) area = last.Area + "  ·  " + last.Segment;
+			var elapsed = stats?.EffectiveTime ?? TimeSpan.Zero;
+			var frame = new DesktopFrame(now, _previewUntil, _desktopErrorUntil, Service.ClientState.IsLoggedIn,
+				activity.IsActive, s.DesktopBackgroundOnly, s.DesktopRunningOnly, s.DesktopClickThrough,
+				s.DesktopShowTime, s.DesktopShowRate, Math.Clamp(s.DesktopOpacity, 35, 100),
+				s.DesktopX, s.DesktopY, _desktopReset, CurrentId, area, FsdActivityPresenter.Label(activity), error,
+				last?.Found ?? stats?.HoardsAcquired ?? 0, last?.Skipped ?? stats?.HoardsSkipped ?? 0,
+				last?.Loops ?? _ddHost?.CompletedLoops ?? 0,
+				last?.Clock ?? $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}",
+				last?.Rate ?? stats?.HoardsPerHourText ?? "--");
+			if (_desktop == null) _desktop = new DesktopOverlay(frame, Win32WindowFlasher.GameInForeground);
+			else _desktop.Publish(frame);
+		}
+		catch (Exception ex)
+		{
+			CloseDesktop();
+			_desktopFault = ex.Message;
+			Service.Log.Warning(ex, "[DDH] 桌面悬浮窗已停止");
+		}
+	}
+
+	private void DrawDesktopOptions()
+	{
+		Section("桌面悬浮窗");
+		var s = _configuration;
+		void Toggle(string label, bool value, Action<bool> set)
+		{
+			if (!ImGui.Checkbox(label, ref value)) return;
+			set(value);
+			_nextDesktopSample = 0;
+			s.Save();
+		}
+		Toggle("启用桌面悬浮窗", s.DesktopOverlayEnabled, v => { s.DesktopOverlayEnabled = v; _desktopFault = null; });
+		if (!s.DesktopOverlayEnabled) return;
+		ImGui.SameLine();
+		if (ImGui.SmallButton("预览 10 秒"))
+		{
+			_previewUntil = Environment.TickCount64 + 10000;
+			_nextDesktopSample = 0;
+			_desktopFault = null;
+		}
+		ImGui.SameLine();
+		if (ImGui.SmallButton("重置窗口位置"))
+		{
+			_desktop?.TakePosition();
+			s.DesktopX = s.DesktopY = null;
+			_desktopReset++;
+			_nextDesktopSample = 0;
+			s.Save();
+		}
+		if (_desktopFault != null) ImGui.TextColored(ErrorText, "悬浮窗启动失败：" + _desktopFault);
+		Toggle("仅游戏在后台时显示", s.DesktopBackgroundOnly, v => s.DesktopBackgroundOnly = v);
+		ImGui.SameLine();
+		Toggle("仅探索运行时显示", s.DesktopRunningOnly, v => s.DesktopRunningOnly = v);
+		Toggle("显示有效时长", s.DesktopShowTime, v => s.DesktopShowTime = v);
+		ImGui.SameLine();
+		Toggle("显示每小时宝藏", s.DesktopShowRate, v => s.DesktopShowRate = v);
+		ImGui.SameLine();
+		Toggle("鼠标穿透", s.DesktopClickThrough, v => s.DesktopClickThrough = v);
+		int opacity = s.DesktopOpacity;
+		ImGui.SetNextItemWidth(Em * 15);
+		if (ImGui.SliderInt("窗口不透明度", ref opacity, 35, 100, "%d%%"))
+		{
+			s.DesktopOpacity = Math.Clamp(opacity, 35, 100);
+			_nextDesktopSample = 0;
+		}
+		if (ImGui.IsItemDeactivatedAfterEdit()) s.Save();
+		ImGui.TextWrapped("关闭鼠标穿透后可拖动悬浮窗。异常停止时保留红色提示 15 秒。效率按本次探索的有效时长计算，满 2 分钟后显示。");
+	}
+}

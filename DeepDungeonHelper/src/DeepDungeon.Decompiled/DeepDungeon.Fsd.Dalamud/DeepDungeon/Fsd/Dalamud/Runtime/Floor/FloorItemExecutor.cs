@@ -90,9 +90,12 @@ internal sealed class FloorItemExecutor : IDisposable
 		return false;
 	}
 
+	internal static bool PassageBlocks(uint slot, bool open) => open && slot is 0 or 1;
+
 	public bool IsPomanderBlockedForFloor(uint slotIndex)
 	{
-		return Session.IsBlocked(new FloorItemUseKey(FloorItemUseKind.Pomander, slotIndex), DateTime.UtcNow);
+		return PassageBlocks(slotIndex, _ctx?.Duty.PassageOpen == true)
+			|| Session.IsBlocked(new FloorItemUseKey(FloorItemUseKind.Pomander, slotIndex), DateTime.UtcNow);
 	}
 
 	public bool IsStoneBlockedForFloor(byte stoneId)
@@ -137,7 +140,8 @@ internal sealed class FloorItemExecutor : IDisposable
 	internal static unsafe bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode = null)
 	{
 		if (dd == null) return false;
-		return EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, mode)
+		return !PassageBlocks(slot, DeepDungeonHelper.IsPassageOpen(dd))
+			&& EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, mode)
 			&& DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId)
 			&& DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(slot, !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)));
 	}

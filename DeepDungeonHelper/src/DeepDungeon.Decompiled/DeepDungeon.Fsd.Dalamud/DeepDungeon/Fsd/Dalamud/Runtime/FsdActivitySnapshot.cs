@@ -35,7 +35,10 @@ internal enum FsdActivityKind
 	InCombat,
 	BossCombat,
 	MovingToPassage,
-	Replanning
+	Replanning,
+	WaitingForParty,
+	WaitingForUnlock,
+	WaitingForLamp
 }
 
 internal enum FsdActivityTone
@@ -82,7 +85,10 @@ internal readonly record struct FloorActivityProjection(
 	OpenChestActivityProjection? ActiveChest,
 	bool BossEncounterActive,
 	bool IsReplanning,
-	double? NoProgressIdleSeconds);
+	double? NoProgressIdleSeconds,
+	bool WaitingForParty = false,
+	bool WaitingForUnlock = false,
+	bool WaitingForLamp = false);
 
 internal readonly record struct FsdActivityInputs(
 	long SessionGeneration,
@@ -205,6 +211,9 @@ internal static class FsdActivityProjector
 				{
 					return Result(FsdActivityKind.WaitingIntuition, waitSeconds: floor.NoProgressIdleSeconds);
 				}
+				if (floor.WaitingForLamp) return Result(FsdActivityKind.WaitingForLamp);
+				if (floor.WaitingForParty) return Result(FsdActivityKind.WaitingForParty);
+				if (floor.WaitingForUnlock) return Result(FsdActivityKind.WaitingForUnlock);
 				FsdActivitySnapshot? current = floor.CurrentObjective switch
 				{
 					FloorObjectiveKind.OpenVisibleBandedChest => Result(FsdActivityKind.OpeningNormalChest, "普通宝箱", waitSeconds: floor.NoProgressIdleSeconds),

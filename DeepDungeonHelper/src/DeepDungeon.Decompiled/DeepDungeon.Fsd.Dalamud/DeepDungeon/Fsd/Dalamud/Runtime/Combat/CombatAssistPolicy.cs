@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
+using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using Lumina.Excel;
@@ -100,6 +101,8 @@ internal sealed class CombatAssistPolicy
 					_holdFireInitialTargetId = battleChara.GameObjectId;
 					_holdFireInitialTargetPosition = battleChara.Position;
 					if (!battleChara.IsDead && battleChara.IsTargetable && battleChara.CurrentHp > 0u
+						&& (!MobPullPolicy.IsForgivenDoubt(request.Context.Duty.DungeonId, request.Context.Duty.Floor, battleChara.NameId)
+							|| request.Context.IsNewCombatTargetAllowed(battleChara))
 						&& CombatPositionNavigation.CheckAttack(position, battleChara.Position, request.Range).Allowed)
 					{
 						return new CombatTargetChoice(battleChara, "clearing-target");
@@ -173,7 +176,7 @@ internal sealed class CombatAssistPolicy
 		return (target.Position, target.HitboxRadius);
 	}
 
-	public void Tick(RunContext context, bool isBossFloor, bool passageOpen, out string status)
+	public void Tick(RunContext context, bool isBossFloor, bool passageOpen, out string status, bool allowTreasureSupport = false)
 	{
 		status = "Select: idle";
 		try
@@ -185,12 +188,20 @@ internal sealed class CombatAssistPolicy
 			}
 			bool flag = Service.Condition[ConditionFlag.InCombat];
 			float engageRange = GetEngageRange();
-			CombatTargetChoice decision = SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter), localPlayer.Position);
+			ulong previousTarget = SelectedId;
+			CombatTargetChoice decision = SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter)
+			{
+				AllowTreasureSupport = allowTreasureSupport
+			}, localPlayer.Position);
 			IBattleChara target = decision.Target;
 			SelectedId = target?.GameObjectId ?? 0;
 			Apply(in decision);
 			if (target == null)
 			{
+				// Drop only our own stale target when a teammate's attacker disengages.
+				if (decision.Source == "summit-support" && previousTarget != 0
+					&& Service.TargetManager.Target?.GameObjectId == previousTarget)
+					Service.TargetManager.Target = null;
 				if (!flag && !passageOpen && Service.TargetManager.Target is IBattleChara battleChara && (!context.IsNewCombatTargetAllowed(battleChara) || context.IsCombatTargetSuppressed(battleChara.GameObjectId)))
 				{
 					Service.TargetManager.Target = null;
@@ -200,7 +211,7 @@ internal sealed class CombatAssistPolicy
 			else
 			{
 				status = decision.Source + " →" + target.Name.TextValue;
-				if (!flag && !passageOpen && Vector2.DistanceSquared(new Vector2(localPlayer.Position.X, localPlayer.Position.Z), new Vector2(target.Position.X, target.Position.Z)) <= engageRange * engageRange)
+				if (!flag && (!passageOpen || decision.Source == "summit-support") && Vector2.DistanceSquared(new Vector2(localPlayer.Position.X, localPlayer.Position.Z), new Vector2(target.Position.X, target.Position.Z)) <= engageRange * engageRange)
 				{
 					context.PrepareCombat(target.GameObjectId);
 				}

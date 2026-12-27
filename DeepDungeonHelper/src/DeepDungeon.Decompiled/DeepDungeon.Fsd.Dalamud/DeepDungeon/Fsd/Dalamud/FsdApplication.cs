@@ -529,11 +529,11 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		ArgumentNullException.ThrowIfNull(playerYOffsetProvider, "playerYOffsetProvider");
 		if (string.IsNullOrWhiteSpace(hostIdentity))
 		{
-			throw new ArgumentException("FSD host identity is required.", "hostIdentity");
+			throw new ArgumentException("DDH host identity is required.", "hostIdentity");
 		}
 		if (string.IsNullOrWhiteSpace(hostVersion))
 		{
-			throw new ArgumentException("FSD host version is required.", "hostVersion");
+			throw new ArgumentException("DDH host version is required.", "hostVersion");
 		}
 		FsdExecutionLease fsdExecutionLease = null;
 		FsdEngine fsdEngine = null;
@@ -543,7 +543,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			_hostIdentity = hostIdentity;
 			_hostVersion = hostVersion;
 			_detailedMapHostOptions = detailedMapHostOptions;
-			_settings = settingsStore.Load() ?? throw new InvalidOperationException("The FSD settings store returned null.");
+			_settings = settingsStore.Load() ?? throw new InvalidOperationException("The DDH settings store returned null.");
 			_settings.AttachStore(settingsStore);
 			FsdSettings settings = _settings;
 			if (settings.Rotation == null)
@@ -600,7 +600,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 				throw;
 			}
 			list.Insert(0, item);
-			throw new AggregateException("FSD facade startup and rollback both failed.", list);
+			throw new AggregateException("DDH facade startup and rollback both failed.", list);
 		}
 	}
 
@@ -700,6 +700,10 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		_losDebug?.Draw();
 		_ownedEncounter?.DrawOverlay();
 	}
+
+	public void DrawRunSummary() => _module.DrawRunSummary();
+
+	public void ClearHiddenRemoteDraft() => _module.ClearHiddenRemoteDraft();
 
 	public void DrawGuide(Action<Action<uint>> drawHeight)
 	{

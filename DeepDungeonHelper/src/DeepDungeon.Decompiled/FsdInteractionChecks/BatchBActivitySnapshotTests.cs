@@ -122,6 +122,9 @@ public sealed class BatchBActivitySnapshotTests
 
 		FsdActivitySnapshot passage = FsdActivityProjector.Project(Inputs(floor: Floor(current: FloorObjectiveKind.ActivatePassage, hasObjective: true)));
 		Assert.Equal(FsdActivityKind.MovingToPassage, passage.Kind);
+		var partyWait = Floor(current: FloorObjectiveKind.EnterPassage, hasObjective: true) with { WaitingForParty = true };
+		Assert.Equal(FsdActivityKind.WaitingForParty, FsdActivityProjector.Project(Inputs(floor: partyWait)).Kind);
+		Assert.Equal(FsdActivityKind.WaitingForUnlock, FsdActivityProjector.Project(Inputs(floor: Floor() with { WaitingForUnlock = true })).Kind);
 		Assert.Equal("传送门", passage.TargetKind);
 	}
 

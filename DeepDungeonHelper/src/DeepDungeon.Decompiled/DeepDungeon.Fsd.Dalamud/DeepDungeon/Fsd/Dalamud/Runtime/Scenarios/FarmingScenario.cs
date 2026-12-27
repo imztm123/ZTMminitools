@@ -33,6 +33,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private bool _entered;
 
+	private bool _settled;
 	private bool _restDone;
 
 	private bool _complete;
@@ -42,6 +43,12 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 	private bool _aborted;
 
 	private int _entryFloor;
+
+	private TeamLobby? _team;
+	private MemberDutyConfirmController? _memberConfirm;
+	private readonly HashSet<int> _emptyBefore = new();
+	private bool _memberPrepared;
+	private SaveSlotSnapshot? _memberBound;
 
 	private FixedPartyHandshakeState? _leaderHandshake;
 
@@ -124,17 +131,18 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		FarmingPlan plan = session.Plan;
 		context.RunOptions.Set(new RunOptions
 		{
-			OpenGold = session.OpenGold,
-			OpenSilver = session.OpenSilver,
+			OpenGold = session.OpenGold && !(plan.TeamMember && plan.Mode == FarmingMode.DeepProgression),
+			OpenSilver = session.OpenSilver && !(plan.TeamMember && plan.Mode == FarmingMode.DeepProgression),
 			OpenBronze = session.OpenBronze,
 			BandedEnabled = (plan.Mode != FarmingMode.SpeedLeveling && session.BandedEnabled),
-			HarvestChestsRequired = (plan.Mode == FarmingMode.Aetherpool),
+			HarvestChestsRequired = plan.Mode == FarmingMode.Aetherpool || (plan.TeamMember && plan.Mode == FarmingMode.Hoard),
 			DiscoveryOnly = (plan.Mode == FarmingMode.HoardDiscovery),
 			LeaveMode = LeaveMode.AfterFinishDungeon,
 			RequireValidatedAbandonPrompt = true
 		});
 		context.EntryReadyForDuty = false;
-		if (plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Leader)
+		if (plan.IsTeam) _team = new TeamLobby(plan, session.NextFloor, context);
+		else if (plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Leader)
 		{
 			_leaderHandshake = new FixedPartyHandshakeState();
 			_leaderChat = new FixedPartyChatTransceiver(OnLeaderChat);
@@ -224,7 +232,14 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			return;
 		}
-		bool fixedLeader = session.Plan.FixedParty.Enabled && session.Plan.FixedParty.Role == FixedPartyRole.Leader;
+		// Once save cleanup has committed, only poll the exchange. Never
+		// run deletion, pause verification or cycle accounting a second time.
+		if (_settled)
+		{
+			_complete = context.Grips.Update(context, _dungeon);
+			return;
+		}
+		bool fixedLeader = session.Plan.Mode == FarmingMode.SpeedLeveling && session.Plan.FixedParty.Enabled && session.Plan.FixedParty.Role == FixedPartyRole.Leader;
 		if (fixedLeader && !_entered && context.StatusIsError)
 		{
 			// A fixed-party queue can be rejected while members are still
@@ -283,6 +298,11 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					context.StatusLine = "等待固定队全员回到大厅并回报 READY。";
 					return;
 				}
+			}
+			if (_team != null && !_entered)
+			{
+				if (session.Plan.TeamMember && !_memberPrepared && !PrepareMember(context)) return;
+				if (!_team.Update(context)) return;
 			}
 			if ((!_entered && !TryEnterDuty(context)) || context.Duty.StateReadFailed || context.Duty.IsTransitioning || DutyState.IsClientTransitioning)
 			{
@@ -378,6 +398,9 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				return;
 			}
 			FarmingSessionDecision decision = FarmingSessionPolicy.Decide(session.Plan, in result, session.ConsecutiveFailures);
+			if (session.Plan.TeamMember && session.OwnedSlot < 0 && decision.Error.Length == 0
+				&& (decision.DeleteOwnedSave || !decision.CountCycle) && !BindMember(context, decision.NextFloor, decision.DeleteOwnedSave))
+				return;
 			Func<SaveSlotSnapshot, string> persistPause = session.PersistPause;
 			if (persistPause != null)
 			{
@@ -415,7 +438,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			if (decision.DeleteOwnedSave && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 			{
 				bool skipManualDelete = false;
-				bool reuseOpenedManualSaveList = false;
+				bool reuseOpenedManualSaveList = _memberBound != null;
 				if (session.OwnedSlot < 0 && fixedLeader)
 				{
 					if (!_manualSaveOpener.TryReadSlots(context, _dungeon, out IReadOnlyList<SaveSlotSnapshot> manualSlots, out string openStatus, out bool timedOut))
@@ -505,7 +528,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				statusLine = text;
 			}
 			Service.Log.Info($"[Farming] mode={session.Plan.Mode}, entry={_entryFloor}, clear={context.DutyCompletionObserved}, failure={context.DutyFailureObserved}, harvest={context.HarvestComplete}, discoveries={context.HoardDiscoveries}, aborted={_aborted}, reason={context.AttemptAbortReason}, cycle={CountsAsCycle}, next={session.NextFloor}, deleteOwned={decision.DeleteOwnedSave}, source={session.Source.Description}");
-			_complete = true;
+			_settled = true;
+			_complete = context.StatusIsError || _aborted || _recoverFailure || context.Grips.Update(context, _dungeon);
 		}
 	}
 
@@ -514,6 +538,20 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		if (session.OwnedSlot < 0)
 		{
 			FinishPause(ctx, "无法辨认本任务的存档槽位。", error: true);
+			return;
+		}
+		if (session.Plan.TeamMember)
+		{
+			if (!ReadMemberSlots(ctx, out var slots)) return;
+			_manualSaveOpener.CloseOpenedWindows();
+			session.Source.ConfigureForEntry(false, nextFloor, session.OwnedSlot, session.Plan.MaxFloor);
+			if (!session.Source.Observe(slots, out var current, out var error))
+			{
+				FinishPause(ctx, error, true);
+				return;
+			}
+			var problem = persist(current);
+			FinishPause(ctx, problem ?? $"已暂停。继续时从第 {nextFloor} 层开始。", problem != null);
 			return;
 		}
 		if (_verification == null)
@@ -555,6 +593,57 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		});
 	}
 
+	private static bool RejectTeam(RunContext ctx, string message)
+	{
+		ctx.StatusIsError = true;
+		ctx.StatusLine = message;
+		return false;
+	}
+
+	private bool ReadMemberSlots(RunContext ctx, out IReadOnlyList<SaveSlotSnapshot> slots)
+	{
+		if (_manualSaveOpener.TryReadSlots(ctx, _dungeon, out slots, out var status, out bool timedOut)) return true;
+		ctx.StatusLine = status;
+		if (timedOut) RejectTeam(ctx, "无法核对队员存档，停止并保留存档。");
+		return false;
+	}
+
+	private bool PrepareMember(RunContext ctx)
+	{
+		if (ctx.Duty.StateReadFailed || ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning) return false;
+		if (ctx.Duty.IsInDuty) return RejectTeam(ctx, "未核对队员存档，已停止。");
+		if (!ReadMemberSlots(ctx, out var slots)) return false;
+		_manualSaveOpener.CloseOpenedWindows();
+		if (session.OwnedSlot >= 0)
+		{
+			if (!session.PrepareSource().Observe(slots, out _, out var reason)) return RejectTeam(ctx, reason);
+		}
+		else
+		{
+			foreach (var slot in slots)
+				if (slot.Empty && slot.Index is 0 or 1) _emptyBefore.Add(slot.Index);
+			if (_emptyBefore.Count == 0) return RejectTeam(ctx, "队员没有空闲存档槽位。");
+		}
+		return _memberPrepared = true;
+	}
+
+	private bool BindMember(RunContext ctx, int next, bool deleting)
+	{
+		if (!ReadMemberSlots(ctx, out var slots)) return false;
+		int index = TeamPolicy.NewlyOccupied(slots, _emptyBefore, _entryFloor);
+		foreach (var slot in slots)
+		{
+			if (index < 0 || slot.Index != index || string.IsNullOrWhiteSpace(slot.Progress)) continue;
+			if (!deleting && slot.StartFloor != next) break;
+			session.BindCreatedSave(index);
+			if (deleting) _memberBound = slot;
+			else _manualSaveOpener.CloseOpenedWindows();
+			return true;
+		}
+		_manualSaveOpener.CloseOpenedWindows();
+		return RejectTeam(ctx, "无法唯一确认本轮队员存档，停止并保留全部存档。");
+	}
+
 	private bool TryEnterDuty(RunContext ctx)
 	{
 		ulong? resumeCharacter = session.ResumeCharacter;
@@ -567,6 +656,25 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				ctx.StatusIsError = true;
 				return false;
 			}
+		}
+		if (session.Plan.TeamMember)
+		{
+			if (!ctx.Duty.IsInDuty)
+			{
+				_memberConfirm ??= new MemberDutyConfirmController(_dungeon.DutyDungeonId, session.NextFloor);
+				_memberConfirm.Update(ctx, DateTime.UtcNow);
+				return false;
+			}
+			if (ctx.Duty.Floor <= 0 || ctx.Duty.DungeonId == 0) return false;
+			if (ctx.Duty.DungeonId != _dungeon.DutyDungeonId || ctx.Duty.Floor != session.NextFloor)
+				return RejectTeam(ctx, "队员入场地宫或层段不符，已停止。");
+			if (session.ConfirmResume != null)
+			{
+				if (session.ConfirmResume() is string failure) return RejectTeam(ctx, failure);
+				session.MarkResumed();
+			}
+			BeginDuty(ctx, session.NextFloor);
+			return true;
 		}
 		if (_entry == null)
 		{
@@ -655,6 +763,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private void BeginDuty(RunContext ctx, int entryFloor)
 	{
+		_team?.Dispose();
 		_entryFloor = entryFloor;
 		_entered = true;
 		ctx.TerminalRewardsRequired = (_entryFloor == 91 && ResultAltarPolicy.TryGet(_dungeon.DungeonId, 100, out var _)) || (_entryFloor == 191 && Potd200RewardPolicy.IsTerminal(_dungeon.DungeonId, 200));
@@ -692,6 +801,12 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private string? ValidateOwnedSave(IReadOnlyList<SaveSlotSnapshot> slots)
 	{
+		if (_memberBound is { } expected)
+		{
+			foreach (var slot in slots)
+				if (slot.Index == expected.Index && slot != expected)
+					return "队员存档已变化，拒绝删除。";
+		}
 		return OwnedSavePolicy.ValidateForDeletion(slots, session.OwnedSlot, _entryFloor, session.Source.Pinned);
 	}
 
@@ -709,7 +824,9 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		_verification?.Dispose();
 		_exit?.Dispose();
 		_delete?.Dispose();
+		_memberConfirm?.Dispose();
 		_manualSaveOpener.Dispose();
+		_team?.Dispose();
 		_leaderChat?.Dispose();
 		_leaderChat = null;
 		_context = null;

@@ -205,7 +205,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 				throw;
 			}
 			list.Insert(0, item);
-			throw new AggregateException("Standalone FSD startup and rollback both failed.", list);
+			throw new AggregateException("Standalone DDH startup and rollback both failed.", list);
 		}
 	}
 
@@ -254,8 +254,10 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void Draw()
 	{
-		_windows.Draw();
 		_yAxis.DrawOverlay();
+		_windows.Draw();
+		_application.ClearHiddenRemoteDraft();
+		_application.DrawRunSummary();
 	}
 
 	private void OnFrameworkUpdate(IFramework framework)

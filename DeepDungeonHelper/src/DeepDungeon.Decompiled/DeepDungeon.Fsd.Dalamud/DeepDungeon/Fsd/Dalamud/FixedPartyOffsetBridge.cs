@@ -9,6 +9,8 @@ namespace DeepDungeon.Fsd.Dalamud;
 /// </summary>
 public static class FixedPartyOffsetBridge
 {
+	public static bool TeamRanged { get; internal set; }
+	public static bool TeamActive { get; internal set; }
 	public const string SelfDeathLease = "fixed-party:self-death";
 	public const string PartyRaiseLease = "fixed-party:party-raise";
 	public const string CombatRaiseLease = "combat:raise";

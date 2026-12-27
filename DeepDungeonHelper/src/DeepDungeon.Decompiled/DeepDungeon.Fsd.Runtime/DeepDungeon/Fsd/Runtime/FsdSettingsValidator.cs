@@ -39,11 +39,11 @@ public static class FsdSettingsValidator
 		{
 			throw new InvalidOperationException("Farming configuration is invalid.");
 		}
-		if (settings.Farming.SpeedLevelingFixedPartyEnabled && settings.Farming.Mode != FarmingMode.SpeedLeveling)
-		{
-			throw new InvalidOperationException("Fixed-party mode is only supported for SpeedLeveling.");
-		}
-		if (settings.Farming.SpeedLevelingFixedPartyEnabled && !Enum.IsDefined(settings.Farming.SpeedLevelingFixedPartyRole))
+		if (settings.Farming.TeamEnabled && (settings.Farming.Mode is not (FarmingMode.DeepProgression or FarmingMode.Hoard)
+			|| !Enum.IsDefined(settings.Farming.PartyFor(settings.Farming.Mode).Role)))
+			throw new InvalidOperationException("组队模式或职责不正确。");
+		if (settings.Farming.Mode == FarmingMode.SpeedLeveling && settings.Farming.SpeedLevelingFixedPartyEnabled
+			&& !Enum.IsDefined(settings.Farming.SpeedLevelingFixedPartyRole))
 		{
 			throw new InvalidOperationException("Fixed-party role is invalid.");
 		}
@@ -56,7 +56,7 @@ public static class FsdSettingsValidator
 		}
 		if (settings.NecromancerFsdLoopCount < 1)
 		{
-			throw new InvalidOperationException("FSD loop count must be at least one.");
+			throw new InvalidOperationException("DDH loop count must be at least one.");
 		}
 		// The setter already normalizes input. Recheck in-place edits without normalizing twice.
 		var custom = settings.AutoSprintCustomSkipStatusIds;

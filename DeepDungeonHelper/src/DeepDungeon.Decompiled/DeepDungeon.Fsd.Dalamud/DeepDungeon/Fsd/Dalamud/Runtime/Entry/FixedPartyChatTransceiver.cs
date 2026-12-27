@@ -65,7 +65,7 @@ internal sealed class FixedPartyChatTransceiver : IDisposable
 		return false;
 	}
 
-	private static bool Send(string marker)
+	internal static bool Send(string marker)
 	{
 		try
 		{

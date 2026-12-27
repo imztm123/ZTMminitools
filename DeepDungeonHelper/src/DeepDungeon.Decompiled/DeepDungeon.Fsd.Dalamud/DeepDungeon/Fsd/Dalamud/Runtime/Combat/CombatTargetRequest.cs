@@ -7,6 +7,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Combat;
 
 internal readonly record struct CombatTargetRequest(RunContext? Context, bool BossFloor, bool InCombat, bool PassageOpen, float Range, EncounterPlanningSnapshot? Snapshot)
 {
+	internal bool AllowTreasureSupport { get; init; }
+
 	public Vector3? SightOrigin { get; init; } = null;
 
 	public bool Allowed(IBattleChara target)

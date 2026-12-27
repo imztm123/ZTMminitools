@@ -54,10 +54,18 @@ internal sealed class FixedPartyDutyController : IDisposable
 	public void Update(RunContext? context)
 	{
 		FarmingPlan? plan = context?.FarmingPlan;
+		FixedPartyOffsetBridge.TeamActive = plan?.IsTeam == true && context?.Duty?.IsInDuty == true;
 		if (plan == null || !plan.FixedParty.Enabled || context?.Duty == null || !context.Duty.IsInDuty)
 		{
 			FixedPartyRuntimeBridge.BlocksFloorExploration = false;
 			ReleaseAll(context);
+			// Emergency takeover may not have a fixed-party plan. Only observe
+			// the party here; do not enable item permissions or raise automation.
+			if (context?.Duty is { IsInDuty: true, IsBossFloor: false } && Service.PartyList.Length > 1)
+			{
+				FixedPartyRuntimeBridge.TeamSize = Service.PartyList.Length;
+				FixedPartyRuntimeBridge.PassageWaitingForLivingPartyMembers = ShouldWaitForPassage;
+			}
 			return;
 		}
 		if (context.Duty.Floor != _lastFloor)
@@ -72,6 +80,9 @@ internal sealed class FixedPartyDutyController : IDisposable
 			ReleaseAll(context);
 			return;
 		}
+		FixedPartyOffsetBridge.TeamRanged = plan.IsTeam && TeamPolicy.Ranged(local.ClassJob.RowId);
+		FixedPartyRuntimeBridge.LeaderWaitOutside = plan.IsTeam && !plan.TeamMember && !context.Duty.IsBossFloor;
+		FixedPartyRuntimeBridge.TeamSize = plan.IsTeam && plan.MemberCount > 0 ? plan.MemberCount + 1 : Service.PartyList.Length;
 		FixedPartyRuntimeBridge.PassageWaitingForLivingPartyMembers = ShouldWaitForPassage;
 		if (!_loggedPhoenixCount)
 		{
@@ -278,31 +289,18 @@ internal sealed class FixedPartyDutyController : IDisposable
 
 	private bool ShouldWaitForPassage(Vector3 target)
 	{
-		RunContext? context = null;
-		// The bridge is only consulted while ExitPassageOp is active in a fixed
-		// party. The controller's latest in-duty plan is checked in Update; here
-		// we require every other alive/online member to be within the same 1.5m
-		// trigger radius. Dead/offline members are deliberately ignored.
+		// Missing or temporarily untargetable players are not proof of arrival.
+		// Offset users may be at different heights on the same trigger.
 		IPlayerCharacter? local = Service.LocalPlayer;
-		if (local == null)
+		if (local == null || Service.PartyList.Length != FixedPartyRuntimeBridge.TeamSize) return true;
+		for (int i = 0; i < Service.PartyList.Length; i++)
 		{
-			return false;
-		}
-		foreach (IPartyMember member in Service.PartyList)
-		{
-			if (member == null || member.EntityId == local.EntityId)
-			{
-				continue;
-			}
-			IGameObject? obj = Service.GameObjects.SearchByEntityId(member.EntityId);
-			if (obj is not IPlayerCharacter pc || pc.IsDead || !pc.IsTargetable)
-			{
-				continue;
-			}
-			if (Vector3.DistanceSquared(pc.Position, target) > 1.5f * 1.5f)
-			{
-				return true;
-			}
+			IPartyMember? member = Service.PartyList[i];
+			if (member == null || member.EntityId == 0) return true;
+			if (member.EntityId == local.EntityId) continue;
+			if (Service.GameObjects.SearchByEntityId(member.EntityId) is not IPlayerCharacter pc) return true;
+			if (!pc.IsDead && ((pc.StatusFlags & global::Dalamud.Game.ClientState.Objects.Enums.StatusFlags.InCombat) != 0
+				|| !new NavigationRange(1.5f).Contains(pc.Position, target))) return true;
 		}
 		return false;
 	}
@@ -347,6 +345,10 @@ internal sealed class FixedPartyDutyController : IDisposable
 		_loggedPhoenixCount = false;
 		_phoenixDownAvailable = false;
 		_nextPhoenixScanAtUtc = DateTime.MinValue;
+		FixedPartyOffsetBridge.TeamRanged = false;
+		FixedPartyRuntimeBridge.LeaderWaitOutside = false;
+		FixedPartyRuntimeBridge.TeamSize = 0;
+		FixedPartyOffsetBridge.TeamActive = false;
 		FixedPartyRuntimeBridge.PassageWaitingForLivingPartyMembers = null;
 	}
 

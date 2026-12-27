@@ -269,7 +269,7 @@ internal partial class FsdEngine
 					string text = num11.ToString();
 					Vector2 vector7 = ImGui.CalcTextSize(text);
 					Vector2 pos = vector6 - vector7 * 0.5f;
-					uint colorU16 = ImGui.GetColorU32(new Vector4(0.9f, 0.9f, 0.9f, 0.9f));
+					uint colorU16 = ImGui.GetColorU32(Vector4.One);
 					windowDrawList.AddText(pos, colorU16, text);
 				}
 			}

@@ -8,7 +8,7 @@ public static class UiHelpers
 	public static void DrawGrayTipText(string text, float fontScale = 0.85f)
 	{
 		ImGui.PushFont(ImGui.GetIO().FontDefault);
-		ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.6f, 0.6f, 0.6f, 1f));
+		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.MutedText);
 		ImGui.SetWindowFontScale(fontScale);
 		if (!string.IsNullOrEmpty(text))
 		{

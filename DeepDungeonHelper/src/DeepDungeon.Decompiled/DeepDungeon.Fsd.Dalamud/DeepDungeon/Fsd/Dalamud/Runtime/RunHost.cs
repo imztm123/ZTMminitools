@@ -133,6 +133,21 @@ public sealed class RunHost : IDisposable
 		_exit = new ExitPolicyController();
 	}
 
+	internal Action<HarvestRecord>? OnHarvestEnded;
+	private DateTime _startedUtc;
+	private int _resumedLoops, _firstFloor, _highestFloor;
+
+	internal HarvestRecord? HarvestSnapshot(string result, string reason = "")
+	{
+		var stats = _floorController.SessionStats.CurrentRun;
+		if (stats == null || _context?.FarmingPlan is not { } plan || _firstFloor == 0) return null;
+		int first = (_firstFloor - 1) / 10 * 10 + 1;
+		int last = (_highestFloor - 1) / 10 * 10 + 10;
+		return new(_startedUtc, _hostVersion ?? "未知", plan.DungeonId, plan.DisplayName, first, last,
+			HarvestRecord.FinishedLoops(CompletedLoops, _resumedLoops, reason), stats.EffectiveTime.Ticks,
+			stats.HoardsAcquired, stats.HoardsSkipped, stats.Incidents, result);
+	}
+
 	internal void StartFsd(Func<IScenario> scenarioFactory, int targetLoops, bool infinite, DetailedMapRunSnapshot detailedMapRunSnapshot, int completedLoops = 0)
 	{
 		if (_isFsdMode)
@@ -144,6 +159,10 @@ public sealed class RunHost : IDisposable
 		{
 			StopFsd("requested", null, "StartFsd");
 			LastRunCompleted = false;
+			_startedUtc = DateTime.UtcNow;
+			_resumedLoops = completedLoops;
+			_firstFloor = _highestFloor = 0;
+			_floorController.SessionStats.BeginRun();
 			_isFsdMode = true;
 			_scenarioFactory = scenarioFactory;
 			_detailedMapRunSnapshot = detailedMapRunSnapshot ?? throw new ArgumentNullException("detailedMapRunSnapshot");
@@ -162,7 +181,7 @@ public sealed class RunHost : IDisposable
 			_attachedScenario.Initialize(_context);
 			IPluginLog log = Service.Log;
 			DefaultInterpolatedStringHandler defaultInterpolatedStringHandler = new DefaultInterpolatedStringHandler(32, 2);
-			defaultInterpolatedStringHandler.AppendLiteral("[RunHost] FSD started: ");
+			defaultInterpolatedStringHandler.AppendLiteral("[RunHost] DDH started: ");
 			defaultInterpolatedStringHandler.AppendFormatted(_attachedScenario.Name);
 			defaultInterpolatedStringHandler.AppendLiteral(" (loops=");
 			defaultInterpolatedStringHandler.AppendFormatted(_multiLoopDriver.InfiniteLoop ? "∞" : ((object)_multiLoopDriver.TargetLoops));
@@ -205,6 +224,12 @@ public sealed class RunHost : IDisposable
 			}
 		}
 		_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
+		try
+		{
+			string result = LastRunCompleted ? "已完成" : _statusIsError() || _lastStatusIsError ? "异常停止" : "已停止";
+			if (HarvestSnapshot(result, reason) is { } record) OnHarvestEnded?.Invoke(record);
+		}
+		catch (Exception ex) { Service.Log.Warning(ex, "[DDH] 探索记录生成失败"); }
 		try
 		{
 			_floorController.CloseRunRecording("fsd-stopped", new
@@ -277,7 +302,7 @@ public sealed class RunHost : IDisposable
 		{
 			DeepDungeonUi.CloseDeepDungeonEntryWindows();
 		}
-		Service.Log.Info("[RunHost] FSD stopped");
+		Service.Log.Info("[RunHost] DDH stopped");
 	}
 
 	internal static bool IsCompletedStop(string reason, MultiLoopDriver? driver)
@@ -376,11 +401,18 @@ public sealed class RunHost : IDisposable
 		{
 			MarkPlayerDeathFatalIfObserved();
 			StopInDutyMovementAfterDutyExit();
+			_context.Grips.Capture(_context);
 			_attachedScenario.Update(framework);
 			_lastStatus = _context.StatusLine ?? string.Empty;
 			_lastStatusIsError = _context.StatusIsError;
 			if (_context.Duty.IsInDuty && _context.EntryReadyForDuty && !_context.StatusIsError)
 			{
+				int floor = _context.Duty.Floor;
+				if (floor > 0 && !_context.Duty.IsTransitioning && _context.Duty.DungeonId == _context.FarmingPlan?.DungeonId)
+				{
+					if (_firstFloor == 0) _firstFloor = floor;
+					_highestFloor = Math.Max(_highestFloor, floor);
+				}
 				UpdateControllers(framework);
 			}
 			else
@@ -527,7 +559,7 @@ public sealed class RunHost : IDisposable
 		}
 		catch (Exception ex)
 		{
-			Service.Log.Error($"[RunHost] FSD update error: {ex}");
+			Service.Log.Error($"[RunHost] DDH update error: {ex}");
 			StopFsd("update-exception", new
 			{
 				error = ex.ToString()
@@ -661,7 +693,7 @@ public sealed class RunHost : IDisposable
 			{
 				o.LeaveMode = LeaveMode.Immediate;
 			});
-			_context.StatusLine = (farmingPlan.Mode == FarmingMode.SpeedLeveling ? $"攻略死亡；退本后清理本任务存档并从第 {farmingPlan.StartFloor} 层重开。" : "攻略死亡；退本后清理本任务存档并从第一层重开。");
+			_context.StatusLine = (farmingPlan.Mode == FarmingMode.SpeedLeveling || farmingPlan.SummitRush ? $"攻略死亡；退本后清理本任务存档并从第 {farmingPlan.StartFloor} 层重开。" : "攻略死亡；退本后清理本任务存档并从第一层重开。");
 			_floorController.CancelActiveMovement();
 			return;
 		}
@@ -1025,7 +1057,7 @@ public sealed class RunHost : IDisposable
 				{
 					o.LeaveMode = LeaveMode.Immediate;
 				});
-				context.StatusLine = (farmingPlan.Mode == FarmingMode.SpeedLeveling ? $"攻略失败；退本后从第 {farmingPlan.StartFloor} 层重开。" : "攻略失败；退本后从第一层重开。");
+				context.StatusLine = farmingPlan.IsTeam ? "组队攻略失败，退本并保留存档。" : (farmingPlan.Mode == FarmingMode.SpeedLeveling || farmingPlan.SummitRush ? $"攻略失败；退本后从第 {farmingPlan.StartFloor} 层重开。" : "攻略失败；退本后从第一层重开。");
 				_floorController.CancelActiveMovement();
 				return;
 			}

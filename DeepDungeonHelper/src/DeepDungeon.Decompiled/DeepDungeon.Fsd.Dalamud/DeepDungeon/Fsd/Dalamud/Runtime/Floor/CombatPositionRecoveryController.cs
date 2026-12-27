@@ -201,6 +201,42 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		return CombatPullRecoveryState.ShouldExcludeBlockedAggro(false, blockedAggroId, hasAlternative);
 	}
 
+	// CN Status marks 1092 and 1060 as permanent floor effects.
+	internal static bool IsTemporaryActionLock(uint id, float remaining) =>
+		remaining is > 0 and <= 120 &&
+		id is 5 or 4210 or 6 or 620 or 5188 or 7 or 1347 or 4470 or 439 or 1546 or 3502 or 4586;
+
+	private bool _trapLocked;
+	private bool HoldForTrap(NavigationSurface surface, DateTime now)
+	{
+		bool locked = false;
+		if (!context.Duty.IsBossFloor && Service.LocalPlayer is { IsDead: false } player)
+		{
+			foreach (var status in player.StatusList)
+			{
+				if (!IsTemporaryActionLock(status.StatusId, status.RemainingTime)) continue;
+				locked = true;
+				break;
+			}
+		}
+		if (!locked && !_trapLocked) return false;
+		if (locked && !_trapLocked)
+		{
+			// Releasing the combat override restores the normal mob floor (-7 m)
+			// without enabling offsets on ground jobs or changing user settings.
+			ReleaseCombatRaise();
+			_pullRecovery.CancelMotionKeepCooldowns();
+			CancelAttackPreservingLease(surface, _id);
+		}
+		_trapLocked = locked;
+		_lastUpdate = now;
+		_attackWindowStartedAt = _actionEvidenceWindowStartUtc = _lastActionEvidenceStepAtUtc = default;
+		_offsetRegionSearchStartedAtUtc = default;
+		_wasDriving = false;
+		ResetAttackRecoveryTimers(_id);
+		return locked;
+	}
+
 	internal void ObserveTargetEngagement(NavigationSurface surface)
 	{
 		if (!Service.Condition[ConditionFlag.InCombat] && _pullRecovery.HasTransientState)
@@ -229,6 +265,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_attackWindowStartedAt = default;
 			return;
 		}
+		if (HoldForTrap(surface, DateTime.UtcNow)) return;
 		bool? flag = EnemyChaseHelper.ReadAggro(_entityId);
 		if (!flag.HasValue)
 		{
@@ -284,6 +321,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			{
 				return NavOutcome.Pending;
 			}
+		}
+		if (HoldForTrap(surface, now))
+		{
+			_hp = target.CurrentHp;
+			return NavOutcome.Pending;
 		}
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
 		if (targetAggroed)

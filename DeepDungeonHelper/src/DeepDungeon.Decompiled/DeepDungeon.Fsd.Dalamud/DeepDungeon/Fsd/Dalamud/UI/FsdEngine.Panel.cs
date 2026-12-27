@@ -17,7 +17,11 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
-	public void DrawDeepDungeonFormalPanel() => DrawGuidePanel(Page.Combined);
+	public void DrawDeepDungeonFormalPanel()
+	{
+		using var colors = new GuideTheme.ColorScope();
+		DrawGuidePanel(Page.Combined);
+	}
 
 	private static Vector4 ActivityToneColor(FsdActivityTone tone)
 	{
@@ -25,7 +29,7 @@ internal partial class FsdEngine
 		{
 			FsdActivityTone.Error => Rgb(0x912e1b),
 			FsdActivityTone.Waiting or FsdActivityTone.Combat => Rgb(0x78430e),
-			FsdActivityTone.Muted => Rgb(0x665638),
+			FsdActivityTone.Muted => MutedText,
 			_ => Rgb(0x374327)
 		};
 		return tone switch
@@ -127,7 +131,7 @@ internal partial class FsdEngine
 		}
 		catch (Exception ex)
 		{
-			Vector4 col = new Vector4(1f, 0.4f, 0.4f, 1f);
+			Vector4 col = ErrorText;
 			ImU8String text4 = new ImU8String(25, 1);
 			text4.AppendLiteral("深宫界面错误：");
 			text4.AppendFormatted(ex.Message);

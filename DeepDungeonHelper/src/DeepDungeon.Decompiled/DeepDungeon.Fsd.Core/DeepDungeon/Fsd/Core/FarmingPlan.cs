@@ -8,7 +8,18 @@ namespace DeepDungeon.Fsd.Core;
 
 public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFloor, int TargetCycles, bool Infinite, bool BandedEnabled, bool OpenGold, bool OpenSilver, bool OpenBronze)
 {
-	public string DisplayName => Mode switch
+	public bool SummitRush { get; init; }
+	public bool PalaceSilverConfigured { get; init; }
+	public bool AllowPalaceSilver => DungeonId == 1 && Mode == FarmingMode.DeepProgression && !IsTeam;
+	public static int SummitEntry(uint dungeonId) => SpeedLevelingPolicy.GetEntryFloors(dungeonId)[^1];
+
+	public bool IsTeam => FixedParty.Enabled && Mode is FarmingMode.DeepProgression or FarmingMode.Hoard;
+	public bool TeamMember => IsTeam && FixedParty.Role == FixedPartyRole.Member;
+	public string TeamRoster { get; init; } = "";
+	public int MemberIndex { get; init; }
+	public int MemberCount { get; init; }
+
+	public string DisplayName => SummitRush ? "登顶速刷" : IsTeam ? (Mode == FarmingMode.Hoard ? "组队挖宝" : "组队登顶") : Mode switch
 	{
 		FarmingMode.Hoard => "挖宝藏", 
 		FarmingMode.Aetherpool => "强化／陶片", 
@@ -99,9 +110,12 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 	}
 
 	public static bool TryCreate(FarmingMode mode, SaveUse saveUse, int startFloor, int cycles, bool infinite, bool hoard, bool gold, bool silver, bool bronze, out FarmingPlan? plan, out string error, uint dungeonId = 4u)
+		=> TryCreateForRun(mode, saveUse, startFloor, cycles, infinite, hoard, gold, silver, bronze, out plan, out error, dungeonId, false);
+
+	public static bool TryCreateForRun(FarmingMode mode, SaveUse saveUse, int startFloor, int cycles, bool infinite, bool hoard, bool gold, bool silver, bool bronze, out FarmingPlan? plan, out string error, uint dungeonId, bool summitRush)
 	{
 		plan = null;
-		bool flag = (dungeonId == 1 || dungeonId == 2 || EurekaOrthosPolicy.IsEurekaOrthos(dungeonId) || dungeonId == 4) && startFloor == 1;
+		bool validStart = startFloor == (summitRush ? SummitEntry(dungeonId) : 1);
 		object obj;
 		if (!Enum.IsDefined(mode) || !Enum.IsDefined(saveUse))
 		{
@@ -111,9 +125,9 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		{
 			obj = "不支援此地宫。";
 		}
-		else if (dungeonId != 4 && mode != FarmingMode.DeepProgression && mode != FarmingMode.SpeedLeveling && mode != FarmingMode.Hoard && mode != FarmingMode.HoardDiscovery)
+		else if (summitRush && mode != FarmingMode.DeepProgression)
 		{
-			obj = "此地宫目前只支援挖宝、宝藏发现成就、死灵术士与速刷练级模式。";
+			obj = "登顶速刷只支持深层攻略。";
 		}
 		else if (mode == FarmingMode.SpeedLeveling && saveUse != SaveUse.Create)
 		{
@@ -139,9 +153,10 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		{
 			obj = "强化／陶片玩法至少选择银箱或铜箱。";
 		}
-		else if (FarmingTargetPolicy.IsValid(mode, new FarmingTargets(hoard, gold, silver, bronze)))
+		else if (FarmingTargetPolicy.IsValid(mode, new FarmingTargets(hoard, gold, silver, bronze))
+			|| (dungeonId == 1 && mode == FarmingMode.DeepProgression && !hoard && gold && !bronze))
 		{
-			if (mode == FarmingMode.DeepProgression && (saveUse != SaveUse.Create || !flag))
+			if (mode == FarmingMode.DeepProgression && (saveUse != SaveUse.Create || !validStart))
 			{
 				obj = "深层攻略起点与地宫设定不符。";
 			}
@@ -163,7 +178,8 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		}
 		plan = new FarmingPlan(mode, saveUse, (saveUse != SaveUse.Prepared) ? startFloor : 0, cycles, infinite, hoard, gold, silver, bronze)
 		{
-			DungeonId = dungeonId
+			DungeonId = dungeonId,
+			SummitRush = summitRush
 		};
 		return true;
 	}

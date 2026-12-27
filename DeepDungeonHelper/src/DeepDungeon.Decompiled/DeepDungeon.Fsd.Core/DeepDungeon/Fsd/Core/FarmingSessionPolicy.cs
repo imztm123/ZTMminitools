@@ -52,6 +52,8 @@ public static class FarmingSessionPolicy
 				: "紧急接手已停止；保留游戏内存档，未删除存档、未进入下一层。";
 			return new FarmingSessionDecision(CountCycle: false, result.EntryFloor, DeleteOwnedSave: false, RecoverFailure: false, message);
 		}
+		if (plan.IsTeam && (result.DutyFailed || result.Aborted || !result.DutyCompleted))
+			return new(false, result.EntryFloor, false, false, "组队探索未正常通关，停止并保留存档。");
 		bool deleteOwnedSave = EurekaOrthosPolicy.AllowsSaveDeletion(plan.DungeonId) && plan.SaveUse == SaveUse.Create;
 		if (plan.HoldOnFailure && (result.DutyFailed || result.Aborted))
 		{
@@ -92,7 +94,7 @@ public static class FarmingSessionPolicy
 			{
 				return new FarmingSessionDecision(CountCycle: false, result.EntryFloor + 10, DeleteOwnedSave: false, RecoverFailure: false, string.Empty);
 			}
-			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: true, RecoverFailure: false, string.Empty);
+			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: !plan.IsTeam, RecoverFailure: false, string.Empty);
 		}
 		if (plan.Mode == FarmingMode.SpeedLeveling)
 		{

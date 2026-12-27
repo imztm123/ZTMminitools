@@ -241,12 +241,12 @@ internal static class CommunityRunLogContract
 		}
 		if (!dateTimeOffset.HasValue || !dateTimeOffset2.HasValue || text != "controller-initialized" || text2 != "run-recorder-closing" || (!(text3 == "fsd-loop-complete") && !(text3 == "fsd-final-loop-complete")))
 		{
-			throw new InvalidDataException("Run log is not one completed FSD loop.");
+			throw new InvalidDataException("Run log is not one completed DDH loop.");
 		}
 		TimeSpan timeSpan = dateTimeOffset2.Value - dateTimeOffset.Value;
 		if (timeSpan <= TimeSpan.Zero || timeSpan > TimeSpan.FromHours(24))
 		{
-			throw new InvalidDataException("Completed FSD loop duration is outside the accepted range.");
+			throw new InvalidDataException("Completed DDH loop duration is outside the accepted range.");
 		}
 		return timeSpan;
 	}
@@ -257,7 +257,7 @@ internal static class CommunityRunLogContract
 		{
 			if (duration <= MinimumDuration)
 			{
-				throw new InvalidDataException("Completed FSD loop did not exceed 30 minutes.");
+				throw new InvalidDataException("Completed DDH loop did not exceed 30 minutes.");
 			}
 		}
 		else if (uploadReason != "unmatchedHoard")

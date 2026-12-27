@@ -60,6 +60,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	private readonly List<int> _rooms = new List<int>();
 
+	private int _blindCandidateCount;
+	private int _palantirCandidateCount;
+	private long? _missingMarkersSince;
+
 	private readonly PalantirProvider _palantir = new PalantirProvider();
 
 	private NormalFloorGraphSnapshot? _normalGraph;
@@ -136,6 +140,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	private string _lastHoardAbandonDecisionKey = string.Empty;
 
+	private readonly PassageObservationWindow _passageWindow = new();
+
 	private PassageGoal? _selectedPassage;
 
 	internal bool CommitProtected { get; set; }
@@ -192,6 +198,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	internal string? BlockedWorkReason { get; private set; }
 
+	internal bool WaitingForUnlock => _workPolicy.TreasureLeader && !_activity.PassageOpen
+		&& !_activity.InCombat && _routeResolved && _routeWork.Count == 0 && !Head.HasValue;
+
 	internal bool PassageSearchExhausted { get; private set; }
 
 	internal void SetHoardAbandonContext(bool hoardMode, bool normalMonsterFloor, bool playerAlive, bool inCombat, bool transitioning, bool evidenceValid, bool noActiveChestOperation)
@@ -238,6 +247,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		if (_navigationMap != map)
 		{
 			_navigationMap = map;
+			_passageWindow.Reset();
 			_observedPassageWork.Clear();
 			string[] array = (from pair in _failedWorkKeys
 				where pair.Value.Failure == FailureKind.Unreachable
@@ -420,7 +430,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		int localPlayerRoomIndex = RoomGraph.GetLocalPlayerRoomIndex(dd);
-		bool flag2 = _routeDirty || floor.Revision != _seenKnowledgeRevision || _knowledge.InventoryRevision != _seenInventoryRevision || evidence.Version != _seenEvidenceVersion || tickCount - _lastRebuildMs > 1500;
+		bool flag2 = _routeDirty || _activity.PassageOpen != _routePassageOpen || floor.Revision != _seenKnowledgeRevision || _knowledge.InventoryRevision != _seenInventoryRevision || evidence.Version != _seenEvidenceVersion || tickCount - _lastRebuildMs > 1500;
 		if (localPlayerRoomIndex >= 0 && localPlayerRoomIndex != _failureOriginRoom)
 		{
 			_failureOriginRoom = localPlayerRoomIndex;
@@ -536,6 +546,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				productive = _routeProductive,
 				passageOpen = _routePassageOpen,
 				resolved = _routeResolved,
+				blindCandidates = _blindCandidateCount,
+				palantirCandidates = _palantirCandidateCount,
+				palantirMarkers = _palantir.SourceCount,
 				profileAvailable = (_floorProfile?.Available ?? false),
 				unrankedSlots = (_model?.UnrankedSlotCount ?? 0),
 				probabilityAvailable = (_model?.ProbabilityAvailable ?? false)
@@ -624,6 +637,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		fk.EvidenceState = hoardEvidenceState;
 		List<(int, string, Vector3, float)> list = new List<(int, string, Vector3, float)>();
 		Dictionary<string, double> optionalProb = new Dictionary<string, double>();
+		_palantirCandidateCount = 0;
+		bool requestedPalantir = false;
 		if (floorWorkPolicy.SearchHoard && !fk.HoardAcquired && !fk.HoardChestRetry.HasResolvedOrExhausted && !exactHoardPosition.HasValue && hoardEvidenceState == HoardEvidenceState.BlindSearch)
 		{
 			if (modelAvailable)
@@ -670,13 +685,24 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 					{
 						continue;
 					}
+					if (!requestedPalantir)
+					{
+						requestedPalantir = true;
+						_palantir.RefreshForSearch();
+					}
 					foreach (Vector3 item4 in _palantir.GetCandidatePositionsForRoom(dd, room3))
 					{
+						_palantirCandidateCount++;
 						list.Add((room3, fk.GetProbeKey(room3, new RawWorldPosition(item4.X, item4.Y, item4.Z)), item4, 0f));
 					}
 				}
 			}
 		}
+		_blindCandidateCount = list.Count;
+		// Give a late initial sync a chance even if the party opens the gate early.
+		bool missingMarkers = requestedPalantir && list.Count == 0 && _palantir.SourceCount == 0;
+		_missingMarkersSince = missingMarkers ? _missingMarkersSince ?? Environment.TickCount64 : null;
+		bool awaitingMarkers = _missingMarkersSince is long since && Environment.TickCount64 - since < 6000;
 		List<(int Room, Vector3 Pos, string Purpose)> intel = new List<(int, Vector3, string)>();
 		if (!fk.HoardAcquired && !fk.HoardChestRetry.HasResolvedOrExhausted && (hoardEvidenceState == HoardEvidenceState.IntuitionWaitingForIndicator || hoardEvidenceState == HoardEvidenceState.IntuitionActiveUnconfirmed))
 		{
@@ -685,6 +711,13 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		if (floorWorkPolicy.HarvestChests)
 		{
 			AddIntel(RoomIntelPurpose.Discovery, excludeSpawn: false);
+		}
+		// When the catalog and Palantir have no points, scout for new evidence
+		// without taking chest or kill assignments from treasure members.
+		else if (!awaitingMarkers && !fk.HoardAcquired && !fk.HoardChestRetry.HasResolvedOrExhausted && !exactHoardPosition.HasValue
+			&& floorWorkPolicy.ScoutForHoard(_activity.PassageOpen, hoardEvidenceState == HoardEvidenceState.BlindSearch, list.Count > 0))
+		{
+			AddIntel(RoomIntelPurpose.Discovery, excludeSpawn: true);
 		}
 		bool flag2 = fk.HoardAcquired;
 		if (!flag2)
@@ -738,6 +771,30 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		list2.RemoveAll((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.ConfirmedChest && objectiveSite2.Chest == FloorChestKind.Banded && fk.HoardChestRetry.ShouldSuppressSite(objectiveSite2.Position));
 		bool flag5 = hoardEvidenceState == HoardEvidenceState.BlindSearch && list.Any(((int Room, string Key, Vector3 Pos, float P) candidate) => _failedWorkKeys.ContainsKey(candidate.Key) && !fk.IsProbeCompleted(candidate.Key));
+		if (floorWorkPolicy.ClearFirst(_activity.PassageOpen, _failedWorkKeys.ContainsKey("quota")))
+		{
+			// Reserve this member's rooms while they open the passage. The
+			// knowledge store keeps discovered chests for the later sweep.
+			list2.RemoveAll(site => site.Kind is ObjectiveSiteKind.RoomProbe or ObjectiveSiteKind.ConfirmedChest);
+		}
+		else if (floorWorkPolicy.MemberCount > 1)
+		{
+			// All clients use the same room ordering, independent of spawn path
+			// and local visibility. Live chest evidence often has no room yet.
+			int[] rooms = _rooms.OrderBy(r => r).ToArray();
+			list2.RemoveAll(site =>
+			{
+				if (site.Kind is not (ObjectiveSiteKind.RoomProbe or ObjectiveSiteKind.ConfirmedChest)) return false;
+				int room = site.RoomIndex >= 0 ? site.RoomIndex : dist.RoomOf(site.Position);
+				int rank = Array.IndexOf(rooms, room);
+				if (rank < 0 && site.Kind == ObjectiveSiteKind.ConfirmedChest && _anchors.Count > 0)
+				{
+					var nearest = _anchors.MinBy(a => Vector3.DistanceSquared(a.Pos, site.Position));
+					rank = Array.IndexOf(rooms, nearest.Room);
+				}
+				return !TeamPolicy.OwnsRoom(rank, rooms.Length, floorWorkPolicy.MemberIndex, floorWorkPolicy.MemberCount);
+			});
+		}
 		ExcludeFailedWork(list2, playerPos);
 		for (int num4 = 0; num4 < list2.Count; num4++)
 		{
@@ -1014,9 +1071,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			bool flag3 = (((uint)hoardEvidenceState <= 3u || hoardEvidenceState == HoardEvidenceState.IntuitionNoHoard) ? true : false);
 			flag2 = flag3;
 		}
-		bool flag9 = (flag2 | flag7) || (hoardEvidenceState == HoardEvidenceState.BlindSearch && num15 == 0);
+		bool flag9 = !awaitingMarkers && ((flag2 | flag7) || (hoardEvidenceState == HoardEvidenceState.BlindSearch && num15 == 0));
 		int num16 = list3.Count + list6.Count + num13;
-		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, _filter.HuntMobs, _failedWorkKeys.ContainsKey("quota")))
+		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, _filter.HuntMobs || inCombat, _failedWorkKeys.ContainsKey("quota")))
 		{
 			list2.Add(new ObjectiveSite(-1, ObjectiveSiteKind.Quota, -1, (ChasePositionProvider?.Invoke()).GetValueOrDefault(playerPos), ObjectiveSiteSource.RewardOf(ObjectiveSiteKind.Quota, FloorChestKind.Bronze), 10f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, "quota", 0uL));
 		}
@@ -1129,7 +1186,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				text2 = null;
 			}
 		}
-		string text3 = text2;
+		string text3 = awaitingMarkers ? "等待 Palantir 同步宝藏点位。" : text2;
 		if (text3 != BlockedWorkReason)
 		{
 			BlockedWorkReason = text3;
@@ -1593,6 +1650,14 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				}
 			}
 		}
+		// The object list can briefly lose the lamp when crossing rooms.
+		// Never carry a missing actor across floors or over positive removal evidence.
+		bool verifyingAbsence = FixedPartyRuntimeBridge.TeamSize > 1 && _activity.PassageOpen
+			&& _passageWindow.AwaitingConfirmation(list.Count, evidence.Available && evidence.ScannedObjectCount > 0,
+				evidence.RefreshSequence, Environment.TickCount64);
+		if (verifyingAbsence && Head is { Kind: ObjectiveSiteKind.Passage } prior
+			&& _selectedPassage is { } previous && previous.ActorId == prior.ActorId
+			&& !_failedWorkKeys.ContainsKey(previous.Key)) return previous;
 		long num3;
 		if (CommitProtected)
 		{
@@ -1624,7 +1689,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		PassageGoal? result = PassageGoalPolicy.Select(list, list2, (Vector3 point) => distance.Meters(player, point), (PassageGoal goal) => !_failedWorkKeys.ContainsKey(goal.Key) && !_observedPassageWork.Contains(goal.Key), committed);
-		if (result.HasValue || !_activity.PassageOpen || !evidence.Available || evidence.ScannedObjectCount == 0 || num == 0)
+		if (result.HasValue || verifyingAbsence || !_activity.PassageOpen || !evidence.Available || evidence.ScannedObjectCount == 0 || num == 0)
 		{
 			return result;
 		}

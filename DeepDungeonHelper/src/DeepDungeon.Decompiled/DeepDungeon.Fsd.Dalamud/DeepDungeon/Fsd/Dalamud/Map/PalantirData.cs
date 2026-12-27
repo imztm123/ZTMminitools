@@ -39,6 +39,16 @@ public static class PalantirData
 
 	private static readonly Dictionary<ushort, int> _validCountByTerritory = new Dictionary<ushort, int>();
 
+	private static int _revision;
+
+	internal static (int Revision, int Count) Snapshot(ushort territory)
+	{
+		lock (_lock)
+		{
+			return (_revision, _lastTerritory == territory ? _validCountByTerritory.GetValueOrDefault(territory) : 0);
+		}
+	}
+
 	private static ushort _lastTerritory;
 
 	private static bool _lastFetchSucceeded;
@@ -71,13 +81,15 @@ public static class PalantirData
 		lock (_lock)
 		{
 			ushort num = (_lastTerritory = (ushort)Service.ClientState.TerritoryType);
+			_revision++;
 			_lastFetchSucceeded = false;
 			if (TryFetchFromPalantir_NoLock(num, out List<Marker> markers, out PalantirTerritoryImportReport importReport))
 			{
-				SaveImportReport_NoLock(importReport);
 				_markersByTerritory[num] = markers;
 				_validCountByTerritory[num] = importReport.ValidMarkerCount;
 				_lastFetchSucceeded = importReport.ValidMarkerCount > 0;
+				// A diagnostic report write failure must not discard usable markers.
+				SaveImportReport_NoLock(importReport);
 				if (importReport.QuarantinedMarkerCount > 0)
 				{
 					Service.Log.Warning($"[PalantirData] Territory {num}: imported {importReport.SourceMarkerCount} source markers; {importReport.ValidMarkerCount} valid and {importReport.QuarantinedMarkerCount} explicitly quarantined. See {"DeepDungeonPalantirImport"}-{num}.json.");

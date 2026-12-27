@@ -23,6 +23,12 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 
 	public float MovementYSubtract { get; set; }
 
+	public float PresetHeight { get; set; } = -7f;
+
+	public int HeightKey { get; set; }
+
+	public int HeightModifiers { get; set; }
+
 	public bool AutoYAxisAdjustment { get; set; }
 
 	public bool MovementYDisableInParty { get; set; }
@@ -36,14 +42,14 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 
 	public FsdSettings Load()
 	{
-		return Fsd ?? throw new InvalidOperationException("Standalone FSD settings are missing.");
+		return Fsd ?? throw new InvalidOperationException("Standalone DDH settings are missing.");
 	}
 
 	public void Refresh(FsdSettings settings)
 	{
 		if (settings != Fsd)
 		{
-			throw new InvalidOperationException("Standalone FSD settings store received an unknown settings instance.");
+			throw new InvalidOperationException("Standalone DDH settings store received an unknown settings instance.");
 		}
 	}
 
@@ -51,7 +57,7 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 	{
 		if (settings != Fsd)
 		{
-			throw new InvalidOperationException("Standalone FSD settings store received an unknown settings instance.");
+			throw new InvalidOperationException("Standalone DDH settings store received an unknown settings instance.");
 		}
 		(_pluginInterface ?? throw new InvalidOperationException("Standalone configuration is not initialized.")).SavePluginConfig(this);
 	}

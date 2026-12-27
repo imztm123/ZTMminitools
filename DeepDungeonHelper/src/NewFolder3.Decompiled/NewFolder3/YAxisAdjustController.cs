@@ -47,6 +47,8 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private string _overlayLabel = string.Empty;
 
+	private bool _groundTeamJob;
+	private bool _rangedTeamJob;
 	private bool _inDeepDungeon;
 
 	private volatile float _appliedOffset;
@@ -60,7 +62,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		get
 		{
 			Hook<ZoneClient.Delegates.SendPacket> hook = _hook;
-			return hook != null && hook.IsEnabled
+			return !_groundTeamJob && hook != null && hook.IsEnabled
 				? TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, true)
 				: 0f;
 		}
@@ -78,6 +80,11 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		_inDeepDungeon = state.IsValid && state.IsInDeepDungeonTerritory && state.IsInDuty;
+		bool team = _inDeepDungeon && FixedPartyOffsetBridge.TeamActive;
+		bool rangedTeam = team && FixedPartyOffsetBridge.TeamRanged;
+		bool roleChanged = rangedTeam != _rangedTeamJob || (team && !rangedTeam) != _groundTeamJob;
+		_groundTeamJob = team && !rangedTeam;
+		_rangedTeamJob = rangedTeam;
 		ExpireTemporaryZeroOffsetIfNeeded(DateTime.UtcNow);
 		if (_temporaryZeroOffsetActive)
 		{
@@ -85,10 +92,10 @@ internal sealed class YAxisAdjustController : IDisposable
 			RefreshAppliedOffset();
 			return;
 		}
-		if (state.IsValid && !state.IsTransitioning && state.Revision != _lastPolicyRevision)
+		if (state.IsValid && !state.IsTransitioning && (roleChanged || state.Revision != _lastPolicyRevision))
 		{
 			_lastPolicyRevision = state.Revision;
-			if (_configuration.AutoYAxisAdjustment)
+			if (_configuration.AutoYAxisAdjustment && !_groundTeamJob)
 			{
 				float? num = DeepDungeonFloorClassifier.AutomaticYOffset(in state);
 				if (num.HasValue)
@@ -96,7 +103,7 @@ internal sealed class YAxisAdjustController : IDisposable
 					float num2 = num.GetValueOrDefault();
 					bool fixedPartyOverride = _configuration.Fsd.Farming.Mode == FarmingMode.SpeedLeveling
 						&& _configuration.Fsd.Farming.SpeedLevelingFixedPartyEnabled;
-					if (num2 != 0f && _configuration.MovementYDisableInParty && _party.Length > 1 && !fixedPartyOverride)
+					if (num2 != 0f && _configuration.MovementYDisableInParty && _party.Length > 1 && !fixedPartyOverride && !_rangedTeamJob)
 					{
 						num2 = 0f;
 					}
@@ -188,7 +195,7 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private unsafe void UpdateHookState()
 	{
-		float effective = TemporaryOffsetLeaseSet.ComputeEffectiveOffset(_configuration.MovementYSubtract, _temporaryZeroLeases);
+		float effective = _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeEffectiveOffset(_configuration.MovementYSubtract, _temporaryZeroLeases);
 		if (Math.Abs(effective) <= 0.0001f)
 		{
 			_hook?.Dispose();
@@ -224,7 +231,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	private void RefreshAppliedOffset()
 	{
 		Hook<ZoneClient.Delegates.SendPacket>? hook = _hook;
-		_appliedOffset = TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, hook != null && hook.IsEnabled);
+		_appliedOffset = _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, hook != null && hook.IsEnabled);
 	}
 
 	private unsafe bool OnSendPacket(ZoneClient* client, nint packet, uint a3, uint a4, bool prioritize)
@@ -268,8 +275,80 @@ internal sealed class YAxisAdjustController : IDisposable
 		if (persist) _configuration.Save(_configuration.Fsd);
 	}
 
+	private int _captureFrame = -10;
+
+	private static int Modifiers()
+	{
+		var io = ImGui.GetIO();
+		return (io.KeyCtrl ? 1 : 0) | (io.KeyShift ? 2 : 0) | (io.KeyAlt ? 4 : 0);
+	}
+
+	private static bool Bindable(ImGuiKey key) =>
+		key is >= ImGuiKey.LeftArrow and <= ImGuiKey.Delete or >= ImGuiKey.Key0 and <= ImGuiKey.GraveAccent
+			or >= ImGuiKey.Keypad0 and <= ImGuiKey.KeypadEqual;
+
+	private static string KeyLabel(ImGuiKey key, int mods)
+	{
+		if (!Bindable(key)) return "点击绑定";
+		string name = key.ToString();
+		if (key is >= ImGuiKey.Key0 and <= ImGuiKey.Key9) name = name[3..];
+		return ((mods & 1) != 0 ? "Ctrl+" : "") + ((mods & 2) != 0 ? "Shift+" : "") +
+			((mods & 4) != 0 ? "Alt+" : "") + name;
+	}
+
+	private void DrawHeightBinding(float width, float em)
+	{
+		if (width >= 36 * em) ImGui.SameLine();
+		ImGui.TextUnformatted("快捷偏移");
+		ImGui.SameLine();
+		float height = _configuration.PresetHeight;
+		ImGui.SetNextItemWidth(em * 4.8f);
+		if (ImGui.InputFloat("米##presetY", ref height, 0, 0, "%.1f") && float.IsFinite(height))
+		{
+			_configuration.PresetHeight = Math.Clamp(height, -15f, 15f);
+			_configuration.Save(_configuration.Fsd);
+		}
+		ImGui.SameLine();
+		int frame = ImGui.GetFrameCount();
+		bool capture = frame - _captureFrame <= 1;
+		string label = capture ? "请按键…" : KeyLabel((ImGuiKey)_configuration.HeightKey, _configuration.HeightModifiers);
+		if (ImGui.Button(label + "###heightBind")) capture = !capture;
+		if (ImGui.IsItemHovered()) ImGui.SetTooltip("支持组合键，Esc 取消，右键解除绑定");
+		if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+		{
+			_configuration.HeightKey = _configuration.HeightModifiers = 0;
+			_configuration.Save(_configuration.Fsd);
+			capture = false;
+		}
+		if (capture && ImGui.IsKeyPressed(ImGuiKey.Escape, false)) capture = false;
+		if (capture)
+		{
+			for (var key = ImGuiKey.LeftArrow; key <= ImGuiKey.KeypadEqual; key++)
+			{
+				if (!Bindable(key) || !ImGui.IsKeyPressed(key, false)) continue;
+				_configuration.HeightKey = (int)key;
+				_configuration.HeightModifiers = Modifiers();
+				_configuration.Save(_configuration.Fsd);
+				capture = false;
+				break;
+			}
+		}
+		_captureFrame = capture ? frame : -10;
+	}
+
+	private void CheckHeightBinding()
+	{
+		var key = (ImGuiKey)_configuration.HeightKey;
+		if (!Bindable(key) || ImGui.GetFrameCount() - _captureFrame <= 1 ||
+			ImGui.GetIO().WantTextInput || ImGui.IsAnyItemActive() || !ImGui.IsKeyPressed(key, false)
+			|| Modifiers() != _configuration.HeightModifiers || _objects.LocalPlayer == null
+			|| !float.IsFinite(_configuration.PresetHeight)) return;
+		SetOffset(_configuration.PresetHeight, persist: true);
+	}
+
 	public void DrawOverlay()
 	{
+		if (!_disposed) CheckHeightBinding();
 		float movementYSubtract = ActualYOffset;
 		if (_disposed || !YAxisOverlayPolicy.ShouldDraw(movementYSubtract, _inDeepDungeon, _temporaryZeroOffsetActive))
 		{
@@ -341,6 +420,7 @@ internal sealed class YAxisAdjustController : IDisposable
 			_lastPolicyRevision = -1L;
 			_configuration.Save(_configuration.Fsd);
 		}
+		DrawHeightBinding(width, em);
 		ImGui.BeginDisabled(!v2);
 		ImGui.Indent();
 		drawIcon(17);
@@ -365,6 +445,8 @@ internal sealed class YAxisAdjustController : IDisposable
 		}
 		ImGui.Indent();
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
+		ImGui.TextWrapped("请先开启「进入深宫时自动设置偏移」，「灵活动态偏移」才会生效。");
+		ImGui.TextWrapped("挑战正统优雷卡（U 宫）时务必同时开启这两项，否则探索可能无法正常运行。");
 		ImGui.TextWrapped("关闭（默认）：严格锁定当前偏移（如 -7），仅找当前偏移可打的怪与可开的箱子，战斗与开箱均不上浮。");
 		ImGui.TextWrapped("开启：先确认全图已无当前偏移可打的怪再上浮拉仇恨；开箱前确认当前房间及 9.5m 内无怪再上浮开箱。");
 		ImGui.PopStyleColor();

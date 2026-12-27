@@ -11,6 +11,14 @@ internal static class FloorWorkPolicyBuilder
 {
 	internal static FloorWorkPolicy Build(FarmingPlan? plan, RunOptions options)
 	{
+		if (plan?.IsTeam == true)
+		{
+			if (plan.Mode == FarmingMode.Hoard)
+				return plan.TeamMember
+					? new(false, false, true, true, true, true, false, plan.MemberIndex, plan.MemberCount)
+					: new(true, false, false, false, false, false, false, TreasureLeader: true);
+			return new(false, false, false, !plan.TeamMember, !plan.TeamMember, false, false);
+		}
 		FarmingMode farmingMode = plan?.Mode ?? FarmingMode.Hoard;
 		bool discoveryOnly = farmingMode == FarmingMode.HoardDiscovery || options.DiscoveryOnly;
 		bool openGold = !discoveryOnly && options.OpenGold;

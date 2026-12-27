@@ -6,6 +6,7 @@ using System.Reflection;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
+using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Xunit;
@@ -14,6 +15,25 @@ namespace FsdInteractionChecks;
 
 public sealed unsafe class PriorityAggroTests
 {
+	[Fact]
+	public void ForgivenDoubtIsNeverPulledByAnyModeInPilgrimsTraverse71To80()
+	{
+		foreach (var mode in Enum.GetValues<FarmingMode>())
+		{
+			for (int floor = 71; floor <= 80; floor++)
+			{
+				Assert.False(MobPullPolicy.CanInitiate(mode, 4, floor, 14200));
+				Assert.Equal(AggroThreat.Lethal, PriorityAggroTargeting.Classify(4, floor, 14200));
+			}
+			Assert.True(MobPullPolicy.CanInitiate(mode, 4, 70, 14200));
+			Assert.True(MobPullPolicy.CanInitiate(mode, 4, 81, 14200));
+			Assert.True(MobPullPolicy.CanInitiate(mode, 3, 76, 14200));
+			Assert.True(MobPullPolicy.CanInitiate(mode, 4, 76, 14199));
+		}
+		Assert.Equal(AggroThreat.Normal, PriorityAggroTargeting.Classify(4, 81, 14200));
+		Assert.Equal(AggroThreat.Normal, PriorityAggroTargeting.Classify(3, 76, 14200));
+	}
+
 	[Theory]
 	[InlineData(1, 6, 4981)]
 	[InlineData(1, 109, 5366)]
@@ -21,6 +41,8 @@ public sealed unsafe class PriorityAggroTests
 	[InlineData(3, 69, 12195)]
 	[InlineData(3, 79, 12205)]
 	[InlineData(4, 65, 14180)]
+	[InlineData(4, 71, 14200)]
+	[InlineData(4, 79, 14200)]
 	public void Instant_kill_beats_normal_even_at_full_hp(uint dungeon, int floor, uint name)
 	{
 		var ordinary = Mob(1);
@@ -58,6 +80,7 @@ public sealed unsafe class PriorityAggroTests
 	[Theory]
 	[InlineData(3, 93, 12229, 12223)]
 	[InlineData(4, 68, 14180, 14180)]
+	[InlineData(4, 76, 14200, 14200)]
 	public void Only_enmity_list_members_compete_by_current_hp_with_stable_ties(uint dungeon, int floor, uint name1, uint name2)
 	{
 		var unpulled = Mob(name1, 1);

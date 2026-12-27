@@ -37,6 +37,10 @@ public static class FarmingTargetPolicy
 		return true;
 	}
 
+	public static FarmingTargets Constrain(FarmingMode mode, in FarmingTargets targets, bool allowPalaceSilver) =>
+		allowPalaceSilver && mode == FarmingMode.DeepProgression
+			? new(false, true, targets.Silver, false) : Constrain(mode, targets);
+
 	public static FarmingTargets Constrain(FarmingMode mode, in FarmingTargets targets)
 	{
 		return mode switch

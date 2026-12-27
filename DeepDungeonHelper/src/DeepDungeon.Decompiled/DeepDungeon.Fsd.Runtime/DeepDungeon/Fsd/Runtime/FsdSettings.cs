@@ -9,6 +9,16 @@ public sealed class FsdSettings
 {
 	public string UiThemeId { get; set; } = "starlight-gold";
 
+	public bool DesktopOverlayEnabled { get; set; }
+	public bool DesktopBackgroundOnly { get; set; } = true;
+	public bool DesktopRunningOnly { get; set; } = true;
+	public bool DesktopClickThrough { get; set; }
+	public bool DesktopShowTime { get; set; } = true;
+	public bool DesktopShowRate { get; set; } = true;
+	public int DesktopOpacity { get; set; } = 85;
+	public int? DesktopX { get; set; }
+	public int? DesktopY { get; set; }
+
 	public bool UseFixedUiTheme { get; set; }
 
 	[JsonIgnore]
@@ -17,6 +27,15 @@ public sealed class FsdSettings
 	public FarmingSettings Farming { get; set; } = new FarmingSettings();
 
 	public FsdRotationSettings Rotation { get; set; } = new FsdRotationSettings();
+
+	public bool AutoExchangeGrips { get; set; }
+
+	private int _gripReserve = 50;
+	public int GripReserve
+	{
+		get => _gripReserve;
+		set => _gripReserve = Math.Clamp(value, 0, 99);
+	}
 
 	public bool AutoUseRecoveryPotion { get; set; }
 
@@ -31,6 +50,22 @@ public sealed class FsdSettings
 		get => _genericRecoveryPotionItemId;
 		set => _genericRecoveryPotionItemId = GenericRecoveryPotionCatalog.NormalizeGenericRecoveryPotionItemId(value);
 	}
+
+	public bool AutoUseFood { get; set; }
+
+	public uint FoodItemId { get; set; }
+
+	public bool FoodIsHq { get; set; }
+
+	public bool ShowRunSummary { get; set; }
+	public bool AutoShowRunSummary { get; set; } = true;
+	public bool SuppressBackgroundSummary { get; set; } = true;
+
+	public bool WarnDedicatedPotion { get; set; }
+	public bool WarnGenericPotion { get; set; }
+	public int DedicatedPotionMinimum { get; set; } = 10;
+	public int GenericPotionMinimum { get; set; } = 25;
+	public bool StopWhenPotionsEmpty { get; set; }
 
 	public int GenericRecoveryPotionHpThresholdPercent { get; set; } = 75;
 
@@ -166,19 +201,19 @@ public sealed class FsdSettings
 		ArgumentNullException.ThrowIfNull(store, "store");
 		if (_store != null && _store != store)
 		{
-			throw new InvalidOperationException("FSD settings are already attached to a different store.");
+			throw new InvalidOperationException("DDH settings are already attached to a different store.");
 		}
 		_store = store;
 	}
 
 	public void Refresh()
 	{
-		(_store ?? throw new InvalidOperationException("FSD settings store is not attached.")).Refresh(this);
+		(_store ?? throw new InvalidOperationException("DDH settings store is not attached.")).Refresh(this);
 	}
 
 	public void Save()
 	{
 		FsdSettingsValidator.ValidateOrThrow(this);
-		(_store ?? throw new InvalidOperationException("FSD settings store is not attached.")).Save(this);
+		(_store ?? throw new InvalidOperationException("DDH settings store is not attached.")).Save(this);
 	}
 }

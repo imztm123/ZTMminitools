@@ -23,7 +23,8 @@ internal readonly record struct FloorNoProgressConditions(
 	bool Navigating,
 	bool ActiveChestOperation,
 	bool EvidenceValid,
-	int RoomIndex)
+	int RoomIndex,
+	bool WaitingForUnlock = false)
 {
 	internal bool Eligible =>
 		FloorActive
@@ -48,6 +49,8 @@ internal sealed class FloorNoProgressWatchdog
 
 	private int _roomIndex = -1;
 
+	private bool _waitingForUnlock;
+
 	private bool _eligible;
 
 	private bool _recalculated;
@@ -67,8 +70,9 @@ internal sealed class FloorNoProgressWatchdog
 			_roomIndex = conditions.RoomIndex;
 			return FloorNoProgressAction.None;
 		}
-		if (!_eligible || _roomIndex != conditions.RoomIndex)
+		if (!_eligible || _roomIndex != conditions.RoomIndex || _waitingForUnlock != conditions.WaitingForUnlock)
 		{
+			_waitingForUnlock = conditions.WaitingForUnlock;
 			_eligible = true;
 			_idleSinceUtc = nowUtc;
 			_roomIndex = conditions.RoomIndex;
@@ -76,7 +80,7 @@ internal sealed class FloorNoProgressWatchdog
 			_stopped = false;
 		}
 		double elapsed = (nowUtc - _idleSinceUtc).TotalSeconds;
-		if (elapsed >= StopSeconds && !_stopped)
+		if (elapsed >= (_waitingForUnlock ? 180.0 : StopSeconds) && !_stopped)
 		{
 			_stopped = true;
 			return FloorNoProgressAction.Stop;

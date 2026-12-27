@@ -59,6 +59,10 @@ internal sealed class CoordPipeline
 
 	private FloorObjectiveKind _selectedObjective;
 
+	internal ExitPassageOp PassageOperation => _objectiveOp as ExitPassageOp;
+
+	internal string PassageProblem => PassageOperation?.PartyProblem ?? (_objectiveOp as SiteWorkOp)?.PassageProblem;
+
 	internal bool ChestInteractionProtected => _objectiveOp is OpenChestOp openChest && openChest.ProtectsCommit;
 
 	internal FloorObjectiveKind CurrentObjective => _objectiveOp?.Objective ?? FloorObjectiveKind.None;
@@ -253,6 +257,10 @@ internal sealed class CoordPipeline
 				opState = opState,
 				pos = pos2,
 				head = headText,
+				movementCommand = floorOperation?.Claim.Verb?.GetType().Name,
+				movementOutcome = outcome.ToString(),
+				partySize = FixedPartyRuntimeBridge.TeamSize,
+				leaderWaitOutside = FixedPartyRuntimeBridge.LeaderWaitOutside,
 				navFailure = native.LastNavFailure,
 				mechanicEngaged = planForHazards,
 				maskedSec = _objectiveMaskedSec,

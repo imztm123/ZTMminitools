@@ -36,7 +36,7 @@ public sealed class FsdExecutionLease : IDisposable
 		{
 			if (!_semaphore.WaitOne(0))
 			{
-				throw new InvalidOperationException("FSD execution is already owned by another plugin. Requested owner: " + _ownerIdentity + ".");
+				throw new InvalidOperationException("DDH execution is already owned by another plugin. Requested owner: " + _ownerIdentity + ".");
 			}
 			_held = true;
 		}

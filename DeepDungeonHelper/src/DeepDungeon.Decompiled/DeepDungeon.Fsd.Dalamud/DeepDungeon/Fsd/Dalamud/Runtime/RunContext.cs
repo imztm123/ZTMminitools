@@ -18,6 +18,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
 public sealed class RunContext : IDisposable
 {
+	internal readonly Entry.GripExchangeController Grips = new();
+
 	public readonly FsdSettings Configuration;
 
 	public readonly IEncounterSource Encounters;
@@ -141,6 +143,8 @@ public sealed class RunContext : IDisposable
 		ChestInteraction = new FsdChestInteraction(configuration, RunOptions);
 	}
 
+	internal bool TeamTreasureLeader => FarmingPlan is { IsTeam: true, TeamMember: false, Mode: FarmingMode.Hoard };
+
 	internal bool IsPullExcluded(IBattleChara target)
 	{
 		return !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, target.Name?.TextValue);
@@ -148,7 +152,7 @@ public sealed class RunContext : IDisposable
 
 	internal bool IsNewCombatTargetAllowed(IBattleChara target)
 	{
-		if (IsPullExcluded(target))
+		if ((TeamTreasureLeader && !Duty.IsBossFloor) || IsPullExcluded(target))
 		{
 			return EnemyChaseHelper.IsAggroedToPlayer(target.GameObjectId);
 		}
@@ -182,6 +186,7 @@ public sealed class RunContext : IDisposable
 		Cancel();
 		try
 		{
+			Grips.Dispose();
 			(Navigator as IDisposable)?.Dispose();
 		}
 		catch (Exception value)

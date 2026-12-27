@@ -92,7 +92,7 @@ internal sealed class GenericRecoveryPotionHelper
 		return false;
 	}
 
-	private static bool IsBlockedState()
+	internal static bool IsBlockedState()
 	{
 		return Service.Condition[ConditionFlag.BetweenAreas] || Service.Condition[ConditionFlag.BetweenAreas51] || Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent] || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Service.Condition[ConditionFlag.WatchingCutscene78] || Service.Condition[ConditionFlag.Casting] || Service.Condition[ConditionFlag.Unconscious] || Service.Condition[ConditionFlag.Mounted];
 	}

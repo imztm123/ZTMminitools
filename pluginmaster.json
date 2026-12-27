@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.9.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.9.zip",
-        "LastUpdate": "1798292446",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.0.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.0.zip",
+        "LastUpdate": "1798353993",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.2.9",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.2.9.zip",
-        "Changelog": "四宫新增仇恨目标优先级。已进入自身仇恨列表的怪物中，优先处理秒杀及条件即死怪，其次处理远程怪，同类优先剩余血量最低的目标。没有符合条件的目标时按原流程清怪。保留原有主动拉怪限制与首领机制。",
+        "AssemblyVersion": "1.0.3.0",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.0.zip",
+        "Changelog": "新增组队登顶、组队挖宝、登顶速刷、四宫强化／陶片、自动兑换聚魔柄、自动进食及恢复药库存提醒。新增探索结算与历史记录、桌面悬浮窗、微信远程通知。优化组队同步、传送点、战斗选怪、偏移与主题显示。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

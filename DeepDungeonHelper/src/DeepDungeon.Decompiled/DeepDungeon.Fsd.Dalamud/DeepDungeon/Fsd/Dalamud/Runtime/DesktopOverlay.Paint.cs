@@ -1,0 +1,130 @@
+#nullable enable
+using System;
+using System.Runtime.InteropServices;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime;
+
+internal sealed partial class DesktopOverlay
+{
+	private readonly record struct Palette(int Outline, int Header, int Body, int Footer,
+		int Text, int Label, int Accent, int Divider, int Error);
+
+	private void Paint(nint target, DesktopFrame f)
+	{
+		nint dc = CreateCompatibleDC(target);
+		if (dc == 0) return;
+		nint bitmap = CreateCompatibleBitmap(target, W, H);
+		if (bitmap == 0) { DeleteDC(dc); return; }
+		nint old = SelectObject(dc, bitmap);
+		try
+		{
+			Render(dc, f);
+			BitBlt(target, 0, 0, W, H, dc, 0, 0, 0x00CC0020);
+		}
+		finally
+		{
+			SelectObject(dc, old);
+			DeleteObject(bitmap);
+			DeleteDC(dc);
+		}
+	}
+
+	private void Render(nint dc, DesktopFrame f)
+	{
+		bool block = f.Theme == GuideTheme.BlockId, wild = f.Theme == GuideTheme.PaperId;
+		Palette c = block ? new(0x242921,0xC3CBC1,0xDEE2D8,0xC8CEC2,0x172019,0x394439,0x225720,0x899285,0x951A15)
+			: wild ? new(0x221A10,0xD9BF8C,0xF2E6C9,0xE4D0A5,0x231A11,0x584224,0x743814,0xAF9262,0x991E12)
+			: new(0xB8A274,0x2D3155,0x181C35,0x242844,0xFFF8E6,0xC5CBE4,0xFFDC84,0x485071,0xFF8279);
+		static uint Color(int rgb) => (uint)((rgb >> 16) | (rgb & 0xff00) | ((rgb & 255) << 16));
+		void Box(int x, int y, int width, int height, int rgb)
+		{
+			var rect = new Rect(Scale(x), Scale(y), Scale(x + width), Scale(y + height));
+			SetDCBrushColor(dc, Color(rgb));
+			FillRect(dc, ref rect, GetStockObject(18)); // DC_BRUSH
+		}
+		void Text(string value, int x, int y, int width, int height, int size, int color, int align = 0, bool bold = false)
+		{
+			var rect = new Rect(Scale(x), Scale(y), Scale(x + width), Scale(y + height));
+			var font = CreateFontW(-Scale(size), 0, 0, 0, bold ? 700 : 400, 0, 0, 0, 1, 0, 0, 4, 0, "Microsoft YaHei UI");
+			if (font == 0) return;
+			var prev = SelectObject(dc, font);
+			try
+			{
+				SetTextColor(dc, Color(color));
+				DrawTextW(dc, value, -1, ref rect, (uint)(0x8024 | 0x800 | align)); // ellipsis, single line, vertically centered
+			}
+			finally { SelectObject(dc, prev); DeleteObject(font); }
+		}
+		SetBkMode(dc, 1);
+		int h = f.Height;
+		Box(0, 0, Width, h, c.Outline);
+		Box(2, 2, Width - 4, h - 4, c.Body);
+		Box(2, 2, Width - 4, 30, c.Header);
+		Box(2, 32, Width - 4, 1, c.Divider);
+		if (block)
+		{
+			Box(2, 2, Width - 4, 2, 0xF3F5E9);
+			Box(2, 2, 2, h - 4, 0xF3F5E9);
+			Box(Width-4, 4, 2, h-6, c.Divider);
+			Box(4, h-4, Width-8, 2, c.Divider);
+		}
+		else if (wild)
+		{
+			for (int x = 6; x < Width - 6; x += 5)
+			{
+				int d = x * 17 % 3;
+				Box(x, 2, 1, 2+d, c.Divider);
+				Box(x, 31+d, 5, 1, c.Outline);
+				Box(x, h-3-d, 3, d+1, c.Outline);
+			}
+		}
+		// Small brass-bound chest, drawn at the monitor's DPI.
+		const int ink = 0x281C17;
+		int metal = wild ? 0xE9C78B : 0xFFD77A;
+		Box(11, 9, 21, 17, ink);
+		Box(13, 11, 17, 13, wild ? 0x9B582A : block ? 0x9C591E : 0x7561A7);
+		Box(13, 11, 17, 2, metal);
+		Box(15, 13, 2, 11, metal);
+		Box(26, 13, 2, 11, metal);
+		Box(11, 16, 21, 2, ink);
+		Box(19, 15, 5, 6, ink);
+		Box(20, 16, 3, 4, metal);
+		if (!block && !wild) { Box(32, 5, 1, 7, metal); Box(29, 8, 7, 1, metal); }
+		Text(f.Area, 42, 2, 147, 30, 14, c.Text, 0, true);
+		Text(_stale ? "数据暂停刷新" : f.Status, 189, 2, 135, 30, 13, _stale || f.Error ? c.Error : c.Accent, 2, true);
+
+		void Metric(int x, string caption, int value)
+		{
+			Text(caption, x, 38, 104, 17, 12, c.Label, 1);
+			Text(value.ToString(), x, 53, 104, 25, 19, c.Accent, 1, true);
+		}
+		Metric(5, "获得宝藏", f.Found);
+		Metric(116, "跳过宝藏", f.Skipped);
+		Metric(227, "完成循环", f.Loops);
+		Box(112, 43, 1, 28, c.Divider);
+		Box(223, 43, 1, 28, c.Divider);
+		if (f.ShowTime || f.ShowRate)
+		{
+			Box(4, 81, Width - 8, 1, c.Divider);
+			Box(4, 82, Width - 8, 26, c.Footer);
+			bool both = f.ShowTime && f.ShowRate;
+			if (f.ShowTime) Text("有效时长  " + f.Duration, 13, 82, both ? 155 : 310, 26, 13, c.Text, both ? 0 : 1);
+			if (f.ShowRate) Text("效率  " + f.Rate + " 个/小时", both ? 168 : 13, 82, both ? 155 : 310, 26, 13, c.Text, both ? 2 : 1);
+		}
+	}
+
+	private const string Gdi = "gdi32.dll";
+	[DllImport(Gdi)] private static extern nint CreateCompatibleDC(nint hdc);
+	[DllImport(Gdi)] private static extern nint CreateCompatibleBitmap(nint hdc, int w, int h);
+	[DllImport(Gdi)] private static extern nint SelectObject(nint hdc, nint value);
+	[DllImport(Gdi)] private static extern nint GetStockObject(int index);
+	[DllImport(Gdi)] private static extern bool DeleteObject(nint value);
+	[DllImport(Gdi)] private static extern bool DeleteDC(nint hdc);
+	[DllImport(Gdi)] private static extern bool BitBlt(nint dst, int x, int y, int w, int h, nint src, int srcX, int srcY, uint rop);
+	[DllImport(Gdi)] private static extern int SetBkMode(nint hdc, int mode);
+	[DllImport(Gdi)] private static extern uint SetTextColor(nint hdc, uint color);
+	[DllImport(Gdi)] private static extern uint SetDCBrushColor(nint hdc, uint color);
+	[DllImport(Gdi, CharSet = CharSet.Unicode)] private static extern nint CreateFontW(int height, int width, int angle, int orientation, int weight, uint italic, uint underline, uint strike, uint charset, uint output, uint clip, uint quality, uint family, string name);
+	[DllImport(User)] private static extern int FillRect(nint hdc, ref Rect rect, nint brush);
+	[DllImport(User, CharSet = CharSet.Unicode)] private static extern int DrawTextW(nint hdc, string text, int length, ref Rect rect, uint format);
+}

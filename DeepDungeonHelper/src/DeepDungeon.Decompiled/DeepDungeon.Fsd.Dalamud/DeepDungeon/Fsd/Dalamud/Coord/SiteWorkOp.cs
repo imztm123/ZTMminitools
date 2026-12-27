@@ -29,6 +29,9 @@ internal sealed class SiteWorkOp : FloorOperation
 
 	private readonly Func<bool> _hoardAcquired;
 
+	private readonly PassageMovementGuard _passageMovement;
+	internal string PassageProblem { get; private set; }
+
 	private NavigateOp _nav;
 
 	private float _dwellSec;
@@ -56,6 +59,7 @@ internal sealed class SiteWorkOp : FloorOperation
 		_token = token;
 		_hoardAcquired = hoardAcquired;
 		ObjectiveSiteKind kind = site.Kind;
+		if (kind == ObjectiveSiteKind.PassageSearch) _passageMovement = new PassageMovementGuard();
 		_nav = new NavigateOp(site.Position, 10, 6, (kind == ObjectiveSiteKind.RoomProbe || kind == ObjectiveSiteKind.PassageSearch) ? RoomProbeRange.Radius : CandidateRange.Radius);
 	}
 
@@ -154,7 +158,19 @@ internal sealed class SiteWorkOp : FloorOperation
 		}
 		goto IL_0251;
 		IL_0251:
-		if (_nav.Tick(in facts, native, now, in authority) == OpStatus.Failed)
+		bool guardSearch = _passageMovement != null && FixedPartyRuntimeBridge.TeamSize > 1 && !flag2;
+		bool stalled = guardSearch && _passageMovement.Stalled(facts, native, authority, _site.Position, RoomProbeRange.Radius);
+		bool failed = !stalled && _nav.Tick(in facts, native, now, in authority) == OpStatus.Failed;
+		if (stalled || (guardSearch && failed && _nav.Failure == FailureKind.Unreachable))
+		{
+			native.CancelMovement();
+			_nav = new NavigateOp(_site.Position, 10, 6, RoomProbeRange.Radius);
+			if (_passageMovement.RegisterFailure())
+				PassageProblem = "探查出口时多次重算路线仍无法移动，请检查角色位置和寻路状态。";
+			Claim = MoveClaim.Hold(Priority);
+			return OpStatus.Running;
+		}
+		if (failed)
 		{
 			Failure = _nav.Failure;
 			return OpStatus.Failed;

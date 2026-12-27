@@ -26,11 +26,12 @@ internal sealed class FsdMiniWindow : Window
 		SizeCondition = ImGuiCond.FirstUseEver;
 	}
 
-	private int _windowColorCount;
+	private GuideTheme.ColorScope _windowColors;
 
 	public override void PreDraw()
 	{
-		_windowColorCount = GuideTheme.PushWindowColors();
+		_windowColors = new GuideTheme.ColorScope();
+		ImGui.SetNextWindowBgAlpha(1f);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 2f);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, GuideTheme.Light ? 0f : 10f);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 7));
@@ -39,7 +40,7 @@ internal sealed class FsdMiniWindow : Window
 	public override void PostDraw()
 	{
 		ImGui.PopStyleVar(3);
-		ImGui.PopStyleColor(_windowColorCount);
+		_windowColors.Dispose();
 	}
 
 	public override void Draw()

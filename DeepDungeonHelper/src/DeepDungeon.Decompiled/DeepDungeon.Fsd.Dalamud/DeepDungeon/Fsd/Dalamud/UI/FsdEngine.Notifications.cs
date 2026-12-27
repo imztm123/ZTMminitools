@@ -25,6 +25,12 @@ internal partial class FsdEngine
 	private void InitializeNotifications(FsdNotificationSettings? notificationSettings, Action? saveNotificationSettings)
 	{
 		_notificationSettings = notificationSettings ?? new FsdNotificationSettings();
+		_notificationSettings.Remote ??= new();
+		if (!Enum.IsDefined(_notificationSettings.Remote.Channel))
+		{
+			_notificationSettings.Remote.Channel = RemoteChannel.PushPlus;
+			_notificationSettings.Remote.Enabled = false;
+		}
 		_saveNotificationSettings = saveNotificationSettings;
 		_notificationController = new RunNotificationController(
 			_notificationSettings,
@@ -37,6 +43,7 @@ internal partial class FsdEngine
 	{
 		_notificationFlashTestPending = false;
 		_notificationFlashTestStatus = string.Empty;
+		ResetRemoteSender();
 		_notificationController?.Dispose();
 		_notificationController = null;
 	}
@@ -47,6 +54,8 @@ internal partial class FsdEngine
 		{
 			return;
 		}
+		if (_remoteRun.Stop(Remote, stopEvent.Kind) is { } kind)
+			QueueRemote(kind, stopEvent.Reason);
 		_notificationController?.NotifyStop(stopEvent.Kind, _activitySessionGeneration);
 	}
 
@@ -75,6 +84,7 @@ internal partial class FsdEngine
 		if (_notificationDeathEdge.Observe(isDead: true))
 		{
 			_notificationDeathSequence++;
+			_remoteRun.Death(Remote, _notificationDeathSequence);
 			_notificationController?.NotifyPlayerDeath(_activitySessionGeneration, _notificationDeathSequence);
 		}
 	}
@@ -122,6 +132,7 @@ internal partial class FsdEngine
 			_notificationSettings.NotifyOnPlayerDeath = notifyDeath;
 			SaveNotificationSettings();
 		}
+		DrawRemoteSettings();
 		if (ImGui.CollapsingHeader("提醒测试##fsdNotifyTest"))
 		{
 			if (ImGui.Button("试听提示音##fsdNotifyTestSound"))
@@ -138,6 +149,11 @@ internal partial class FsdEngine
 				_notificationFlashTestPending = true;
 				_notificationFlashTestDueUtc = DateTime.UtcNow.AddSeconds(3.0);
 				_notificationFlashTestStatus = "请在 3 秒内切到其他窗口…";
+			}
+			if (Remote.Enabled && ImGui.Button("发送测试消息"))
+			{
+				if (_remoteDraft.Length > 0) _remoteNotice = "请先保存输入的密钥。";
+				else QueueRemote();
 			}
 			if (!string.IsNullOrEmpty(_notificationFlashTestStatus))
 			{

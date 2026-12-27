@@ -24,14 +24,17 @@ public sealed class FixedPartyFeatureTests
 
 		settings.Farming.Mode = FarmingMode.DeepProgression;
 		settings.Farming.SpeedLevelingFixedPartyEnabled = true;
-		Assert.Throws<InvalidOperationException>(() => FsdSettingsValidator.ValidateOrThrow(settings));
+		settings.Farming.SpeedLevelingFixedPartyRole = (FixedPartyRole)99;
+		FsdSettingsValidator.ValidateOrThrow(settings);
+		Assert.Equal(FixedPartyOptions.Disabled, settings.Farming.PartyFor(settings.Farming.Mode));
 
 		settings.Farming.Mode = FarmingMode.SpeedLeveling;
+		Assert.Throws<InvalidOperationException>(() => FsdSettingsValidator.ValidateOrThrow(settings));
 		settings.Farming.SpeedLevelingFixedPartyRole = FixedPartyRole.Member;
 		FsdSettingsValidator.ValidateOrThrow(settings);
 		FarmingPlan plan = new FarmingPlan(FarmingMode.SpeedLeveling, SaveUse.Create, 1, 1, false, false, true, true, false)
 		{
-			FixedParty = new FixedPartyOptions(true, FixedPartyRole.Member)
+			FixedParty = settings.Farming.PartyFor(settings.Farming.Mode)
 		};
 		Assert.True(plan.FixedParty.Enabled);
 		Assert.Equal(FixedPartyRole.Member, plan.FixedParty.Role);

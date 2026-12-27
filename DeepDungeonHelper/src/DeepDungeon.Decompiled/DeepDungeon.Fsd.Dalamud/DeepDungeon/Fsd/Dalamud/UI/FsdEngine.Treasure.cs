@@ -18,16 +18,23 @@ internal partial class FsdEngine
 	{
 		Section("埋藏的宝藏");
 		bool num = _ddHost?.FsdActive ?? false;
-		FarmingMode farmingMode = (_configuration.Farming.Mode == FarmingMode.SpeedLeveling || _configuration.Farming.Mode == FarmingMode.Hoard || _configuration.Farming.Mode == FarmingMode.HoardDiscovery)
-			? _configuration.Farming.Mode
-			: ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = _configuration.Farming.Mode;
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		RunOptions obj = ((!num) ? null : _ddHost?.RunOptionsProvider?.Current);
 		bool v = obj?.BandedEnabled ?? (preferences.BandedEnabled == true);
 		bool v2 = obj?.OpenGold ?? preferences.OpenGold;
 		bool v3 = obj?.OpenSilver ?? preferences.OpenSilver;
 		bool v4 = obj?.OpenBronze ?? preferences.OpenBronze;
-		ImGui.BeginDisabled(ProgressionPauseLocked || num);
+		bool assigned = _configuration.Farming.TeamEnabled;
+		if (assigned)
+		{
+			var role = _configuration.Farming.PartyFor(farmingMode).Role;
+			(v, v2, v3, v4) = TeamPolicy.Targets(farmingMode, role);
+			if (farmingMode == FarmingMode.DeepProgression && role == FixedPartyRole.Member)
+				v2 = v3 = false;
+			ImGui.TextDisabled("组队模式按职责自动分配目标");
+		}
+		ImGui.BeginDisabled(ProgressionPauseLocked || num || assigned);
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksHoard(farmingMode));
 		DrawIcon(116);
 		bool flag = ImGui.Checkbox("探索埋藏的宝藏", ref v);
@@ -43,7 +50,7 @@ internal partial class FsdEngine
 		bool num2 = flag | ImGui.Checkbox("开启金宝箱", ref v2);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
-		ImGui.BeginDisabled(FarmingTargetPolicy.LocksSilverBronze(farmingMode) || (((farmingMode == FarmingMode.Aetherpool) & v3) && !v4));
+		ImGui.BeginDisabled((FarmingTargetPolicy.LocksSilverBronze(farmingMode) && !_configuration.Farming.AllowPalaceSilver(farmingMode)) || (((farmingMode == FarmingMode.Aetherpool) & v3) && !v4));
 		if (inline) ImGui.SameLine(start + third);
 		DrawIcon(25997);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(.8f, .9f, 1, 1));
@@ -88,6 +95,39 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		ImGui.TextWrapped("仅在开箱经常卡住或失败时开启。若未遇到此问题，请保持关闭。");
 		ImGui.EndDisabled();
+		DrawSummarySettings();
+		DrawGripExchange();
+	}
+
+	private void DrawGripExchange()
+	{
+		Section("聚魔装备兑换");
+		bool enabled = _configuration.AutoExchangeGrips;
+		if (ImGui.Checkbox("自动兑换聚魔柄##gripExchange", ref enabled))
+		{
+			_configuration.AutoExchangeGrips = enabled;
+			_configuration.Save();
+		}
+		if (!enabled) return;
+		int reserve = _configuration.GripReserve;
+		ImGui.SetNextItemWidth(Em * 10);
+		if (ImGui.InputInt("保留强化等级##gripReserve", ref reserve))
+		{
+			_configuration.GripReserve = reserve;
+			_configuration.Save();
+			reserve = _configuration.GripReserve;
+		}
+		ImGui.TextWrapped("四宫通用。退本后每次消耗武器和防具各 10 级，扣除后两项均不低于保留等级时才兑换。");
+		var flow = _ddHost?.Context?.Grips;
+		if (flow?.Levels is { } levels)
+		{
+			int count = flow.Available(reserve);
+			var after = levels.After(count);
+			ImGui.TextUnformatted($"武器 +{levels.Weapon}　防具 +{levels.Armor}　预计可兑换 {count} 个");
+			ImGui.TextDisabled($"预计兑换后　武器 +{after.Weapon}　防具 +{after.Armor}");
+			if (flow.Active) ImGui.TextColored(Gold, $"本轮已确认到账 {flow.Received} 个");
+		}
+		else ImGui.TextDisabled("等待本轮副本内的强化数据");
 	}
 
 	private void DrawIntuition()
@@ -99,6 +139,6 @@ internal partial class FsdEngine
 			_configuration.PreferSightOverIntuition = v5;
 			_configuration.Save();
 		}
-		ImGui.TextWrapped("开启：挖宝模式下获得「感知宝藏」且本层仍有宝藏机会时，会立刻自动使用；关闭：不在中途到手即用，仅保留进层初始化、房间收尾与金箱溢满时的常规触发。");
+		ImGui.TextWrapped("单人挖宝开启后，本层仍有宝藏机会时会立即使用「感知宝藏」。关闭后仅保留进层、房间收尾和金箱溢满时的常规触发。组队挖宝由队长到手即用，不受此开关影响。");
 	}
 }

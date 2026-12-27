@@ -6,6 +6,8 @@ namespace DeepDungeon.Fsd.Runtime;
 
 public sealed class FsdNotificationSettings
 {
+	public RemoteNotificationSettings Remote { get; set; } = new();
+
 	public bool PlaySound { get; set; }
 
 	public bool FlashTaskbarInBackground { get; set; }

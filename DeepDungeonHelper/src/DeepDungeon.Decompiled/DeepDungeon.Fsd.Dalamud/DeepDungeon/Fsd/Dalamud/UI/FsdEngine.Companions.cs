@@ -24,7 +24,11 @@ internal partial class FsdEngine
 		return i < 0 ? "自定义" : DisplayProviders[i];
 	}
 
-	public void DrawCompanionSettings() => DrawCompanions(true);
+	public void DrawCompanionSettings()
+	{
+		using var colors = new GuideTheme.ColorScope();
+		DrawCompanions(true);
+	}
 
 	private void DrawCompanions(bool includeStock)
 	{
@@ -146,12 +150,19 @@ internal partial class FsdEngine
 		}
 	}
 
+	private uint _stockGenericId;
+	private int? _stockGenericCount;
+
 	private void RefreshPotionStock(bool force = false)
 	{
-		if (!force && DateTime.UtcNow < _nextPotionStockCheck)
+		if (!force && _stockGenericId == _configuration.GenericRecoveryPotionItemId && DateTime.UtcNow < _nextPotionStockCheck)
 		{
 			return;
 		}
+		_stockGenericId = _configuration.GenericRecoveryPotionItemId;
+		_stockGenericCount = Service.LocalPlayer != null &&
+			DeepDungeonLootTracker.TryGetItemCount(_stockGenericId, false, out int nq, out _) &&
+			DeepDungeonLootTracker.TryGetItemCount(_stockGenericId, true, out int hq, out _) ? nq + hq : null;
 		_nextPotionStockCheck = DateTime.UtcNow.AddSeconds(1.0);
 		for (int i = 0; i < DungeonCatalog.All.Length; i++)
 		{
@@ -193,9 +204,9 @@ internal partial class FsdEngine
 			if (num.HasValue)
 			{
 				int valueOrDefault = num.GetValueOrDefault();
-				if (valueOrDefault < 20)
+				if (valueOrDefault < (_configuration.WarnDedicatedPotion ? _configuration.DedicatedPotionMinimum : 20))
 				{
-					ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), valueOrDefault.ToString());
+					ImGui.TextColored(ErrorText, valueOrDefault.ToString());
 				}
 				else
 				{
@@ -207,6 +218,15 @@ internal partial class FsdEngine
 				ImGui.TextUnformatted("-");
 			}
 		}
+		ImGui.TableNextRow();
+		ImGui.TableSetColumnIndex(0);
+		DrawIcon(ItemManager.GetOrRegister(_stockGenericId).Icon);
+		ImGui.AlignTextToFramePadding();
+		ImGui.TextUnformatted(GenericRecoveryPotionCatalog.GetOption(_stockGenericId).Name + "（含 HQ）");
+		ImGui.TableSetColumnIndex(1);
+		ImGui.AlignTextToFramePadding();
+		ImGui.TextColored(_stockGenericCount < (_configuration.WarnGenericPotion ? _configuration.GenericPotionMinimum : 20)
+			? ErrorText : Ivory, _stockGenericCount?.ToString() ?? "-");
 		ImGui.EndTable();
 	}
 
@@ -238,7 +258,7 @@ internal partial class FsdEngine
 		if (failedProvider.HasValue)
 		{
 			FsdRotationProvider valueOrDefault = failedProvider.GetValueOrDefault();
-			Vector4 col = new Vector4(0.95f, 0.45f, 0.45f, 1f);
+			Vector4 col = ErrorText;
 			ImU8String text = new ImU8String(5, 2);
 			text.AppendLiteral("无法");
 			text.AppendFormatted(_rotationControl.DesiredEnabled ? "启用" : "关闭");
@@ -304,17 +324,17 @@ internal partial class FsdEngine
 		ImGui.TableSetColumnIndex(2);
 		if (queryFailed)
 		{
-			ImGui.TextColored(new Vector4(1f, 0.65f, 0.3f, 1f), "无法确认");
+			ImGui.TextColored(WarningText, "无法确认");
 		}
 		else if (loaded.HasValue)
 		{
 			bool isLoaded = loaded.Value;
 			string status = isLoaded ? "已启用" : (installed == true ? "未启用" : "未安装");
-			ImGui.TextColored(isLoaded ? new Vector4(0.45f, 0.85f, 0.6f, 1f) : new Vector4(0.95f, 0.45f, 0.45f, 1f), status);
+			ImGui.TextColored(isLoaded ? SuccessText : ErrorText, status);
 		}
 		else if (installed.HasValue)
 		{
-			ImGui.TextColored(installed.Value ? new Vector4(0.45f, 0.85f, 0.6f, 1f) : new Vector4(0.95f, 0.45f, 0.45f, 1f), installed.Value ? "已安装" : "未安装");
+			ImGui.TextColored(installed.Value ? SuccessText : ErrorText, installed.Value ? "已安装" : "未安装");
 		}
 		else
 		{

@@ -5,6 +5,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Items;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Runtime;
 using static DeepDungeon.Fsd.Dalamud.GuideTheme;
 
@@ -14,7 +15,11 @@ internal partial class FsdEngine
 {
 	private static readonly string[] GenericRecoveryPotionLabels = GenericRecoveryPotionCatalog.Options.Select(option => option.Name).ToArray();
 
-	public void DrawGeneralAssistantSettings() => DrawAssistant(true);
+	public void DrawGeneralAssistantSettings()
+	{
+		using var colors = new GuideTheme.ColorScope();
+		DrawAssistant(true);
+	}
 
 	private void DrawAssistant(bool includeIntuition)
 	{
@@ -34,6 +39,7 @@ internal partial class FsdEngine
 					DrawPotions();
 					ImGui.TableSetColumnIndex(1);
 					DrawPotionStock();
+					DrawPotionWarnings();
 				}
 				finally { ImGui.EndTable(); }
 			}
@@ -41,11 +47,46 @@ internal partial class FsdEngine
 			{
 				DrawPotions();
 				DrawPotionStock();
+				DrawPotionWarnings();
 			}
+			DrawFoodOptions();
 			DrawMovementOptions();
 			if (includeIntuition) DrawIntuition();
 		}
 		finally { ImGui.EndDisabled(); }
+	}
+
+	private void DrawFoodOptions()
+	{
+		Section("自动进食");
+		bool enabled = _configuration.AutoUseFood;
+		if (ImGui.Checkbox("自动使用食物", ref enabled))
+		{
+			_configuration.AutoUseFood = enabled;
+			_configuration.Save();
+		}
+		var choices = _food.Choices();
+		uint id = _configuration.FoodItemId;
+		bool hq = _configuration.FoodIsHq;
+		var selected = choices.FirstOrDefault(x => x.Id == id && x.Hq == hq);
+		string preview = selected.Label ?? (AutoFoodHelper.Name(id) is { } name
+			? $"{name}{(hq ? " HQ" : "")}（无库存）" : choices.Length == 0 ? "背包中没有可用食物" : "请选择背包中的食物");
+		ImGui.SetNextItemWidth(-1);
+		if (ImGui.BeginCombo("##foodChoice", preview))
+		{
+			try
+			{
+				foreach (var item in choices)
+				{
+					if (!ImGui.Selectable($"{item.Label}##food{item.Id}_{item.Hq}", item == selected)) continue;
+					_configuration.FoodItemId = item.Id;
+					_configuration.FoodIsHq = item.Hq;
+					_configuration.Save();
+				}
+			}
+			finally { ImGui.EndCombo(); }
+		}
+		ImGui.TextWrapped("仅在深层迷宫内生效。「进食」消失后自动吃一份，缺货时不会改吃其他食物。");
 	}
 
 	private void DrawPotions()

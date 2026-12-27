@@ -134,7 +134,8 @@ internal sealed class LosDebugOverlay
 			Vector2 vector = ImGui.CalcTextSize(_label) + 2f * ImGui.GetStyle().WindowPadding;
 			Vector2 workPos = mainViewport.WorkPos;
 			ImGui.SetNextWindowPos(Vector2.Clamp(max: Vector2.Max(workPos, workPos + mainViewport.WorkSize - vector), value1: mousePos + new Vector2(16f, 22f), min: workPos));
-			ImGui.SetNextWindowBgAlpha(0.88f);
+			using var colors = new GuideTheme.ColorScope();
+			ImGui.SetNextWindowBgAlpha(1f);
 			if (ImGui.Begin("###FsdLosHover", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing))
 			{
 				ImGui.TextUnformatted(_label);

@@ -1,5 +1,8 @@
 using System;
 using System.Numerics;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
@@ -42,12 +45,51 @@ internal sealed class DefaultTargetProvider : ICombatTargetProvider
 				battleChara = CombatTargetingHelpers.PickNearestAggroedHostile(((CombatTargetRequest)combatTargetRequest).Allowed);
 			}
 		}
+		else if (request.AllowTreasureSupport && !request.PassageOpen && !request.BossFloor
+			&& request.Context is { TeamTreasureLeader: true } leader && Service.LocalPlayer is { IsDead: false } player)
+		{
+			// Combat only: do not grant chase permission or change the hoard route.
+			// PickNearestHostile can return a distant mob, so filter before selecting.
+			var origin = player.Position;
+			var nearby = CombatTargetingHelpers.PickNearestHostile(request.Range, out _, mob =>
+				mob.CurrentHp > 0 && Vector3.DistanceSquared(origin, mob.Position) <= combatTargetRequest.Range * combatTargetRequest.Range
+				&& !leader.IsPullExcluded(mob) && !leader.IsCombatTargetSuppressed(mob.GameObjectId)
+				&& CombatPositionNavigation.CheckAttack(origin, mob.Position, combatTargetRequest.Range).Allowed);
+			choice = new CombatTargetChoice(nearby, "treasure-support");
+			return true;
+		}
+		else if (request.PassageOpen && !request.BossFloor
+			&& request.Context?.FarmingPlan is { IsTeam: true, Mode: FarmingMode.DeepProgression }
+			&& Service.LocalPlayer is { IsDead: false } local)
+		{
+			// An engaged hostile must actually target a living teammate. Merely
+			// being near the exit, or being targeted by a teammate, is insufficient.
+			var origin = local.Position;
+			var assist = CombatTargetingHelpers.PickHostileHighestHP(request.Range, onlyInRange: true, mustBeInCombat: true,
+				mob => mob.CurrentHp > 0 && combatTargetRequest.Allowed(mob)
+					&& TargetsTeammate(mob.TargetObjectId, local.GameObjectId)
+					&& CombatPositionNavigation.CheckAttack(origin, mob.Position, combatTargetRequest.Range).Allowed);
+			choice = new CombatTargetChoice(assist, "summit-support");
+			return true;
+		}
 		else
 		{
 			battleChara = (combatTargetRequest.PassageOpen ? null : CombatTargetingHelpers.PickNearestHostile(combatTargetRequest.Range, out var _, ((CombatTargetRequest)combatTargetRequest).Allowed));
 		}
 		choice = new CombatTargetChoice(battleChara, "default");
 		return true;
+	}
+
+	private static bool TargetsTeammate(ulong targetId, ulong selfId)
+	{
+		if (targetId == 0 || targetId == selfId) return false;
+		for (int i = 0; i < Service.PartyList.Length; i++)
+		{
+			var member = Service.PartyList[i];
+			if (member != null && member.EntityId == targetId
+				&& Service.GameObjects.SearchByEntityId(member.EntityId) is IPlayerCharacter { IsDead: false }) return true;
+		}
+		return false;
 	}
 
 	private IBattleChara? PickBossTarget(RunContext? context, Func<IBattleChara, bool> predicate)

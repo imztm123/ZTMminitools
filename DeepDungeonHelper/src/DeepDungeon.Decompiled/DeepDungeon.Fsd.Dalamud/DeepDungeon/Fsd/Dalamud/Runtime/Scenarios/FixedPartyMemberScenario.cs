@@ -29,6 +29,7 @@ internal sealed class FixedPartyMemberScenario : IScenario
 	private readonly FixedPartySaveWindowOpener _saveOpener = new();
 	private bool _entered;
 	private bool _complete;
+	private bool _cleaned;
 	private bool _restDone;
 	private int _entryFloor;
 	private int _lastObservedFloor;
@@ -171,10 +172,12 @@ internal sealed class FixedPartyMemberScenario : IScenario
 			}
 			_restDone = true;
 		}
-		if (!TryDeleteRunSave(context, framework))
+		if (!_cleaned)
 		{
-			return;
+			if (!TryDeleteRunSave(context, framework)) return;
+			_cleaned = true;
 		}
+		if (!context.Grips.Update(context, _dungeon) || context.StatusIsError) return;
 		FinishAttempt(now);
 	}
 

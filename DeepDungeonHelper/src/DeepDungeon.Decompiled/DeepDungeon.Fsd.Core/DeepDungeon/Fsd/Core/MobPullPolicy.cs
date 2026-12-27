@@ -20,8 +20,13 @@ public static class MobPullPolicy
 		return EurekaOrthosExcludedNames.Any(excluded => string.Equals(excluded, trimmed, StringComparison.Ordinal));
 	}
 
+	// 得到宽恕的怀疑：avoid initiating in every mode, but prioritize it once engaged.
+	public static bool IsForgivenDoubt(uint dungeonId, int floor, uint nameId) =>
+		dungeonId == 4u && floor is >= 71 and <= 80 && nameId == 14200u;
+
 	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId, string? name = null)
 	{
+		if (IsForgivenDoubt(dungeonId, floor, nameId)) return false;
 		if (dungeonId == 3u && mode == FarmingMode.Hoard && IsEurekaOrthosExcludedName(name))
 		{
 			return false;

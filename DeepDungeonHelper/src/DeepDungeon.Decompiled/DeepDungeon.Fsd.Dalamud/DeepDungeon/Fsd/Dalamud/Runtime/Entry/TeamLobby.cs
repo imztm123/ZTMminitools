@@ -1,0 +1,343 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Dalamud.Game.Chat;
+using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Runtime;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+
+internal readonly record struct TeamRoster(string Key, int Index, int Count, ulong Leader)
+{
+	internal const string WrongJob = "组队登顶全员仅限机工士、吟游诗人、舞者。请检查队伍职业。";
+	internal const string LoadingJob = "正在等待队员职业信息加载。";
+	internal const string LoadingParty = "请组成 2–4 人固定队，等待队伍与职业信息加载完成。";
+
+	internal static bool TryRead(FarmingMode mode, FixedPartyRole role, out TeamRoster roster, out string error)
+	{
+		roster = default;
+		error = LoadingParty;
+		var party = Service.PartyList;
+		int length = party.Length;
+		if (length > 4) { error = "组队模式最多支持 4 人。"; return false; }
+		if (length < 2 || Service.LocalPlayer == null) return false;
+		ulong self = Service.PlayerState.ContentId;
+		if (self == 0) return false;
+		int leaderIndex = (int)party.PartyLeaderIndex;
+		if (leaderIndex < 0 || leaderIndex >= length) return false;
+		ulong leader = party[leaderIndex]?.ContentId ?? 0;
+		List<ulong> ids = new();
+		for (int i = 0; i < length; i++)
+		{
+			var p = party[i];
+			if (p == null || p.ContentId == 0 || ids.Contains(p.ContentId)) return false;
+			ids.Add(p.ContentId);
+			uint job = p.ContentId == self ? Service.LocalPlayer.ClassJob.RowId : p.ClassJob.RowId;
+			if (job == 0 && mode == FarmingMode.DeepProgression)
+			{
+				error = LoadingJob;
+				return false;
+			}
+			if (!TeamPolicy.AllowsJob(mode, job))
+			{
+				error = WrongJob;
+				return false;
+			}
+		}
+		return TryAssign(ids, self, leader, role, out roster, out error);
+	}
+
+	internal static bool TryAssign(IReadOnlyCollection<ulong> members, ulong self, ulong leader, FixedPartyRole role,
+		out TeamRoster roster, out string error)
+	{
+		roster = default;
+		error = "无法确认队伍成员和队长。";
+		var ids = members.Distinct().ToList();
+		if (members.Count is < 2 or > 4 || ids.Count != members.Count || ids.Contains(0UL)
+			|| !Enum.IsDefined(role) || !ids.Contains(self) || !ids.Remove(leader)) return false;
+		if ((leader == self) != (role == FixedPartyRole.Leader))
+		{
+			error = "所选职责与游戏队长不符。";
+			return false;
+		}
+		ids.Sort();
+		string key = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(leader + "/" + string.Join(",", ids))));
+		roster = new(key, ids.IndexOf(self), ids.Count, leader);
+		error = "";
+		return true;
+	}
+}
+
+internal readonly record struct LobbyMember(ulong Id, string Name, uint WorldId, string WorldName);
+
+internal static class TeamLobbyChat
+{
+	internal static string? ReadPayload(string line, string prefix)
+	{
+		// Format icons and invisible characters are not part of DDHT.
+		string text = FixedPartyChatIdentity.Normalize(line);
+		if (!text.StartsWith(prefix, StringComparison.Ordinal) || !text.EndsWith(']')) return null;
+		string payload = text[prefix.Length..^1];
+		return payload.Length == 12 && (payload[0] is 'P' or 'R') && payload[1] == ':'
+			&& payload[2..].All(Uri.IsHexDigit) ? payload : null;
+	}
+
+	internal static ulong ResolveSender(IReadOnlyList<LobbyMember> party, ulong self, bool fromPartyMember,
+		string sender, string? linkedName, uint linkedWorld, out string source)
+	{
+		source = "unresolved";
+		if (self == 0 || party.Count is < 2 or > 4 || !party.Any(p => p.Id == self)) return 0;
+		ulong match = 0;
+		bool linked = !string.IsNullOrWhiteSpace(linkedName);
+		foreach (var p in party)
+		{
+			bool matches = linked
+				? string.Equals(linkedName, p.Name, StringComparison.OrdinalIgnoreCase)
+					&& (linkedWorld == 0 || linkedWorld == p.WorldId)
+				: FixedPartyChatIdentity.MatchesMember(sender, p.Name, p.WorldName);
+			if (!matches) continue;
+			if (match != 0 || p.Id == 0) { source = "ambiguous"; return 0; }
+			match = p.Id;
+		}
+		if (match != 0)
+		{
+			source = linked ? "player-link" : "sender-name";
+			return match;
+		}
+		// Only a game-classified teammate in a verified duo is unambiguous.
+		// Never override a conflicting player link or guess among multiple peers.
+		if (!linked && fromPartyMember && party.Count == 2)
+		{
+			source = "duo-party-member";
+			return party[0].Id == self ? party[1].Id : party[0].Id;
+		}
+		return 0;
+	}
+}
+
+// Only the party leader opens the entry menu. Readiness expires and is scoped
+// to this specific attempt, party, dungeon, mode and ten-floor segment.
+internal sealed class TeamLobby : IDisposable
+{
+	private readonly FarmingPlan _plan;
+	private readonly string _prefix;
+	private readonly string _nonce = Guid.NewGuid().ToString("N")[..10];
+	private readonly Dictionary<ulong, DateTime> _ready = new();
+	private string? _challenge;
+	private DateTime _received;
+	private DateTime _lastSend;
+	private DateTime? _unavailableSince;
+	private string? _rosterIssue;
+
+	internal static bool WaitForRoster(string error, TimeSpan elapsed) =>
+		error switch
+		{
+			TeamRoster.LoadingJob or TeamRoster.LoadingParty => elapsed < TimeSpan.FromSeconds(90),
+			TeamRoster.WrongJob => elapsed < TimeSpan.FromSeconds(3),
+			_ => false
+		};
+
+	private DateTime _lastCheck;
+	private readonly DateTime _start = DateTime.UtcNow;
+	private bool _accepted;
+	private DateTime _checkingEntry;
+	private bool _closed;
+	private readonly RunContext _context;
+	private readonly int _floor;
+	private string? _lastIssue;
+
+	private void Trace(string action, string? detail = null)
+	{
+		_context.RecordDiagnostic?.Invoke("team-lobby", new
+		{
+			action, detail, role = _plan.FixedParty.Role.ToString(), dungeon = _plan.DungeonId,
+			mode = _plan.Mode.ToString(), floor = _floor, ready = ReadyCount(_ready, DateTime.UtcNow),
+			expected = _plan.MemberCount
+		});
+	}
+
+	internal TeamLobby(FarmingPlan plan, int floor, RunContext context)
+	{
+		_context = context;
+		_floor = floor;
+		_plan = plan;
+		_prefix = Prefix(plan, floor);
+		Service.Chat.ChatMessage += Receive;
+	}
+
+	internal static string Prefix(FarmingPlan plan, int floor) =>
+		$"[DDHT:{plan.DungeonId}:{(int)plan.Mode}:{floor}:{plan.TeamRoster[..10]}:";
+
+	internal static int ReadyCount(Dictionary<ulong, DateTime> ready, DateTime now) =>
+		ready.Values.Count(t => (now - t).TotalSeconds is >= 0 and < 18);
+
+	internal static bool MatchesReply(string payload, ulong sender, ulong self, string nonce) =>
+		sender != 0 && sender != self && payload == "R:" + nonce;
+
+	internal static bool RegisterReply(Dictionary<ulong, DateTime> ready, string payload, ulong sender,
+		ulong leader, string nonce, DateTime now)
+	{
+		if (!MatchesReply(payload, sender, leader, nonce)) return false;
+		ready[sender] = now;
+		return true;
+	}
+
+	internal bool Update(RunContext context)
+	{
+		if (context.Duty.IsTransitioning || context.Duty.StateReadFailed || GameState.DutyState.IsClientTransitioning) return false;
+		DateTime now = DateTime.UtcNow;
+		if (context.Duty.IsInDuty)
+		{
+			if (!_accepted) return Stop(context, "未完成组队确认，请手动核对副本。");
+			if (_checkingEntry == default) _checkingEntry = now;
+			if (TeamRoster.TryRead(_plan.Mode, _plan.FixedParty.Role, out var entered, out var reason)
+				&& entered.Key == _plan.TeamRoster) return true;
+			context.StatusLine = "正在核对入场队伍及职业";
+			if ((now - _checkingEntry).TotalSeconds < 15 || WaitForRoster(reason, now - _checkingEntry)) return false;
+			return Stop(context, reason.Length == 0 ? "入场队伍不符，请手动核对。" : reason);
+		}
+		if (_unavailableSince != null && (now - _lastCheck).TotalMilliseconds < 500) return false;
+		if ((now - _lastCheck).TotalMilliseconds >= 500)
+		{
+			if (!TeamRoster.TryRead(_plan.Mode, _plan.FixedParty.Role, out var party, out string error) || party.Key != _plan.TeamRoster)
+			{
+				if (_rosterIssue != error)
+				{
+					Trace("roster-unavailable", error);
+					_rosterIssue = error;
+					_unavailableSince = now;
+				}
+				_unavailableSince ??= now;
+				_lastCheck = now;
+				if (WaitForRoster(error, now - _unavailableSince.Value) && (now - _start).TotalMinutes < 3)
+				{
+					context.StatusLine = error == TeamRoster.WrongJob ? "正在复核队员职业" : "等待队员过场及职业信息加载";
+					return false;
+				}
+				Trace("roster-invalid", error);
+				return Stop(context, error.Length == 0 ? "队伍已变化，停止组队入场。"
+					: error is TeamRoster.LoadingJob or TeamRoster.LoadingParty ? "等待队伍加载超时，请确认全员已出本并检查队伍。" : error);
+			}
+			if (_unavailableSince != null) Trace("roster-restored");
+			_rosterIssue = null;
+			_unavailableSince = null;
+			_lastCheck = now;
+		}
+		if (_accepted && !_plan.TeamMember) return true;
+		if ((now - _start).TotalMinutes > 3)
+		{
+			Trace("timeout", _lastIssue);
+			return Stop(context, _lastIssue ?? "组队确认超时，请检查队伍、职责、模式和起始层段。");
+		}
+		if (_plan.TeamMember)
+		{
+			if (_challenge != null && (now - _received).TotalSeconds < 12 && (now - _lastSend).TotalSeconds >= 3)
+			{
+				_lastSend = now;
+				if (FixedPartyChatTransceiver.Send(_prefix + "R:" + _challenge + "]"))
+				{
+					_accepted = true;
+					_challenge = null;
+					Trace("reply-sent");
+				}
+				else Trace("reply-send-failed");
+			}
+			if (!_accepted) context.StatusLine = _lastIssue ?? "等待队长确认组队层段";
+			return _accepted;
+		}
+		int ready = ReadyCount(_ready, now);
+		if (ready == _plan.MemberCount)
+		{
+			Trace("all-ready");
+			return _accepted = true;
+		}
+		context.StatusLine = $"等待队员就绪 {ready}/{_plan.MemberCount}" + (_lastIssue == null ? "" : "，" + _lastIssue);
+		if ((now - _lastSend).TotalSeconds >= 8)
+		{
+			_lastSend = now;
+			bool sent = FixedPartyChatTransceiver.Send(_prefix + "P:" + _nonce + "]");
+			Trace(sent ? "ping-sent" : "ping-send-failed");
+		}
+		return false;
+	}
+
+	private static bool Stop(RunContext ctx, string reason)
+	{
+		ctx.StatusLine = reason;
+		ctx.StatusIsError = true;
+		return false;
+	}
+
+	private void Receive(IChatMessage message)
+	{
+		if (_closed || message.LogKind is not (XivChatType.Party or XivChatType.CrossParty)) return;
+		try
+		{
+			string line = message.OriginalMessage.IsEmpty ? message.Message?.TextValue ?? "" : message.OriginalMessage.ToString();
+			if (!line.Contains("[DDHT:", StringComparison.Ordinal)) return;
+			string? payload = TeamLobbyChat.ReadPayload(line, _prefix);
+			if (payload == null)
+			{
+				_lastIssue = "组队暗号不匹配，请核对地宫、模式和起始层段。";
+				Trace("marker-mismatch");
+				return;
+			}
+			if ((payload[0] == 'P') != _plan.TeamMember) return; // Ignore our own message kind.
+			if (!_plan.TeamMember && payload[2..] != _nonce) { Trace("stale-reply"); return; }
+
+			if (!TeamRoster.TryRead(_plan.Mode, _plan.FixedParty.Role, out var current, out _)
+				|| current.Key != _plan.TeamRoster)
+			{
+				Trace("roster-mismatch");
+				return;
+			}
+			ulong self = Service.PlayerState.ContentId;
+			var members = new List<LobbyMember>(4);
+			for (int i = 0; i < Service.PartyList.Length; i++)
+			{
+				var p = Service.PartyList[i];
+				if (p == null) { Trace("party-unavailable"); return; }
+				members.Add(new(p.ContentId, p.Name.TextValue, p.World.RowId, p.World.ValueNullable?.Name.ToString() ?? ""));
+			}
+			var sender = message.OriginalSender.IsEmpty ? message.Sender : SeString.Parse(message.OriginalSender.Data.Span);
+			var player = sender?.Payloads.OfType<PlayerPayload>().FirstOrDefault();
+			ulong id = TeamLobbyChat.ResolveSender(members, self, message.SourceKind == XivChatRelationKind.PartyMember,
+				sender?.TextValue ?? "", player?.PlayerName, player?.World.RowId ?? 0, out string source);
+			if (id == 0 || id == self || (_plan.TeamMember && id != current.Leader))
+			{
+				_lastIssue = "无法核对暗号发言人，请检查队伍和聊天插件。";
+				Trace("sender-rejected", source + "/" + message.SourceKind);
+				return;
+			}
+			_lastIssue = null;
+			if (_plan.TeamMember)
+			{
+				_challenge = payload[2..];
+				_received = DateTime.UtcNow;
+				Trace("ping-received", source);
+			}
+			else if (RegisterReply(_ready, payload, id, current.Leader, _nonce, DateTime.UtcNow))
+			{
+				Trace("reply-received", source);
+			}
+		}
+		catch (Exception ex)
+		{
+			Trace("receive-error", ex.GetType().Name);
+			Service.Log.Warning("[TeamLobby] " + ex.Message);
+		}
+	}
+
+	public void Dispose()
+	{
+		if (_closed) return;
+		_closed = true;
+		Service.Chat.ChatMessage -= Receive;
+	}
+}

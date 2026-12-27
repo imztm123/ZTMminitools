@@ -206,7 +206,7 @@ internal static class EntryUiReader
 		return false;
 	}
 
-	private unsafe static bool TryGetActiveAddon(string name, out AtkUnitBase* addon)
+	internal unsafe static bool TryGetActiveAddon(string name, out AtkUnitBase* addon)
 	{
 		if (name == "SelectString")
 		{

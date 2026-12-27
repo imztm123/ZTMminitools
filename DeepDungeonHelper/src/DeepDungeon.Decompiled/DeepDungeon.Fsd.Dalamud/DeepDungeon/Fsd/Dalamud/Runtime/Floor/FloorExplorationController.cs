@@ -546,7 +546,7 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		_siteDriver.ChasePositionProvider = () => (_chaseHelper?.LastTarget)?.LivePosition;
 		RunOptions runOptions = SnapshotRunOptions();
-		_siteDriver.Configure(new ObjectiveSiteSource.ObjectiveSiteFilter(runOptions.OpenBronze, runOptions.OpenSilver, runOptions.OpenGold, runOptions.BandedEnabled, HuntMobs: true, ProbeRooms: true, Exit: true));
+		_siteDriver.Configure(new ObjectiveSiteSource.ObjectiveSiteFilter(runOptions.OpenBronze, runOptions.OpenSilver, runOptions.OpenGold, runOptions.BandedEnabled, HuntMobs: _ctx?.TeamTreasureLeader != true, ProbeRooms: true, Exit: true));
 		_siteDriver.SetNormalGraph(NormalGraph);
 		_siteDriver.SetNavigationMap(_navBitmap);
 		if (UsesSiteCoordination && _ctx != null)
@@ -562,6 +562,7 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew)
 	{
+		if (_ctx.TeamTreasureLeader && !_ctx.Duty.IsBossFloor) allowNew = false;
 		float range = _ctx.CombatAssist.GetEngageRange();
 		DateTime utcNow = DateTime.UtcNow;
 		_selectionNowUtc = utcNow;
@@ -790,10 +791,10 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		EnsureCoordScope(dd);
 		SyncLiveRunOptions(dd);
-		TryUseImmediateIntuition(dd);
-		if (ShouldRunGeneralTick())
+		if (_ctx?.FarmingPlan?.TeamMember != true)
 		{
-			TryUseGeneralAutoPomander(dd);
+			TryUseImmediateIntuition(dd);
+			if (ShouldRunGeneralTick()) TryUseGeneralAutoPomander(dd);
 		}
 		_normalActivity = new FloorActivity(_ctx?.Duty.PassageOpen ?? false, Service.Condition[ConditionFlag.InCombat]);
 		_siteSearch?.SetActivity(in _normalActivity);
@@ -804,7 +805,7 @@ internal sealed class FloorExplorationController : IDisposable
 				|| _coordPipeline?.ActiveChestAttempt != null
 				|| _coordPipeline?.CurrentObjective == FloorObjectiveKind.OpenVisibleBandedChest);
 			_siteSearch.SetHoardAbandonContext(
-				hoardMode: abandonContext.FarmingPlan?.Mode == FarmingMode.Hoard,
+				hoardMode: abandonContext.FarmingPlan is { Mode: FarmingMode.Hoard, TeamMember: false },
 				normalMonsterFloor: Kind == FloorRuntimeKind.Normal
 					&& _phase == FloorPhase.FloorActive
 					&& abandonContext.Duty.CurrentFloorKind == DeepDungeonFloorKind.Mob
@@ -919,6 +920,14 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		INativeBoundary coordReal = _coordReal;
 		_coordPipeline.Tick(Floor, RoomGraph.GetLocalPlayerRoomIndex(dd), DateTime.UtcNow, localPlayer.Position, _normalActivity.InCombat, localPlayer.IsDead, _normalActivity.PassageOpen, _navigation.NeedsSafetyPlan, passageDestination, passageRoomCenter, num, current, coordReal, passageActorPosition);
+		if (_ctx != null && _coordPipeline.PassageProblem is string problem)
+		{
+			_ctx.StatusLine = problem;
+			_ctx.StatusIsError = true;
+			_setStatus(problem);
+			CancelActiveMovement();
+			return;
+		}
 		if (flag)
 		{
 			RecordReplayEvent("coord-takeover", new
@@ -995,7 +1004,8 @@ internal sealed class FloorExplorationController : IDisposable
 			Navigating: navigating,
 			ActiveChestOperation: activeChestOperation,
 			EvidenceValid: evidenceValid,
-			RoomIndex: roomIndex);
+			RoomIndex: roomIndex,
+			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true);
 		FloorNoProgressAction action = _floorNoProgressWatchdog.Observe(in conditions, DateTime.UtcNow);
 		_lastFloorNoProgressAction = action;
 		if (action == FloorNoProgressAction.None)
@@ -1003,7 +1013,9 @@ internal sealed class FloorExplorationController : IDisposable
 			return;
 		}
 		double idleSeconds = _floorNoProgressWatchdog.IdleSeconds(DateTime.UtcNow);
-		RecordReplayEvent("floor-no-progress", new
+		// A leader waiting for teammates still replans and keeps the 180s timeout.
+		RecordReplayEvent(conditions.WaitingForUnlock && action == FloorNoProgressAction.Recalculate
+			? "treasure-leader-wait-recheck" : "floor-no-progress", new
 		{
 			floor = Floor,
 			action = action.ToString(),
@@ -1022,7 +1034,9 @@ internal sealed class FloorExplorationController : IDisposable
 			_siteSearch?.MarkRouteDirty();
 			return;
 		}
-		string text2 = "检测到连续 60 秒无目标、无操作、非战斗且非过图，已停止，等待人工接管。";
+		string text2 = conditions.WaitingForUnlock
+			? "等待队员激活传送点已超过 3 分钟，请检查队员的清怪进度。"
+			: "检测到连续 60 秒无目标、无操作、非战斗且非过图，已停止，等待人工接管。";
 		context.StatusLine = text2;
 		context.StatusIsError = true;
 		_setStatus(text2);
@@ -1120,12 +1134,19 @@ internal sealed class FloorExplorationController : IDisposable
 		return null;
 	}
 
+	internal static bool CanSupportOnExit(FarmingPlan? plan, bool boss, bool passageOpen, bool inCombat, FloorObjectiveKind objective) =>
+		plan is { IsTeam: true, Mode: FarmingMode.DeepProgression } && !boss && passageOpen && !inCombat
+		&& objective is FloorObjectiveKind.EnterPassage or FloorObjectiveKind.FindPassage or FloorObjectiveKind.None;
+
 	private void RefreshCoordObjectiveDecision()
 	{
 		FloorObjectiveKind floorObjectiveKind = _coordPipeline?.SelectedObjective ?? FloorObjectiveKind.None;
 		bool passageOpen = _normalActivity.PassageOpen;
 		bool inCombat = _normalActivity.InCombat;
 		CommandChannelPermission combat = ((floorObjectiveKind == FloorObjectiveKind.FinishCombatBeforePassage) ? CommandChannelPermission.PrimaryObjective : ((inCombat || !passageOpen) ? CommandChannelPermission.CompatibleSidecar : CommandChannelPermission.Blocked));
+		// Only use the combat channel. Never replace the route with a new chase.
+		if (Kind == FloorRuntimeKind.Normal && CanSupportOnExit(_ctx?.FarmingPlan, _ctx?.Duty.IsBossFloor != false, passageOpen, inCombat, floorObjectiveKind))
+			combat = CommandChannelPermission.CompatibleSidecar;
 		ObjectiveChannelPermissions channels = new ObjectiveChannelPermissions((floorObjectiveKind != FloorObjectiveKind.None) ? CommandChannelPermission.PrimaryObjective : CommandChannelPermission.Blocked, combat, CommandChannelPermission.Blocked, (floorObjectiveKind == FloorObjectiveKind.EnterPassage) ? CommandChannelPermission.PrimaryObjective : CommandChannelPermission.Blocked);
 		Objectives.SetObjectiveDecision(new ObjectiveArbiterDecision(floorObjectiveKind, channels));
 	}
@@ -1257,7 +1278,7 @@ internal sealed class FloorExplorationController : IDisposable
 			flag = false;
 			break;
 		}
-		if (flag)
+		if (flag && _ctx?.FarmingPlan?.TeamMember != true)
 		{
 			FloorKnowledge floor = _ctx.Knowledge.Floor;
 			if (floor != null && !floor.ChatSaysHoard && !floor.ChatSaysNoHoard && !floor.ExactHoardPosition.HasValue && Survey.AwaitingInheritedIntuition)
@@ -1270,7 +1291,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		if (EntryIncenseWindowOpen() && !_ctx.Duty.PassageOpen && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0))
+		if (_ctx.FarmingPlan?.TeamMember != true && EntryIncenseWindowOpen() && !_ctx.Duty.PassageOpen && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0))
 		{
 			if (ItemUse.Pending != null || !CanAttemptPomanderUse())
 			{
@@ -1282,8 +1303,11 @@ internal sealed class FloorExplorationController : IDisposable
 				return;
 			}
 		}
-		TryUseImmediateIntuition(dd);
-		TryUseFloorInitPomander(dd);
+		if (_ctx.FarmingPlan?.TeamMember != true)
+		{
+			TryUseImmediateIntuition(dd);
+			TryUseFloorInitPomander(dd);
+		}
 		PendingFloorItemUse pending = ItemUse.Pending;
 		if (pending != null && pending.BlocksFloorSetup)
 		{
@@ -1401,7 +1425,7 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private unsafe bool CanClearChestOvercap(ChestInteractionAttempt attempt)
 	{
-		if (_scopeDd == null)
+		if (_ctx?.FarmingPlan?.TeamMember == true || _scopeDd == null)
 		{
 			return false;
 		}
@@ -1437,6 +1461,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return ChestOvercapProgress.Ready;
 		}
+		if (_ctx?.FarmingPlan?.TeamMember == true) return ChestOvercapProgress.PolicySkipped;
 		InstanceContentDeepDungeon* scopeDd = _scopeDd;
 		if (scopeDd == null)
 		{
@@ -1529,6 +1554,9 @@ internal sealed class FloorExplorationController : IDisposable
 		LogImmediateIntuitionSkip(dd, decision.SkipReason, in snapshot);
 	}
 
+	internal static bool UseImmediateIntuition(FarmingPlan? plan, bool configured) =>
+		plan?.IsTeam == true ? plan.Mode == FarmingMode.Hoard && !plan.TeamMember : configured;
+
 	private unsafe HoardIntuitionImmediateSnapshot BuildImmediateIntuitionSnapshot(InstanceContentDeepDungeon* dd)
 	{
 		FloorKnowledge? floor = _ctx?.Knowledge.Floor;
@@ -1556,7 +1584,7 @@ internal sealed class FloorExplorationController : IDisposable
 			ExactHoardPositionKnown: floor?.ExactHoardPosition.HasValue ?? false,
 			ObservedBandedCount: floor?.ObservedBandedPositions.Count ?? 0,
 			EvidenceState: floor?.EvidenceState ?? HoardEvidenceState.Disabled,
-			ImmediateIntuitionEnabled: _ctx?.Configuration.PreferSightOverIntuition ?? true);
+			ImmediateIntuitionEnabled: UseImmediateIntuition(plan, _ctx?.Configuration.PreferSightOverIntuition ?? true));
 	}
 
 	private unsafe void LogImmediateIntuitionSkip(InstanceContentDeepDungeon* dd, string skipReason, in HoardIntuitionImmediateSnapshot snapshot)
@@ -2191,7 +2219,10 @@ internal sealed class FloorExplorationController : IDisposable
 			ActiveChest: activeChest,
 			BossEncounterActive: _coordPipeline?.CurrentEncounterOp != null,
 			IsReplanning: _lastFloorNoProgressAction == FloorNoProgressAction.Recalculate,
-			NoProgressIdleSeconds: idle > 0 ? idle : null);
+			NoProgressIdleSeconds: idle > 0 ? idle : null,
+			WaitingForLamp: _coordPipeline?.PassageOperation?.WaitingForLamp == true,
+			WaitingForParty: _coordPipeline?.PassageOperation?.WaitingForParty == true,
+			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true);
 	}
 
 	internal FloorWorkDebugSnapshot GetDebugSnapshot()
@@ -2317,7 +2348,7 @@ internal sealed class FloorExplorationController : IDisposable
 			goto IL_01ce;
 		}
 		bool chestWorkComplete = HarvestWorkResolved(ctx);
-		bool canUsePassageItem = EntryIncenseWindowOpen() && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0);
+		bool canUsePassageItem = DungeonCatalog.SupportsNaturalPtStones(dd->DeepDungeonId) && !ctx.Duty.PassageOpen && EntryIncenseWindowOpen() && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0);
 		PendingFloorItemUse pending = ItemUse.Pending;
 		bool flag;
 		if (pending != null)

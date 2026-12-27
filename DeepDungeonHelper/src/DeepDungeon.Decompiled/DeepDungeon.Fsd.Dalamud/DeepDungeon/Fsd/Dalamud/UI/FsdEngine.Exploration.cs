@@ -55,27 +55,21 @@ internal partial class FsdEngine
 					_configuration.NecromancerFsdScenarioIndex = 0;
 				}
 			}
-			else if (farming.Mode == FarmingMode.HoardDiscovery)
-			{
-				// Supported across all 4 deep dungeons using a prepared save.
-			}
-			else if (farming.DungeonId != 4)
-			{
-				farming.Mode = FarmingMode.DeepProgression;
-				_fsfScenarioIndex = 1;
-				_configuration.NecromancerFsdScenarioIndex = 1;
-			}
 			_configuration.Save();
 			ClearStalePauseFeedback();
 		}
 		ImGui.EndDisabled();
-		FarmingMode[] availableModes = (farming.DungeonId == 4)
-			? new[] { FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling }
-			: new[] { FarmingMode.Hoard, FarmingMode.HoardDiscovery, FarmingMode.DeepProgression, FarmingMode.SpeedLeveling };
-		string[] availableLabels = (farming.DungeonId == 4)
-			? FarmingModeLabels
-			: new[] { "挖宝藏", "宝藏发现成就", "死灵术士", "速刷练级" };
+		FarmingMode[] availableModes = [FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery,
+			FarmingMode.DeepProgression, FarmingMode.SpeedLeveling, FarmingMode.DeepProgression];
+		int rushIndex = availableModes.Length - 1;
+		string[] availableLabels = [.. FarmingModeLabels, "登顶速刷"];
+		int teamStart = availableModes.Length;
+		availableModes = [.. availableModes, FarmingMode.DeepProgression, FarmingMode.Hoard];
+		availableLabels = [.. availableLabels, "组队登顶", "组队挖宝"];
 		int currentModeIndex = Array.IndexOf(availableModes, farming.Mode);
+		if (farming.IsRush(farming.Mode)) currentModeIndex = rushIndex;
+		if (farming.TeamEnabled && farming.Mode is FarmingMode.DeepProgression or FarmingMode.Hoard)
+			currentModeIndex = teamStart + (farming.Mode == FarmingMode.Hoard ? 1 : 0);
 		if (currentModeIndex < 0)
 		{
 			currentModeIndex = 0;
@@ -86,7 +80,9 @@ internal partial class FsdEngine
 		DrawField("探索模式", 7);
 		if (ImGui.Combo("##fsdMode", ref currentModeIndex, availableLabels, availableLabels.Length) & !running)
 		{
-			farming.Mode = availableModes[currentModeIndex];
+			farmingMode = farming.Mode = availableModes[currentModeIndex];
+			farming.SummitRush = currentModeIndex == rushIndex;
+			farming.TeamEnabled = currentModeIndex >= teamStart;
 			if (farming.Mode == FarmingMode.SpeedLeveling)
 			{
 				farming.NormalizeSpeedLevelingEntrance(farming.DungeonId);
@@ -100,6 +96,23 @@ internal partial class FsdEngine
 		}
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled(running);
+		if (farming.TeamEnabled)
+		{
+			bool summit = farmingMode == FarmingMode.DeepProgression;
+			int role = (int)farming.PartyFor(farmingMode).Role;
+			DrawField("队伍职责", 7);
+			string[] roles = ["队长", "队员"];
+			if (ImGui.Combo("##teamRole", ref role, roles, roles.Length))
+			{
+				if (summit) farming.SummitRole = (FixedPartyRole)role;
+				else farming.TreasureRole = (FixedPartyRole)role;
+				_configuration.Save();
+			}
+			ImGui.TextWrapped("2–4 人固定队，全员选择相同模式和层段，职责须与游戏队长一致。通过小队频道确认就绪。建议全员跳过已看过的过场动画，减少出本等待。");
+			ImGui.TextWrapped(summit
+				? "仅限机工士、吟游诗人、舞者。全员清怪，队长开金银箱并使用共享道具。登顶后保留存档。暂停时请全员分别申请。"
+				: "不限职业。队长优先使用「感知宝藏」直奔标记，没有时按 Palantir 点位盲踩。传送点开启前，队长会沿途协助攻击射程内的怪物。队员清怪、分区探图并开金银铜箱。近战保持地面战斗。");
+		}
 		switch (farmingMode)
 		{
 			case FarmingMode.Hoard:
@@ -144,7 +157,9 @@ internal partial class FsdEngine
 							_configuration.Save();
 							ClearStalePauseFeedback();
 						}
-						ImGui.TextWrapped("新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。");
+						ImGui.TextWrapped(farming.TeamEnabled
+							? "新建存档反复刷所选 10 层，通关后自动删档重开。"
+							: "新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。");
 						ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
 						ImGui.TextWrapped("全职业开放并走常规避障；使用近战职业时请勿开启偏移。");
 						ImGui.PopStyleColor();
@@ -152,13 +167,24 @@ internal partial class FsdEngine
 					break;
 				}
 			case FarmingMode.Aetherpool:
-				ImGui.TextWrapped("请准备一份备有较多跳层松杜香的存档，起始层段不限。");
+				ImGui.TextWrapped("本模式主要开铜宝箱刷保底陶片。想提升聚魔装备的强化等级，请切换到「速刷练级」，在「寻宝」页自行勾选要开的宝箱。");
+				ImGui.TextWrapped(farming.DungeonId == 4
+					? "请准备一份备有较多跳层松杜香的存档，起始层段不限。"
+					: "请仅保留一份可进入的准备存档。按「寻宝」页设置开箱，完成后退本复用存档。");
 				break;
 			case FarmingMode.HoardDiscovery:
 				ImGui.TextWrapped("请准备一份至少持有一个「感知宝藏」的存档（四宫通用，任意非 Boss 层段均可）。进本仅使用「感知宝藏」（必要时配合「魔法效果解除」和「全景」），不乱用其他魔陶器、不开普通箱、不打怪；踩出宝藏或确认无宝藏后自动退本重进循环。");
 				break;
 			case FarmingMode.DeepProgression:
 				{
+					if (farming.TeamEnabled) break;
+					if (farming.IsRush(farmingMode))
+					{
+						ImGui.TextWrapped($"从最高入口第 {FarmingPlan.SummitEntry(farming.DungeonId)} 层新建存档，连续攻略至第 {(farming.DungeonId == 1 ? 200 : 100)} 层，刷取登顶保底奖励。每次登顶计一轮，按循环设置重开。");
+						ImGui.TextWrapped("沿用死灵术士的战斗策略。请先解锁最高入口并留出空存档槽。");
+						break;
+					}
+					if (farming.DungeonId == 1) ImGui.TextWrapped("默认只开金宝箱，如需强化可在「寻宝」页开启银宝箱。");
 					bool emergencyEnabled = farming.DeepProgressionEmergencyTakeoverEnabled;
 					if (ImGui.Checkbox("紧急接手模式（接管当前副本内手打/掉线存档）", ref emergencyEnabled))
 					{
@@ -246,6 +272,10 @@ internal partial class FsdEngine
 					break;
 				}
 		}
+		if (farming.TeamEnabled || (farmingMode == FarmingMode.SpeedLeveling && farming.SpeedLevelingFixedPartyEnabled))
+		{
+			ImGui.TextWrapped("共享道具仅由队长使用。推荐队长选机工士，队员选吟游诗人或舞者，方便队长稳住第一仇恨，并使用防御强化道具承伤。");
+		}
 		ImGui.EndDisabled();
 	}
 
@@ -278,12 +308,11 @@ internal partial class FsdEngine
 		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
 		DrawFarmingSelection(running || ProgressionPauseLocked);
 
-		FarmingMode farmingMode = (_configuration.Farming.Mode == FarmingMode.SpeedLeveling || _configuration.Farming.Mode == FarmingMode.Hoard || _configuration.Farming.Mode == FarmingMode.HoardDiscovery)
-			? _configuration.Farming.Mode
-			: ((_configuration.Farming.DungeonId == 4) ? _configuration.Farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode farmingMode = _configuration.Farming.Mode;
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		ImGui.BeginDisabled(ProgressionPauseLocked);
-		DrawCycleOptions(preferences);
+		if (!_configuration.Farming.TeamEnabled || farmingMode != FarmingMode.DeepProgression)
+			DrawCycleOptions(preferences);
 		ImGui.EndDisabled();
 		ImGui.Spacing();
 		ImGui.Separator();
@@ -293,7 +322,7 @@ internal partial class FsdEngine
 		float folderW = ImGui.CalcTextSize(folderLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
 		float w = (ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
 		bool active = _ddHost?.FsdActive ?? false;
-		bool emergencyTakeoverMode = farmingMode == FarmingMode.DeepProgression && _configuration.Farming.DeepProgressionEmergencyTakeoverEnabled && !ProgressionPauseLocked;
+		bool emergencyTakeoverMode = !_configuration.Farming.TeamEnabled && !_configuration.Farming.IsRush(farmingMode) && farmingMode == FarmingMode.DeepProgression && _configuration.Farming.DeepProgressionEmergencyTakeoverEnabled && !ProgressionPauseLocked;
 		string palantirBlock = GetPalantirStartupBlockMessage();
 		ImGui.Spacing();
 		bool startDisabled = emergencyTakeoverMode
@@ -311,7 +340,7 @@ internal partial class FsdEngine
 				_farmingError = (fsdControlResult.Ok ? null : fsdControlResult.Error);
 				if (!fsdControlResult.Ok)
 				{
-					Service.Log.Warning("[Necromancer] FSD start rejected: " + fsdControlResult.Error);
+					Service.Log.Warning("[Necromancer] DDH start rejected: " + fsdControlResult.Error);
 				}
 			}
 			catch (Exception value)
@@ -424,7 +453,7 @@ internal partial class FsdEngine
 				_ => "朝圣交错路",
 			};
 			ImU8String text3 = new ImU8String(24, 3);
-			text3.AppendLiteral("死灵术士暂停纪录 · ");
+			text3.AppendLiteral(checkpoint.Plan.DisplayName + "暂停记录 · ");
 			text3.AppendFormatted(value3);
 			text3.AppendLiteral(" · 存档 ");
 			text3.AppendFormatted(checkpoint.Slot.Index + 1);
@@ -517,6 +546,7 @@ internal partial class FsdEngine
 			ImGui.PopStyleColor();
 		}
 		DrawSessionStats();
+		DrawHarvestHistory();
 	}
 
 	private DateTime _sessionStatsCopiedUntilUtc;
@@ -539,18 +569,24 @@ internal partial class FsdEngine
 	private void DrawSessionStats()
 	{
 		SessionStatsTracker? stats = _ddHost?.FloorController.SessionStats;
-		if (stats == null)
+		var latest = _lastHarvest ?? (_history.Rows.Count > 0 ? _history.Rows[0] : null);
+		bool manual = _configuration.ShowRunSummary && (latest != null || _ddHost?.FsdActive == true);
+		if (stats == null && !manual) return;
+		Section(manual ? "收获统计 · 查看结算" : "收获统计");
+		if (manual && ImGui.IsItemClicked())
 		{
-			return;
+			var record = _ddHost?.FsdActive == true ? _ddHost.HarvestSnapshot("探索中") : latest;
+			if (record != null) OpenHarvest(record);
 		}
-		Section("收获统计");
+		if (stats == null) return;
 		float width = ImGui.GetContentRegionAvail().X;
 		Vector2 start = ImGui.GetCursorScreenPos();
-		float height = Em * 2.8f;
+		float rowHeight = Math.Max(ImGui.GetFrameHeight(), Em * 1.25f);
+		float height = rowHeight * 2 + Em * .44f;
 		Vector2 end = start + new Vector2(width, height);
 		var draw = ImGui.GetWindowDrawList();
-		draw.AddRectFilled(start, end, 0xa92a1010, Em * .35f);
-		draw.AddRect(start, end, 0xff897d77, Em * .35f);
+		draw.AddRectFilled(start, end, ImGui.GetColorU32(StatBackground), Light ? 0 : Em * .35f);
+		draw.AddRect(start, end, ImGui.GetColorU32(Gold), Light ? 0 : Em * .35f);
 		(string Label, string Value)[] cells =
 		{
 			("有效时长", stats.EffectiveTimeText),
@@ -564,13 +600,13 @@ internal partial class FsdEngine
 		float cellWidth = (width - Em * 1.1f) / 3f;
 		for (int i = 0; i < cells.Length; i++)
 		{
-			ImGui.SetCursorScreenPos(new Vector2(left + i % 3 * cellWidth, top + i / 3 * Em * .95f));
+			ImGui.SetCursorScreenPos(new Vector2(left + i % 3 * cellWidth, top + i / 3 * rowHeight));
 			ImGui.AlignTextToFramePadding();
-			ImGui.TextDisabled(cells[i].Label);
+			ImGui.TextColored(Ivory, cells[i].Label);
 			ImGui.SameLine();
 			ImGui.TextColored(Gold, cells[i].Value);
 		}
-		float buttonY = top + Em * .95f;
+		float buttonY = top + rowHeight + ImGui.GetStyle().FramePadding.Y;
 		ImGui.SetCursorScreenPos(new Vector2(end.X - Em * 10.4f, buttonY));
 		if (ImGui.SmallButton("重置统计##sessionStatsReset"))
 		{

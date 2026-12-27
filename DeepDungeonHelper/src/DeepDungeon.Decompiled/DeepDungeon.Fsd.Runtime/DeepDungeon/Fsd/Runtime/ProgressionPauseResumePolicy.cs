@@ -36,10 +36,12 @@ public static class ProgressionPauseResumePolicy
 		}
 		FarmingTargets constrained = FarmingTargetPolicy.Constrain(
 			plan.Mode,
-			new FarmingTargets(plan.BandedEnabled, plan.OpenGold, plan.OpenSilver, plan.OpenBronze));
+			new FarmingTargets(plan.BandedEnabled, plan.OpenGold, plan.OpenSilver, plan.OpenBronze), plan.AllowPalaceSilver);
 		string canonical = string.Create(
 			CultureInfo.InvariantCulture,
 			$"v2|d={plan.DungeonId}|m={(int)plan.Mode}|u={(int)plan.SaveUse}|s={plan.StartFloor}|c={plan.TargetCycles}|inf={(plan.Infinite ? 1 : 0)}|h={(constrained.Hoard ? 1 : 0)}|g={(constrained.Gold ? 1 : 0)}|sv={(constrained.Silver ? 1 : 0)}|b={(constrained.Bronze ? 1 : 0)}");
+		if (plan.IsTeam)
+			canonical += $"|team={plan.TeamRoster}|role={(int)plan.FixedParty.Role}";
 		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
 	}
 
@@ -59,19 +61,23 @@ public static class ProgressionPauseResumePolicy
 		uint currentDungeonId = (rawDungeonId == 1u || rawDungeonId == 2u || EurekaOrthosPolicy.IsEurekaOrthos(rawDungeonId))
 			? rawDungeonId
 			: 4u;
-		FarmingMode currentMode = (farming.Mode == FarmingMode.SpeedLeveling || farming.Mode == FarmingMode.Hoard || farming.Mode == FarmingMode.HoardDiscovery)
-			? farming.Mode
-			: (currentDungeonId == 4u ? farming.Mode : FarmingMode.DeepProgression);
+		FarmingMode currentMode = farming.Mode;
 
 		List<string> mismatches = new List<string>();
 		if (currentDungeonId != pausedPlan.DungeonId)
 		{
 			mismatches.Add($"地宫（暂停时：{FormatDungeon(pausedPlan.DungeonId)}，当前：{FormatDungeon(currentDungeonId)}）");
 		}
+		if (pausedPlan.SummitRush != farming.IsRush(currentMode)) mismatches.Add("登顶速刷模式与暂停时不一致");
 		if (currentMode != pausedPlan.Mode)
 		{
 			mismatches.Add($"探索模式（暂停时：{FormatMode(pausedPlan.Mode)}，当前：{FormatMode(currentMode)}）");
 		}
+
+		var party = farming.PartyFor(currentMode);
+		if (pausedPlan.IsTeam != (party.Enabled && currentMode == FarmingMode.DeepProgression)
+			|| (pausedPlan.IsTeam && pausedPlan.FixedParty.Role != party.Role))
+			mismatches.Add("组队模式或职责与暂停时不一致");
 
 		if (currentMode == pausedPlan.Mode)
 		{
@@ -90,7 +96,7 @@ public static class ProgressionPauseResumePolicy
 
 			FarmingTargets pausedTargets = FarmingTargetPolicy.Constrain(
 				pausedPlan.Mode,
-				new FarmingTargets(pausedPlan.BandedEnabled, pausedPlan.OpenGold, pausedPlan.OpenSilver, pausedPlan.OpenBronze));
+				new FarmingTargets(pausedPlan.BandedEnabled, pausedPlan.OpenGold, pausedPlan.OpenSilver, pausedPlan.OpenBronze), pausedPlan.AllowPalaceSilver);
 			if (currentTargets.Hoard != pausedTargets.Hoard)
 			{
 				mismatches.Add($"探索埋藏的宝藏（暂停时：{FormatBool(pausedTargets.Hoard)}，当前：{FormatBool(currentTargets.Hoard)}）");
@@ -99,7 +105,11 @@ public static class ProgressionPauseResumePolicy
 			{
 				mismatches.Add($"开启金宝箱（暂停时：{FormatBool(pausedTargets.Gold)}，当前：{FormatBool(currentTargets.Gold)}）");
 			}
-			if (currentTargets.Silver != pausedTargets.Silver)
+			// Before palace silver was optional, checkpoints always included it.
+			// Keep that plan intact on resume, even with the new gold-only default.
+			bool legacySilver = pausedPlan.AllowPalaceSilver && !pausedPlan.PalaceSilverConfigured
+				&& !pausedPlan.SummitRush && pausedPlan.OpenSilver;
+			if (!legacySilver && currentTargets.Silver != pausedTargets.Silver)
 			{
 				mismatches.Add($"开启银宝箱（暂停时：{FormatBool(pausedTargets.Silver)}，当前：{FormatBool(currentTargets.Silver)}）");
 			}
@@ -122,7 +132,7 @@ public static class ProgressionPauseResumePolicy
 	{
 		return mode switch
 		{
-			FarmingMode.DeepProgression => 1,
+			FarmingMode.DeepProgression => farming.IsRush(mode) ? FarmingPlan.SummitEntry(dungeonId) : 1,
 			FarmingMode.SpeedLeveling => SpeedLevelingPolicy.NormalizeEntry(dungeonId, farming.SpeedLevelingStartFloor),
 			FarmingMode.Hoard => dungeonId == 4u
 				? (legacy.NecromancerFsdScenarioIndex switch
@@ -139,14 +149,7 @@ public static class ProgressionPauseResumePolicy
 
 	private static (FarmingTargets Targets, int Cycles, bool Infinite) ReadEffectivePreferences(FsdSettings legacy, FarmingSettings farming, FarmingMode mode)
 	{
-		string key = mode switch
-		{
-			FarmingMode.Hoard => "Hoard:Create",
-			FarmingMode.Aetherpool => "Aetherpool:Prepared",
-			FarmingMode.HoardDiscovery => "HoardDiscovery:Prepared",
-			FarmingMode.SpeedLeveling => "SpeedLeveling:Create",
-			_ => "DeepProgression:Create",
-		};
+		string key = farming.PreferenceKey(mode);
 		bool openGold;
 		bool openSilver;
 		bool openBronze;
@@ -170,6 +173,7 @@ public static class ProgressionPauseResumePolicy
 				FarmingMode.SpeedLeveling => true,
 				FarmingMode.HoardDiscovery => false,
 				FarmingMode.Aetherpool => true,
+				_ when farming.AllowPalaceSilver(mode) => false,
 				_ => legacy.NecromancerAutoOpenSilverChest,
 			};
 			openBronze = mode switch
@@ -184,7 +188,7 @@ public static class ProgressionPauseResumePolicy
 			infinite = legacy.NecromancerFsdLoopInfinite;
 		}
 
-		FarmingTargets constrained = FarmingTargetPolicy.Constrain(mode, new FarmingTargets(banded, openGold, openSilver, openBronze));
+		FarmingTargets constrained = FarmingTargetPolicy.Constrain(mode, new FarmingTargets(banded, openGold, openSilver, openBronze), farming.AllowPalaceSilver(mode));
 		return (constrained, cycles, infinite);
 	}
 

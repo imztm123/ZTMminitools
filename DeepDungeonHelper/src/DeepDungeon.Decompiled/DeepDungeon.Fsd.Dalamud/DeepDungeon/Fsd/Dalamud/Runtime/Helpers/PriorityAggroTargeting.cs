@@ -4,6 +4,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
+using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using DeepDungeon.Fsd.Runtime;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -91,6 +92,7 @@ internal static class PriorityAggroTargeting
 			(4, >= 21 and <= 23, 8642 or 14136) => AggroThreat.Ranged, // 得到宽恕的贿赂
 			(4, >= 24 and <= 25, 14137) => AggroThreat.Ranged, // 交错路冰海天使
 			(4, >= 37 and <= 39, 14145) => AggroThreat.Ranged, // 得到宽恕的暴躁
+			_ when MobPullPolicy.IsForgivenDoubt(dungeon, floor, nameId) => AggroThreat.Lethal, // 得到宽恕的怀疑
 			(4, >= 65 and <= 68, 14180) => AggroThreat.Lethal, // 交错路蜂后
 			(4, >= 81 and <= 83, 14210) => AggroThreat.Ranged, // 交错路异豺
 			(4, >= 84 and <= 86, 14213) => AggroThreat.Ranged, // 召引上级恶魔

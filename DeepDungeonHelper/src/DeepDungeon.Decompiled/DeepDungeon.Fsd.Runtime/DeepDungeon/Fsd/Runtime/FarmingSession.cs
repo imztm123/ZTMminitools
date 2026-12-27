@@ -61,7 +61,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public bool TrySetTargets(in FarmingTargets targets)
 	{
-		if (!FarmingTargetPolicy.IsValid(Plan.Mode, in targets))
+		if (Plan.IsTeam || targets != FarmingTargetPolicy.Constrain(Plan.Mode, targets, Plan.AllowPalaceSilver))
 		{
 			return false;
 		}

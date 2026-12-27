@@ -62,7 +62,7 @@ internal static class GuideBlock
         dl.AddRectFilled(p,end,Color(0x202323));
         dl.AddRectFilled(p+inset,end-inset,lo);
         dl.AddRectFilled(p+inset,end-2*inset,hi);
-        dl.AddRectFilled(p+2*inset,end-2*inset,Color(selected ? 0x4f8e31 : 0x777d75));
+        dl.AddRectFilled(p+2*inset,end-2*inset,Color(selected ? 0x3e7428 : 0x60675e));
         if(ImGui.IsItemHovered()) dl.AddRect(p+inset,end-inset,Color(0xfffece));
         var at=p+(size-ImGui.CalcTextSize(label))*.5f;
         if(down) at+=Vector2.One;

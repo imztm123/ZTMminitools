@@ -657,6 +657,9 @@ public sealed class FloorPhaseController
 		}
 	}
 
+	internal static bool CanHelpTreasureClear(FarmingPlan? plan, bool passageOpen, bool bossFloor) =>
+		plan is { IsTeam: true, Mode: FarmingMode.Hoard, TeamMember: false } && !passageOpen && !bossFloor;
+
 	public bool TickCombatChannel(out string status)
 	{
 		status = string.Empty;
@@ -671,9 +674,16 @@ public sealed class FloorPhaseController
 		if (ctx != null)
 		{
 			FarmingPlan? farmingPlan = ctx.FarmingPlan;
+			bool helpClear = CanHelpTreasureClear(farmingPlan, ctx.Duty.PassageOpen, ctx.Duty.IsBossFloor)
+				&& _phase == FloorPhase.FloorActive && floorRuntime is { Kind: FloorRuntimeKind.Normal, IsDisposed: false }
+				&& !floorRuntime.ForceMovementInteractionProtected && !floorRuntime.CameraChestPosition.HasValue;
+			// The combat channel closes when the gate opens, so release our own
+			// opportunistic target here, even if CombatAssist.Tick will not run.
+			if (!helpClear && ctx.CombatAssist.TargetSource == "treasure-support" && !Service.Condition[ConditionFlag.InCombat])
+				ctx.CombatAssist.Suspend();
 			if (((object)farmingPlan == null || !farmingPlan.ReusesSave) && AllowsCombatChannel)
 			{
-				ctx.CombatAssist.Tick(ctx, ctx.Duty.IsBossFloor, ctx.Duty.PassageOpen, out status);
+				ctx.CombatAssist.Tick(ctx, ctx.Duty.IsBossFloor, ctx.Duty.PassageOpen, out status, helpClear);
 				return true;
 			}
 		}
@@ -1509,7 +1519,7 @@ public sealed class FloorPhaseController
 				if (!_ctx.DutyFailureObserved)
 				{
 					_ctx.MarkDutyFailed();
-					_ctx.StatusLine = (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : (_ctx.FarmingPlan.Mode == FarmingMode.SpeedLeveling ? $"角色死亡；退本后清理本任务存档并从第 {_ctx.FarmingPlan.StartFloor} 层重开。" : "角色死亡；退本后清理本任务存档并从第一层重开。"));
+					_ctx.StatusLine = _ctx.FarmingPlan.IsTeam ? "组队攻略失败，退本并保留存档。" : (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : (_ctx.FarmingPlan.Mode == FarmingMode.SpeedLeveling ? $"角色死亡；退本后清理本任务存档并从第 {_ctx.FarmingPlan.StartFloor} 层重开。" : "角色死亡；退本后清理本任务存档并从第一层重开。"));
 				}
 				_status = (_ctx.FarmingPlan.HoldOnFailure ? "Player death observed; retaining duty and save for review" : "Player death observed; leaving duty for save recovery");
 			}

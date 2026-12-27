@@ -24,22 +24,15 @@ internal sealed class SessionStatsTracker
 
 	public string EffectiveTimeText => FormatDuration(EffectiveTime);
 
-	public string HoardsPerHourText
-	{
-		get
-		{
-			if (EffectiveTime.TotalSeconds < EfficiencyMinimumSeconds)
-			{
-				return "--";
-			}
-			double totalHours = EffectiveTime.TotalHours;
-			if (totalHours <= 0.0)
-			{
-				return "--";
-			}
-			return (HoardsAcquired / totalHours).ToString("0.0", CultureInfo.InvariantCulture);
-		}
-	}
+	internal SessionStatsTracker CurrentRun { get; private set; }
+
+	internal void BeginRun() => CurrentRun = new SessionStatsTracker();
+
+	public string HoardsPerHourText => Rate(HoardsAcquired, EffectiveTime);
+
+	internal static string Rate(long found, TimeSpan duration) =>
+		duration.TotalSeconds < EfficiencyMinimumSeconds ? "--" :
+			(found / duration.TotalHours).ToString("0.0", CultureInfo.InvariantCulture);
 
 	public void Advance(TimeSpan elapsed, bool active)
 	{
@@ -51,6 +44,7 @@ internal sealed class SessionStatsTracker
 
 	public void Observe(DateTime nowUtc, bool active)
 	{
+		CurrentRun?.Observe(nowUtc, active);
 		if (_lastObservedAtUtc != default(DateTime) && nowUtc > _lastObservedAtUtc && _lastActive)
 		{
 			Advance(nowUtc - _lastObservedAtUtc, active: true);
@@ -61,16 +55,19 @@ internal sealed class SessionStatsTracker
 
 	public void RecordHoardAcquired()
 	{
+		CurrentRun?.RecordHoardAcquired();
 		HoardsAcquired++;
 	}
 
 	public void RecordHoardAbandoned()
 	{
+		CurrentRun?.RecordHoardAbandoned();
 		HoardsSkipped++;
 	}
 
 	public void RecordIncident()
 	{
+		CurrentRun?.RecordIncident();
 		Incidents++;
 	}
 

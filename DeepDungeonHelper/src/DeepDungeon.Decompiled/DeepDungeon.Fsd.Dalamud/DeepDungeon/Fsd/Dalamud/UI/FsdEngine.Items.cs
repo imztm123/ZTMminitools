@@ -23,7 +23,7 @@ internal partial class FsdEngine
 			}
 			if (DutyTransitionUtil.IsBetweenAreas())
 			{
-				ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), "楼层切换中，等待资料更新…");
+				ImGui.TextColored(GuideTheme.WarningText, "楼层切换中，等待资料更新…");
 				return;
 			}
 			float globalScale = scale;
@@ -37,7 +37,7 @@ internal partial class FsdEngine
 		}
 		catch (Exception ex)
 		{
-			Vector4 col = new Vector4(1f, 0.4f, 0.4f, 1f);
+			Vector4 col = GuideTheme.ErrorText;
 			ImU8String text = new ImU8String(8, 1);
 			text.AppendLiteral("道具面板错误: ");
 			text.AppendFormatted(ex.Message);
@@ -131,7 +131,7 @@ internal partial class FsdEngine
 					string text = BuildPomanderAbbreviation(pomanderVisual.Name);
 					Vector2 vector4 = ImGui.CalcTextSize(text);
 					Vector2 pos = vector - vector4 * 0.5f;
-					uint colorU4 = ImGui.GetColorU32(flag2 ? new Vector4(0.95f, 0.95f, 0.95f, 1f) : new Vector4(0.6f, 0.6f, 0.6f, 1f));
+					uint colorU4 = ImGui.GetColorU32(flag2 ? Vector4.One : GuideTheme.Rgb(0xe2e5ef));
 					windowDrawList.AddText(pos, colorU4, text);
 				}
 				if (!flag2 && !flag3)
@@ -142,7 +142,7 @@ internal partial class FsdEngine
 				string text2 = (flag ? b.ToString() : "0");
 				Vector2 vector5 = ImGui.CalcTextSize(text2);
 				Vector2 pos2 = new Vector2(itemRectMax.X - vector5.X, itemRectMin.Y);
-				uint colorU6 = ImGui.GetColorU32(flag2 ? new Vector4(1f, 0.95f, 0.75f, 1f) : new Vector4(0.7f, 0.7f, 0.7f, 1f));
+				uint colorU6 = ImGui.GetColorU32(flag2 ? GuideTheme.Ivory : GuideTheme.MutedText);
 				windowDrawList.AddText(pos2, colorU6, text2);
 				if (flag && ImGui.IsItemClicked(ImGuiMouseButton.Left) && flag5)
 				{
@@ -177,11 +177,11 @@ internal partial class FsdEngine
 					ImGui.Text(text5);
 					if (flag5)
 					{
-						ImGui.TextColored(new Vector4(0.6f, 1f, 0.6f, 1f), "点击以使用");
+						ImGui.TextColored(GuideTheme.SuccessText, "点击以使用");
 					}
 					else if (flag2 && !flag4)
 					{
-						ImGui.TextColored(new Vector4(1f, 0.8f, 0.4f, 1f), "目前不可使用");
+						ImGui.TextColored(GuideTheme.WarningText, "目前不可使用");
 					}
 				}
 				else
@@ -281,7 +281,7 @@ internal partial class FsdEngine
 				}
 				else
 				{
-					ImGui.TextColored(new Vector4(1f, 0.45f, 0.35f, 1f), "官方魔石资料无法解析");
+					ImGui.TextColored(GuideTheme.ErrorText, "官方魔石资料无法解析");
 					ImGui.TextDisabled(magiciteVisual.ResolutionError);
 				}
 				ImU8String text4 = new ImU8String(7, 1);
