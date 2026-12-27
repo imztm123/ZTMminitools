@@ -96,63 +96,63 @@ internal partial class FsdEngine
 			return;
 		}
 		_notificationFlashTestPending = false;
-		_notificationFlashTestStatus = _notificationController?.TestFlash() ?? "通知已卸载。";
+		_notificationFlashTestStatus = _notificationController?.TestFlash() ?? L10n.Text("通知已卸载。", "Notifications unloaded.");
 	}
 
 	private void DrawNotificationSettings()
 	{
-		Section("消息提醒");
+		Section(L10n.Text("消息提醒", "Notifications"));
 		bool playSound = _notificationSettings.PlaySound;
-		if (ImGui.Checkbox("播放提示音##fsdNotifyPlaySound", ref playSound))
+		if (ImGui.Checkbox(L10n.Text("播放提示音##fsdNotifyPlaySound", "Play sound##fsdNotifyPlaySound"), ref playSound))
 		{
 			_notificationSettings.PlaySound = playSound;
 			SaveNotificationSettings();
 		}
 		bool flashTaskbar = _notificationSettings.FlashTaskbarInBackground;
-		if (ImGui.Checkbox("后台运行时闪烁任务栏##fsdNotifyFlashTaskbar", ref flashTaskbar))
+		if (ImGui.Checkbox(L10n.Text("后台运行时闪烁任务栏##fsdNotifyFlashTaskbar", "Flash taskbar in background##fsdNotifyFlashTaskbar"), ref flashTaskbar))
 		{
 			_notificationSettings.FlashTaskbarInBackground = flashTaskbar;
 			SaveNotificationSettings();
 		}
 		bool notifyError = _notificationSettings.NotifyOnErrorStop;
-		if (ImGui.Checkbox("探索异常停止##fsdNotifyErrorStop", ref notifyError))
+		if (ImGui.Checkbox(L10n.Text("探索异常停止##fsdNotifyErrorStop", "Unexpected stop##fsdNotifyErrorStop"), ref notifyError))
 		{
 			_notificationSettings.NotifyOnErrorStop = notifyError;
 			SaveNotificationSettings();
 		}
 		bool notifyCompleted = _notificationSettings.NotifyOnAllLoopsCompleted;
-		if (ImGui.Checkbox("全部循环完成##fsdNotifyAllLoops", ref notifyCompleted))
+		if (ImGui.Checkbox(L10n.Text("全部循环完成##fsdNotifyAllLoops", "All loops done##fsdNotifyAllLoops"), ref notifyCompleted))
 		{
 			_notificationSettings.NotifyOnAllLoopsCompleted = notifyCompleted;
 			SaveNotificationSettings();
 		}
 		bool notifyDeath = _notificationSettings.NotifyOnPlayerDeath;
-		if (ImGui.Checkbox("角色死亡##fsdNotifyPlayerDeath", ref notifyDeath))
+		if (ImGui.Checkbox(L10n.Text("角色死亡##fsdNotifyPlayerDeath", "Death##fsdNotifyPlayerDeath"), ref notifyDeath))
 		{
 			_notificationSettings.NotifyOnPlayerDeath = notifyDeath;
 			SaveNotificationSettings();
 		}
 		DrawRemoteSettings();
-		if (ImGui.CollapsingHeader("提醒测试##fsdNotifyTest"))
+		if (ImGui.CollapsingHeader(L10n.Text("提醒测试##fsdNotifyTest", "Test notifications##fsdNotifyTest")))
 		{
-			if (ImGui.Button("试听提示音##fsdNotifyTestSound"))
+			if (ImGui.Button(L10n.Text("试听提示音##fsdNotifyTestSound", "Play sound##fsdNotifyTestSound")))
 			{
-				string message = "通知已卸载。";
+				string message = L10n.Text("通知已卸载。", "Notifications unloaded.");
 				if (_notificationController != null)
 				{
 					_notificationController.TestSound(out message);
 				}
 				_notificationFlashTestStatus = message;
 			}
-			if (ImGui.Button("3 秒后测试后台闪烁##fsdNotifyTestFlash"))
+			if (ImGui.Button(L10n.Text("3 秒后测试后台闪烁##fsdNotifyTestFlash", "Flash after 3 s##fsdNotifyTestFlash")))
 			{
 				_notificationFlashTestPending = true;
 				_notificationFlashTestDueUtc = DateTime.UtcNow.AddSeconds(3.0);
-				_notificationFlashTestStatus = "请在 3 秒内切到其他窗口…";
+				_notificationFlashTestStatus = L10n.Text("请在 3 秒内切到其他窗口…", "Switch windows within 3 seconds…");
 			}
-			if (Remote.Enabled && ImGui.Button("发送测试消息"))
+			if (Remote.Enabled && ImGui.Button(L10n.Text("发送测试消息", "Send test message")))
 			{
-				if (_remoteDraft.Length > 0) _remoteNotice = "请先保存输入的密钥。";
+				if (_remoteDraft.Length > 0) _remoteNotice = L10n.Text("请先保存输入的密钥。", "Save the new key first.");
 				else QueueRemote();
 			}
 			if (!string.IsNullOrEmpty(_notificationFlashTestStatus))

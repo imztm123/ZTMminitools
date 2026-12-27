@@ -1,0 +1,15 @@
+{
+  "Author": "LeftEarbud",
+  "Name": "DeepDungeonHelper（深宫引路人国际服版）",
+  "Punchline": "Deep dungeon exploration assistant. Experimental global build.",
+  "InternalName": "DeepDungeonHelper",
+  "AssemblyVersion": "1.0.3.1",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "Description": "Experimental global build for the English client. Use /ddh for settings, /ddh mini for the mini bar /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition. Game behavior has not been verified on global servers.",
+  "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
+  "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global"
+}

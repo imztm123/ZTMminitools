@@ -15,11 +15,11 @@ public static class GuideTheme
 	public static bool Block => CurrentId == BlockId;
 	public static bool Light => Wild || Block;
 	public static void SelectTheme(string? id) => CurrentId = id is PaperId or BlockId ? id : DefaultId;
-	private static readonly (string Id, string Button, string Label)[] Themes =
+	private static readonly (string Id, string Button, string Label, string English)[] Themes =
 	{
-		(DefaultId, "##ddhStar", "落星矿井"),
-		(PaperId, "##ddhWild", "荒野烛火"),
-		(BlockId, "##ddhBlock", "方块遗迹")
+		(DefaultId, "##ddhStar", "落星矿井", "Starfall Mine"),
+		(PaperId, "##ddhWild", "荒野烛火", "Wildwood Candle"),
+		(BlockId, "##ddhBlock", "方块遗迹", "Block Ruins")
 	};
 
 	// Only manual choices belong in UiThemeId. A random pick lives for one plugin session.
@@ -140,17 +140,18 @@ public static class GuideTheme
 
 	internal static bool ThemePicker(FsdSettings settings)
 	{
-		Section("界面主题");
+		Section(L10n.Text("界面主题", "Theme"));
 		float space = ImGui.GetContentRegionAvail().X - Em;
 		float gap = ImGui.GetStyle().ItemSpacing.X;
 		bool stack = space < Em * 16 + gap * (Themes.Length - 1);
 		float width = Math.Max(1f, stack ? space : (space - gap * (Themes.Length - 1)) / Themes.Length);
 		bool apply = false;
-		string saved = Themes[0].Label;
+		string saved = L10n.Text(Themes[0].Label, Themes[0].English);
 		for (int i = 0; i < Themes.Length; i++)
 		{
 			if (i > 0 && !stack) ImGui.SameLine();
-			var (id, button, label) = Themes[i];
+			var (id, button, zh, en) = Themes[i];
+			string label = L10n.Text(zh, en);
 			if (settings.UiThemeId == id) saved = label;
 			if (Bevel(button, label, width, CurrentId == id))
 			{
@@ -165,15 +166,21 @@ public static class GuideTheme
 			}
 		}
 		bool useFixed = settings.UseFixedUiTheme;
-		if (ImGui.Checkbox("固定主题（关闭启动随机）##ddhFixedTheme", ref useFixed))
+		if (ImGui.Checkbox(L10n.Text("固定主题（关闭启动随机）##ddhFixedTheme", "Lock theme##ddhFixedTheme"), ref useFixed))
 		{
 			settings.UseFixedUiTheme = useFixed;
 			settings.Save();
 			apply = useFixed;
 		}
+		ImGui.SameLine();
+		if (ImGui.SmallButton(L10n.English ? "中文###ddhLanguage" : "English###ddhLanguage"))
+		{
+			L10n.English = settings.UseEnglishUi = !L10n.English;
+			settings.Save();
+		}
 		if (!useFixed)
 		{
-			ImGui.TextDisabled($"每次启动随机选择主题。勾选后使用「{saved}」。");
+			ImGui.TextDisabled((L10n.English ? $"Random on startup. Lock to use {saved}." : $"每次启动随机选择主题。勾选后使用「{saved}」。"));
 		}
 		return apply;
 	}
@@ -200,7 +207,7 @@ public static class GuideTheme
 		if (!Service.GameGui.WorldToScreen(anchor, out var screen)) return;
 		var dl = ImGui.GetBackgroundDrawList();
 		var viewport = ImGui.GetMainViewport();
-		const string label = "高度偏移";
+		string label = L10n.Text("高度偏移", "Height offset");
 		float em = Em;
 		var caption = ImGui.CalcTextSize(label);
 		var number = ImGui.CalcTextSize(value);

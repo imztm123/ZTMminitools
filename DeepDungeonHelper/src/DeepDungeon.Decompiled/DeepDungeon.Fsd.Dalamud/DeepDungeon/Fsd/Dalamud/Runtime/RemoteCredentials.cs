@@ -12,6 +12,9 @@ internal sealed class RemoteCredentials(string prefix = "DeepDungeonHelper/Notif
 {
 	internal static bool Valid(RemoteChannel channel, string key)
 	{
+		if (channel == RemoteChannel.Discord)
+			return key.Length <= 256 && System.Text.RegularExpressions.Regex.IsMatch(key,
+				@"\Ahttps://discord\.com/api/webhooks/[0-9]{15,22}/[a-zA-Z0-9._-]{32,180}\z");
 		if (key.Length is < 12 or > 256) return false;
 		foreach (var c in key)
 			if (!char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_') return false;

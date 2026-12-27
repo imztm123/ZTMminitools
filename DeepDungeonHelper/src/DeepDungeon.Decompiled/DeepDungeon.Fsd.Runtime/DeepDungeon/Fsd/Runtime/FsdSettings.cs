@@ -7,6 +7,12 @@ namespace DeepDungeon.Fsd.Runtime;
 
 public sealed class FsdSettings
 {
+#if DDH_GLOBAL
+	public bool UseEnglishUi { get; set; } = true;
+#else
+	public bool UseEnglishUi { get; set; }
+#endif
+
 	public string UiThemeId { get; set; } = "starlight-gold";
 
 	public bool DesktopOverlayEnabled { get; set; }

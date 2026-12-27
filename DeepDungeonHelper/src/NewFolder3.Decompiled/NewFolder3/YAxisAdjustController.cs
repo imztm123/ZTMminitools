@@ -289,7 +289,7 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private static string KeyLabel(ImGuiKey key, int mods)
 	{
-		if (!Bindable(key)) return "点击绑定";
+		if (!Bindable(key)) return L10n.Text("点击绑定", "Bind");
 		string name = key.ToString();
 		if (key is >= ImGuiKey.Key0 and <= ImGuiKey.Key9) name = name[3..];
 		return ((mods & 1) != 0 ? "Ctrl+" : "") + ((mods & 2) != 0 ? "Shift+" : "") +
@@ -299,11 +299,11 @@ internal sealed class YAxisAdjustController : IDisposable
 	private void DrawHeightBinding(float width, float em)
 	{
 		if (width >= 36 * em) ImGui.SameLine();
-		ImGui.TextUnformatted("快捷偏移");
+		ImGui.TextUnformatted(L10n.Text("快捷偏移", "Quick offset"));
 		ImGui.SameLine();
 		float height = _configuration.PresetHeight;
 		ImGui.SetNextItemWidth(em * 4.8f);
-		if (ImGui.InputFloat("米##presetY", ref height, 0, 0, "%.1f") && float.IsFinite(height))
+		if (ImGui.InputFloat(L10n.Text("米##presetY", "m##presetY"), ref height, 0, 0, "%.1f") && float.IsFinite(height))
 		{
 			_configuration.PresetHeight = Math.Clamp(height, -15f, 15f);
 			_configuration.Save(_configuration.Fsd);
@@ -311,9 +311,9 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.SameLine();
 		int frame = ImGui.GetFrameCount();
 		bool capture = frame - _captureFrame <= 1;
-		string label = capture ? "请按键…" : KeyLabel((ImGuiKey)_configuration.HeightKey, _configuration.HeightModifiers);
+		string label = capture ? L10n.Text("请按键…", "Press a key…") : KeyLabel((ImGuiKey)_configuration.HeightKey, _configuration.HeightModifiers);
 		if (ImGui.Button(label + "###heightBind")) capture = !capture;
-		if (ImGui.IsItemHovered()) ImGui.SetTooltip("支持组合键，Esc 取消，右键解除绑定");
+		if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("支持组合键，Esc 取消，右键解除绑定", "Key combos supported. Esc cancels. Right-click to clear."));
 		if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
 		{
 			_configuration.HeightKey = _configuration.HeightModifiers = 0;
@@ -361,7 +361,7 @@ internal sealed class YAxisAdjustController : IDisposable
 			if (_overlayOffset != movementYSubtract)
 			{
 				_overlayOffset = movementYSubtract;
-				_overlayLabel = $"{movementYSubtract:+0.0;-0.0} 米";
+				_overlayLabel = (L10n.English ? $"{movementYSubtract:+0.0;-0.0} m" : $"{movementYSubtract:+0.0;-0.0} 米");
 			}
 			GuideTheme.DrawHeightBadge(localPlayer.Position + new Vector3(0f, 2.2f, 0f), _overlayLabel);
 		}
@@ -369,18 +369,18 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	public void DrawSettings(Action<uint> drawIcon)
 	{
-		GuideTheme.Section("高度偏移");
+		GuideTheme.Section(L10n.Text("高度偏移", "Height offset"));
 		float v = _configuration.MovementYSubtract;
 		float em = ImGui.GetFontSize();
 		float width = ImGui.GetContentRegionAvail().X - em;
 		drawIcon(102);
 		ImGui.AlignTextToFramePadding();
-		ImGui.TextUnformatted("当前偏移");
+		ImGui.TextUnformatted(L10n.Text("当前偏移", "Current offset"));
 		ImGui.SameLine(ImGui.GetCursorPosX() + width - em * 7);
-		ImGui.TextColored(GuideTheme.Gold, $"{v:+0.0;-0.0;0.0} 米");
+		ImGui.TextColored(GuideTheme.Gold, (L10n.English ? $"{v:+0.0;-0.0;0.0} m" : $"{v:+0.0;-0.0;0.0} 米"));
 		ImGui.SetNextItemWidth(width - 2 * em);
 		float track = ImGui.CalcItemWidth();
-		if (ImGui.SliderFloat("米##YAxis", ref v, -15f, 15f, "%.1f"))
+		if (ImGui.SliderFloat(L10n.Text("米##YAxis", "m##YAxis"), ref v, -15f, 15f, "%.1f"))
 		{
 			SetOffset(v);
 		}
@@ -396,7 +396,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.SameLine(start + track - 2 * em);
 		ImGui.TextDisabled("+15");
 		float buttonWidth = (width - ImGui.GetStyle().ItemSpacing.X * 2) / 3;
-		if (GuideTheme.Bevel("##zero", "归零", buttonWidth, v == 0))
+		if (GuideTheme.Bevel("##zero", L10n.Text("归零", "Reset"), buttonWidth, v == 0))
 		{
 			SetOffset(0f, persist: true);
 		}
@@ -414,7 +414,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.Separator();
 		ImGui.Spacing();
 		bool v2 = _configuration.AutoYAxisAdjustment;
-		if (ImGui.Checkbox("进入深宫时自动设置偏移", ref v2))
+		if (ImGui.Checkbox(L10n.Text("进入深宫时自动设置偏移", "Auto offset on entry"), ref v2))
 		{
 			_configuration.AutoYAxisAdjustment = v2;
 			_lastPolicyRevision = -1L;
@@ -425,7 +425,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.Indent();
 		drawIcon(17);
 		bool v3 = _configuration.MovementYDisableInParty;
-		if (ImGui.Checkbox("组队时不自动偏移", ref v3))
+		if (ImGui.Checkbox(L10n.Text("组队时不自动偏移", "Skip auto offset in parties"), ref v3))
 		{
 			_configuration.MovementYDisableInParty = v3;
 			_lastPolicyRevision = -1L;
@@ -437,7 +437,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		ImGui.Separator();
 		ImGui.Spacing();
 		bool flexibleEnabled = _configuration.Fsd.FlexibleDynamicOffsetEnabled;
-		if (ImGui.Checkbox("灵活动态偏移", ref flexibleEnabled))
+		if (ImGui.Checkbox(L10n.Text("灵活动态偏移", "Dynamic offset"), ref flexibleEnabled))
 		{
 			_configuration.Fsd.FlexibleDynamicOffsetEnabled = flexibleEnabled;
 			_configuration.Save(_configuration.Fsd);
@@ -445,10 +445,10 @@ internal sealed class YAxisAdjustController : IDisposable
 		}
 		ImGui.Indent();
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
-		ImGui.TextWrapped("请先开启「进入深宫时自动设置偏移」，「灵活动态偏移」才会生效。");
-		ImGui.TextWrapped("挑战正统优雷卡（U 宫）时务必同时开启这两项，否则探索可能无法正常运行。");
-		ImGui.TextWrapped("关闭（默认）：严格锁定当前偏移（如 -7），仅找当前偏移可打的怪与可开的箱子，战斗与开箱均不上浮。");
-		ImGui.TextWrapped("开启：先确认全图已无当前偏移可打的怪再上浮拉仇恨；开箱前确认当前房间及 9.5m 内无怪再上浮开箱。");
+		ImGui.TextWrapped(L10n.Text("请先开启「进入深宫时自动设置偏移」，「灵活动态偏移」才会生效。", "Enable auto offset on entry first to use dynamic offset."));
+		ImGui.TextWrapped(L10n.Text("挑战正统优雷卡（U 宫）时务必同时开启这两项，否则探索可能无法正常运行。", "Eureka Orthos requires both options. Runs may stall otherwise."));
+		ImGui.TextWrapped(L10n.Text("关闭（默认）：严格锁定当前偏移（如 -7），仅找当前偏移可打的怪与可开的箱子，战斗与开箱均不上浮。", "Off (default) locks the current offset. Only attack enemies and open coffers within reach at this height."));
+		ImGui.TextWrapped(L10n.Text("开启：先确认全图已无当前偏移可打的怪再上浮拉仇恨；开箱前确认当前房间及 9.5m 内无怪再上浮开箱。", "On allows rising to pull if no enemy can be hit on this floor, or to open a coffer if the room and a 9.5 m radius are clear."));
 		ImGui.PopStyleColor();
 		ImGui.Unindent();
 		ImGui.Spacing();

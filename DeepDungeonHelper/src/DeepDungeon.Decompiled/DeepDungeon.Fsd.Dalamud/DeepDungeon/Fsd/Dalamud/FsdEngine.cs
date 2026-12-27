@@ -145,7 +145,9 @@ internal partial class FsdEngine : IDisposable
 		FsdRotationProvider.Custom
 	};
 
-	private static readonly string[] RotationProviderLabels = new string[6] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自订" };
+	private static string[] RotationProviderLabels => L10n.English ? RotationProviderLabelsEn : RotationProviderLabelsZh;
+	private static readonly string[] RotationProviderLabelsZh = new string[6] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自订" };
+	private static readonly string[] RotationProviderLabelsEn = new string[6] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "Custom" };
 
 	private readonly string[] _recoveryPotionNames = new string[DungeonCatalog.All.Length];
 
@@ -288,13 +290,19 @@ internal partial class FsdEngine : IDisposable
 
 	private string? _farmingError;
 
-	private static readonly string[] FarmingModeLabels = new string[5] { "挖宝藏", "强化／陶片", "宝藏发现成就", "死灵术士", "速刷练级" };
+	private static string[] FarmingModeLabels => L10n.English ? FarmingModeLabelsEn : FarmingModeLabelsZh;
+	private static readonly string[] FarmingModeLabelsZh = new string[5] { "挖宝藏", "强化／陶片", "宝藏发现成就", "死灵术士", "速刷练级" };
+	private static readonly string[] FarmingModeLabelsEn = new string[5] { "Hoard hunt", "Potsherds", "Hoard achievement", "Necromancer", "Leveling" };
 
-	private static readonly string[] HoardFloorsetLabels = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
+	private static string[] HoardFloorsetLabels => L10n.English ? HoardFloorsetLabelsEn : HoardFloorsetLabelsZh;
+	private static readonly string[] HoardFloorsetLabelsZh = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
+	private static readonly string[] HoardFloorsetLabelsEn = new string[3] { "Floors 21–30", "Floors 31–40", "Floors 71–80" };
 
-	private static readonly string[] FarmingDungeonLabels = new string[4] { "朝圣交错路", "死者宫殿", "天之御柱", "正统优雷卡" };
+	private static string[] FarmingDungeonLabels => L10n.English ? FarmingDungeonLabelsEn : FarmingDungeonLabelsZh;
+	private static readonly string[] FarmingDungeonLabelsZh = new string[4] { "朝圣交错路", "死者宫殿", "天之御柱", "正统优雷卡" };
+	private static readonly string[] FarmingDungeonLabelsEn = new string[4] { "Pilgrim's Traverse", "Palace of the Dead", "Heaven-on-High", "Eureka Orthos" };
 
-	private const string HostDeniedFsdStartError = "启动请求被宿主拒绝。";
+	private static string HostDeniedFsdStartError => L10n.Text("启动请求被宿主拒绝。", "Host denied the start request.");
 
 	private const uint ColHead = 4278247679u;
 
@@ -356,7 +364,9 @@ internal partial class FsdEngine : IDisposable
 
 	private static readonly DateTime[] RotationErrorRetryAt = new DateTime[Enum.GetValues<FsdRotationProvider>().Length + 1];
 
-	private static readonly string[] FloorMapSources = new string[2] { "即时构建", "内建地图" };
+	private static string[] FloorMapSources => L10n.English ? FloorMapSourcesEn : FloorMapSourcesZh;
+	private static readonly string[] FloorMapSourcesZh = new string[2] { "即时构建", "内建地图" };
+	private static readonly string[] FloorMapSourcesEn = new string[2] { "Live", "Built-in" };
 
 	private NavBitmap? _displayedMap;
 
@@ -589,13 +599,14 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (_ddHost == null || !_ddHost.FsdActive)
 		{
-			return new FsdControlResult(Ok: false, "当前没有运行中的探索。", null, GetMobPilotSnapshot());
+			return new FsdControlResult(Ok: false, L10n.Text("当前没有运行中的探索。", "No active run."), null, GetMobPilotSnapshot());
 		}
+		VNav.Path.Stop();
 		_ddHost.StopFsd("requested", null, "StopDeepDungeonFsd");
 		_lastRunCompleted = false;
 		if (_ddHost.FsdActive)
 		{
-			return new FsdControlResult(Ok: false, "停止请求未生效，探索仍在运行。", null, GetMobPilotSnapshot());
+			return new FsdControlResult(Ok: false, L10n.Text("停止请求未生效，探索仍在运行。", "Stop failed. Run still active."), null, GetMobPilotSnapshot());
 		}
 		return new FsdControlResult(Ok: true, null, null, GetMobPilotSnapshot());
 	}
@@ -909,10 +920,10 @@ internal partial class FsdEngine : IDisposable
 	{
 		return dungeonId switch
 		{
-			1u => "死者宫殿",
-			2u => "天之御柱",
-			EurekaOrthosPolicy.DungeonId => "正统优雷卡",
-			4u => "朝圣交错路",
+			1u => L10n.Text("死者宫殿", "Palace of the Dead"),
+			2u => L10n.Text("天之御柱", "Heaven-on-High"),
+			EurekaOrthosPolicy.DungeonId => L10n.Text("正统优雷卡", "Eureka Orthos"),
+			4u => L10n.Text("朝圣交错路", "Pilgrim's Traverse"),
 			_ => null
 		};
 	}
@@ -1353,7 +1364,7 @@ internal partial class FsdEngine : IDisposable
 		int num = Array.IndexOf(RotationProviderOptions, provider);
 		if (num < 0)
 		{
-			return "自订";
+			return L10n.Text("自订", "Custom");
 		}
 		return RotationProviderLabels[num];
 	}
@@ -1397,6 +1408,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		_encounters = encounterSource;
 		_configuration = configuration;
+		L10n.English = _configuration.UseEnglishUi;
 		GuideTheme.StartSession(_configuration, System.Random.Shared);
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
@@ -1491,6 +1503,7 @@ internal partial class FsdEngine : IDisposable
 
 	private void OnTerritoryChanged(uint territoryId)
 	{
+		VNav.Reset();
 		FloorMap.Reset();
 		try
 		{
@@ -1587,6 +1600,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Update(IFramework framework)
 	{
+		VNav.Tick();
 		long frameStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		int currentOffsetFloor = _ddHost?.Context?.Duty.Floor ?? 0;
 		if (Service.LocalPlayer is not { IsDead: false } || !_currentInDeepDungeon || currentOffsetFloor != _lastOffsetSyncFloor)
@@ -1707,8 +1721,20 @@ internal partial class FsdEngine : IDisposable
 			|| _bridgeDeleteSaveFlow != null;
 		try
 		{
-			if (flag && _currentInDeepDungeon && !priorityOperationActive)
-				priorityOperationActive = _food.Update(_configuration, in _currentDeepDungeonState);
+			if (_currentInDeepDungeon && _configuration.AutoUseFood)
+			{
+				string before = _food.Status;
+				bool requested = _food.Update(_configuration, in _currentDeepDungeonState, priorityOperationActive || !flag);
+				priorityOperationActive |= requested;
+				if (requested || before != _food.Status)
+				{
+					_ddHost?.FloorController.RecordReplayEvent("auto-food", new
+					{
+						floor = _currentDeepDungeonState.Floor, itemId = _configuration.FoodItemId,
+						hq = _configuration.FoodIsHq, requested, status = _food.Status
+					});
+				}
+			}
 		}
 		catch (Exception ex)
 		{
@@ -1919,6 +1945,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
+		VNav.Reset();
 		Utilities.DirectMovementController.StopOffsetSyncPulse();
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
@@ -2017,11 +2044,11 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (ProgressionPauseLocked)
 		{
-			return new FsdControlResult(Ok: false, "当前存在登顶暂停记录，请先「继续探索」或「清除暂停状态」后再使用紧急接手。");
+			return new FsdControlResult(Ok: false, L10n.Text("当前存在登顶暂停记录，请先「继续探索」或「清除暂停状态」后再使用紧急接手。", "Resume or clear the paused climb before taking over."));
 		}
 		if (!TryEnsureInDutyState(out DutyState? dutyState))
 		{
-			return new FsdControlResult(Ok: false, "紧急接手模式需先手动进入深层迷宫副本内（任意普通层或 Boss 层）后再启动。");
+			return new FsdControlResult(Ok: false, L10n.Text("紧急接手模式需先手动进入深层迷宫副本内（任意普通层或 Boss 层）后再启动。", "Enter a regular or boss floor manually before taking over."));
 		}
 		if (!EmergencyTakeoverPolicy.TryCreatePlan(
 			dutyState!.DungeonId,
@@ -2058,7 +2085,7 @@ internal partial class FsdEngine : IDisposable
 		uint num = ((dungeonId == 1 || dungeonId == 2 || EurekaOrthosPolicy.IsEurekaOrthos(dungeonId)) ? farming.DungeonId : 4u);
 		if (request.Scenario == FsdStartScenario.ControlledSurvey)
 		{
-			return new FsdControlResult(Ok: false, "妖宫受控采集已移除。");
+			return new FsdControlResult(Ok: false, L10n.Text("妖宫受控采集已移除。", "Controlled collection in Pilgrim's Traverse has been removed."));
 		}
 		FarmingMode farmingMode = farming.Mode;
 		FarmingPreferences preferences = farming.GetPreferences(_configuration, farmingMode);
@@ -2094,7 +2121,7 @@ internal partial class FsdEngine : IDisposable
 		FixedPartyOptions fixedParty = request.FixedParty;
 		if (fixedParty.Enabled && (farmingMode2 is not (FarmingMode.SpeedLeveling or FarmingMode.DeepProgression or FarmingMode.Hoard) || !Enum.IsDefined(fixedParty.Role)))
 		{
-			error = "固定队模式或职责不正确。";
+			error = L10n.Text("固定队模式或职责不正确。", "Invalid party mode or role.");
 			return false;
 		}
 		TeamRoster team = default;
@@ -2104,7 +2131,7 @@ internal partial class FsdEngine : IDisposable
 			if (!TeamRoster.TryRead(farmingMode2, fixedParty.Role, out team, out error)) return false;
 			if (fsdStartRequest2?.ResumeSlot != null || fsdStartRequest2?.DiagnosticStartFloor != null || saveUse2 != SaveUse.Create)
 			{
-				error = "组队模式请从副本外统一开始或使用暂停续跑。";
+				error = L10n.Text("组队模式请从副本外统一开始或使用暂停续跑。", "Start together outside the duty or resume a paused run.");
 				return false;
 			}
 			farmingTargets2 = TeamPolicy.Targets(farmingMode2, fixedParty.Role);
@@ -2133,7 +2160,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		if (Hoard)
 		{
-			error = "死宫／天宫登顶仅支持机工士、吟游诗人、舞者。请切换职业后再启动。";
+			error = L10n.Text("死宫／天宫登顶仅支持机工士、吟游诗人、舞者。请切换职业后再启动。", "Palace and Heaven climbs require MCH, BRD or DNC. Switch jobs first.");
 			return false;
 		}
 		FarmingTargets farmingTargets3 = farmingTargets2;
@@ -2169,12 +2196,12 @@ internal partial class FsdEngine : IDisposable
 		bool flag8 = Bronze && !stopAfterFloor.HasValue;
 		if (stopAfterFloor.HasValue && (farmingMode2 != FarmingMode.DeepProgression || stopAfterFloor.Value < 10 || stopAfterFloor.Value > num9 || stopAfterFloor.Value % 10 != 0))
 		{
-			error = $"停止层数只支援深层攻略模式，且必须为 10 至 {num9} 的十层边界。";
+			error = (L10n.English ? $"Stop floors require climb mode and a multiple of 10 from 10 to {num9}." : $"停止层数只支援深层攻略模式，且必须为 10 至 {num9} 的十层边界。");
 			return false;
 		}
 		if (request.SummitRush && (fixedParty.Enabled || num7.HasValue || num8.HasValue || stopAfterFloor.HasValue || flag6 || flag7))
 		{
-			error = "登顶速刷从最高入口新建存档，不支持组队或指定层段。";
+			error = L10n.Text("登顶速刷从最高入口新建存档，不支持组队或指定层段。", "Summit farm creates a save at the highest entrance. Parties and custom floors are unavailable.");
 			return false;
 		}
 		if (!FarmingPlan.TryCreateForRun(farmingMode2, saveUse2, num4, num5, infinite, flag2, flag3, flag4, flag5, out FarmingPlan plan, out error, num6, request.SummitRush))
@@ -2186,7 +2213,7 @@ internal partial class FsdEngine : IDisposable
 			: (farmingMode2 != FarmingMode.DeepProgression || ((!stopAfterFloor.HasValue && (!num7.HasValue || (num8.HasValue && !flag6))) || (num8.HasValue && (num8.Value < 0 || !num7.HasValue))));
 		if (!flag8 && (flag6 || num8.HasValue) && invalidHoldOrResume)
 		{
-			error = "保留现场须指定深层测试起点或停止层；续用槽位须指定起点，并设定停止层或保留失败现场。";
+			error = L10n.Text("保留现场须指定深层测试起点或停止层；续用槽位须指定起点，并设定停止层或保留失败现场。", "Preserving a test requires a starting or stopping floor. Reusing a save requires a starting floor and a stopping floor or preservation on failure.");
 			return false;
 		}
 		if (farmingMode2 != FarmingMode.SpeedLeveling)
@@ -2290,7 +2317,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		goto IL_039a;
 		IL_0391:
-		error = "新建测试起点与地宫设定不符；指定续用槽位须为十层组起点，且停止层数如有指定须为组末或之后。";
+		error = L10n.Text("新建测试起点与地宫设定不符；指定续用槽位须为十层组起点，且停止层数如有指定须为组末或之后。", "Invalid test start. Reuse must start at a ten-floor set boundary and stop at or after the end of the set.");
 		return false;
 		IL_039a:
 		plan = plan with
@@ -2329,7 +2356,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		if (Bronze)
 		{
-			error = "原副本接续只支援保留现场的测试，须指定来源槽位与目前所在层段起点。";
+			error = L10n.Text("原副本接续只支援保留现场的测试，须指定来源槽位与目前所在层段起点。", "In-duty resume requires a preserved test, source slot and current starting floor.");
 			return false;
 		}
 		FarmingSession session = new FarmingSession(plan, num8 ?? (-1));
@@ -2390,7 +2417,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		if (_tryAuthorizeFsdStart != null && !_tryAuthorizeFsdStart(out var _))
 		{
-			error = "启动请求被宿主拒绝。";
+			error = L10n.Text("启动请求被宿主拒绝。", "Host rejected the request.");
 			Service.Log.Warning("[FsdEngine] DDH start rejected: " + error);
 			return false;
 		}
@@ -2436,7 +2463,7 @@ internal partial class FsdEngine : IDisposable
 			{
 				_executionLease.Release();
 			}
-			error = "探索启动失败：" + ex.Message;
+			error = L10n.Text("探索启动失败：", "Start failed: ") + ex.Message;
 			Service.Log.Error("[FSD] Start rejected: " + error);
 			return false;
 		}
@@ -2455,7 +2482,7 @@ internal partial class FsdEngine : IDisposable
 			error = string.Empty;
 			return true;
 		}
-		error = _farmingError ?? "探索未能启动。";
+		error = _farmingError ?? L10n.Text("探索未能启动。", "Could not start.");
 		_detailedMapCatalogManager.ReleaseRunSnapshot();
 		if (_executionLease.IsHeld)
 		{
@@ -2469,7 +2496,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (ProgressionPauseLocked && !resumePausedProgression)
 		{
-			error = _checkpointIssue?.Message ?? "登顶任务已要求暂停，请由「继续」接回任务。";
+			error = _checkpointIssue?.Message ?? L10n.Text("登顶任务已要求暂停，请由「继续」接回任务。", "Pause requested. Click Resume to continue.");
 			return false;
 		}
 		OutsideDutyOperationDecision outsideDutyOperationDecision = GetOutsideDutyOperationDecision(requestedOperation);
@@ -2689,7 +2716,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		catch (Exception ex3)
 		{
-			_checkpointIssue = ("无法读取暂停纪录：" + ex3.Message, ex3 is JsonException || ex3 is InvalidDataException);
+			_checkpointIssue = (L10n.Text("无法读取暂停纪录：", "Could not read pause: ") + ex3.Message, ex3 is JsonException || ex3 is InvalidDataException);
 			Service.Log.Error(ex3, "[FSD] Progression checkpoint read failed");
 		}
 	}
@@ -2699,7 +2726,7 @@ internal partial class FsdEngine : IDisposable
 		ProgressionCheckpoint progressionCheckpoint = JsonSerializer.Deserialize<ProgressionCheckpoint>(File.ReadAllBytes(_checkpointPath));
 		if (progressionCheckpoint?.Plan is { } checkpointPlan && !EurekaOrthosPolicy.AllowsProgressionPause(checkpointPlan.DungeonId))
 		{
-			throw new InvalidDataException("暂停档案的地宫不受支援。");
+			throw new InvalidDataException(L10n.Text("暂停档案的地宫不受支援。", "Unsupported dungeon in pause data."));
 		}
 		bool flag;
 		if ((object)progressionCheckpoint != null && progressionCheckpoint.Character != 0 && progressionCheckpoint.CompletedCycles >= 0 && progressionCheckpoint.Failures >= 0)
@@ -2728,7 +2755,7 @@ internal partial class FsdEngine : IDisposable
 		IL_00f3:
 		if (!flag || progressionCheckpoint.Slot.StartFloor <= progressionCheckpoint.Plan.StartFloor || progressionCheckpoint.Slot.StartFloor > progressionCheckpoint.Plan.TerminalEntryFloor || progressionCheckpoint.Slot.StartFloor % 10 != 1 || (!progressionCheckpoint.Plan.Infinite && progressionCheckpoint.CompletedCycles >= progressionCheckpoint.Plan.TargetCycles))
 		{
-			throw new InvalidDataException("暂停纪录内容无效。");
+			throw new InvalidDataException(L10n.Text("暂停纪录内容无效。", "Invalid pause data."));
 		}
 		return progressionCheckpoint;
 	}
@@ -2750,7 +2777,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		if (!EurekaOrthosPolicy.AllowsProgressionPause(_configuration.Farming.DungeonId) || (_ddHost?.ActiveFarming?.Session.Plan is { } activePlan && !EurekaOrthosPolicy.AllowsProgressionPause(activePlan.DungeonId)))
 		{
-			_farmingError = "目前地宫暂不开放暂停档案持久化与恢复；请使用正常停止并保留存档。";
+			_farmingError = L10n.Text("目前地宫暂不开放暂停档案持久化与恢复；请使用正常停止并保留存档。", "Pause unavailable. Stop normally and keep your save.");
 			return;
 		}
 		if (!CanRequestProgressionPause)
@@ -2770,7 +2797,7 @@ internal partial class FsdEngine : IDisposable
 		ulong character = Service.PlayerState.ContentId;
 		if (character == 0L)
 		{
-			_farmingError = "无法辨认目前角色，请稍后再要求暂停。";
+			_farmingError = L10n.Text("无法辨认目前角色，请稍后再要求暂停。", "Character unavailable. Retry pause later.");
 			return;
 		}
 		FarmingSession session = activeFarming.Session;
@@ -2806,11 +2833,11 @@ internal partial class FsdEngine : IDisposable
 				catch (Exception exception)
 				{
 					Service.Log.Error(exception, "[FSD] Progression checkpoint write failed");
-					return "写入暂停纪录失败。本次仍可尝试继续，重新载入前请先检查日志。";
+					return L10n.Text("写入暂停纪录失败。本次仍可尝试继续，重新载入前请先检查日志。", "Pause save failed. Resume may still work. Check logs before reloading.");
 				}
 			}
 		}
-		return "无法验证目前角色与存档资料，暂停纪录未写入。";
+		return L10n.Text("无法验证目前角色与存档资料，暂停纪录未写入。", "Cannot verify character or save data. Pause not saved.");
 	}
 
 	private FsdControlResult ResumeProgression()
@@ -2818,11 +2845,11 @@ internal partial class FsdEngine : IDisposable
 		ProgressionCheckpoint checkpoint = _checkpoint;
 		if ((object)checkpoint == null)
 		{
-			return new FsdControlResult(Ok: false, _checkpointIssue?.Message ?? "没有暂停中的登顶任务。");
+			return new FsdControlResult(Ok: false, _checkpointIssue?.Message ?? L10n.Text("没有暂停中的登顶任务。", "No paused climb."));
 		}
 		if (!EurekaOrthosPolicy.AllowsProgressionPause(checkpoint.Plan.DungeonId))
 		{
-			return new FsdControlResult(Ok: false, "目前地宫暂不开放暂停档案持久化与恢复。");
+			return new FsdControlResult(Ok: false, L10n.Text("目前地宫暂不开放暂停档案持久化与恢复。", "Persistent pauses and resume unavailable here."));
 		}
 		if (!_currentInDeepDungeon)
 		{
@@ -2832,7 +2859,7 @@ internal partial class FsdEngine : IDisposable
 				IPlayerCharacter localPlayer = Service.LocalPlayer;
 				if (localPlayer == null || localPlayer.IsDead || Service.PlayerState.ContentId != checkpoint.Character)
 				{
-					return new FsdControlResult(Ok: false, "请使用暂停任务时的角色继续。");
+					return new FsdControlResult(Ok: false, L10n.Text("请使用暂停任务时的角色继续。", "Resume with the original character."));
 				}
 				uint dungeonId = checkpoint.Plan.DungeonId;
 				if (checkpoint.Plan.Mode == FarmingMode.DeepProgression && (dungeonId == 1 || dungeonId == 2))
@@ -2840,7 +2867,7 @@ internal partial class FsdEngine : IDisposable
 					dungeonId = localPlayer.ClassJob.RowId;
 					if (dungeonId != 23 && dungeonId != 31 && dungeonId != 38)
 					{
-						return new FsdControlResult(Ok: false, "死宫／天宫登顶仅支持机工士、吟游诗人、舞者。");
+						return new FsdControlResult(Ok: false, L10n.Text("死宫／天宫登顶仅支持机工士、吟游诗人、舞者。", "Palace and Heaven climbs require MCH, BRD or DNC."));
 					}
 				}
 				ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
@@ -2850,7 +2877,7 @@ internal partial class FsdEngine : IDisposable
 				}
 				if (checkpoint.Plan.IsTeam && (!TeamRoster.TryRead(checkpoint.Plan.Mode, checkpoint.Plan.FixedParty.Role, out var resumed, out var reason)
 					|| resumed.Key != checkpoint.Plan.TeamRoster))
-					return new FsdControlResult(false, reason.Length > 0 ? reason : "请恢复暂停时的固定队与队长。");
+					return new FsdControlResult(false, reason.Length > 0 ? reason : L10n.Text("请恢复暂停时的固定队与队长。", "Restore the original party and leader."));
 				FarmingSession session = new FarmingSession(checkpoint.Plan);
 				session.RestoreCheckpoint(checkpoint.Slot, checkpoint.Failures, checkpoint.Character, ConfirmProgressionResume, (string reason) =>
 				{
@@ -2860,7 +2887,7 @@ internal partial class FsdEngine : IDisposable
 				return new FsdControlResult(TryStartOutsideDutyFsd(() => new FarmingScenario(session), checkpoint.Plan.TargetCycles, checkpoint.Plan.Infinite, null, out error, resumePausedProgression: true, checkpoint.CompletedCycles), error);
 			}
 		}
-		return new FsdControlResult(Ok: false, "请在副本外、过图完成后继续。");
+		return new FsdControlResult(Ok: false, L10n.Text("请在副本外、过图完成后继续。", "Resume outside the duty after loading."));
 	}
 
 	private void InvalidateProgressionSource(ProgressionCheckpoint checkpoint, string reason)
@@ -2870,7 +2897,7 @@ internal partial class FsdEngine : IDisposable
 			return;
 		}
 		_checkpoint = null;
-		string text = "原任务不可继续：" + reason;
+		string text = L10n.Text("原任务不可继续：", "Cannot resume: ") + reason;
 		_checkpointIssue = (text, false);
 		try
 		{
@@ -2878,7 +2905,7 @@ internal partial class FsdEngine : IDisposable
 			{
 				if (JsonSerializer.Deserialize<ProgressionCheckpoint>(File.ReadAllBytes(_checkpointPath)) != checkpoint)
 				{
-					throw new InvalidDataException("本机暂停纪录已由其他操作变更。");
+					throw new InvalidDataException(L10n.Text("本机暂停纪录已由其他操作变更。", "Local pause data has changed."));
 				}
 				WriteProgressionCheckpoint(checkpoint with
 				{
@@ -2889,7 +2916,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		catch (Exception ex)
 		{
-			_checkpointIssue = (text + " 暂停纪录更新失败：" + ex.Message, false);
+			_checkpointIssue = (text + L10n.Text(" 暂停纪录更新失败：", " Could not update pause: ") + ex.Message, false);
 			Service.Log.Error(ex, "[FSD] Could not mark the checkpoint source invalid.");
 		}
 	}
@@ -2899,18 +2926,18 @@ internal partial class FsdEngine : IDisposable
 		ProgressionCheckpoint checkpoint = _checkpoint;
 		if ((object)checkpoint == null || Service.PlayerState.ContentId != checkpoint.Character)
 		{
-			return "入场期间角色已变更，请检查暂停纪录。";
+			return L10n.Text("入场期间角色已变更，请检查暂停纪录。", "Character changed on entry. Check pause data.");
 		}
 		ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
 		if (!pauseValidation.IsCompatible)
 		{
-			return "入场期间探索设定已变更：" + string.Join("；", pauseValidation.Mismatches) + "。";
+			return L10n.Text("入场期间探索设定已变更：", "Settings changed on entry: ") + string.Join("；", pauseValidation.Mismatches) + "。";
 		}
 		try
 		{
 			if (File.Exists(_checkpointPath) && JsonSerializer.Deserialize<ProgressionCheckpoint>(File.ReadAllBytes(_checkpointPath)) != checkpoint)
 			{
-				return "入场期间本机暂停纪录已变更，请检查后重试。";
+				return L10n.Text("入场期间本机暂停纪录已变更，请检查后重试。", "Local pause changed during entry. Verify and retry.");
 			}
 			File.Delete(_checkpointPath);
 			_checkpoint = null;
@@ -2920,7 +2947,7 @@ internal partial class FsdEngine : IDisposable
 		catch (Exception exception)
 		{
 			Service.Log.Error(exception, "[FSD] Progression checkpoint could not be consumed");
-			return "已入场，但无法清除暂停纪录。探索已停止。";
+			return L10n.Text("已入场，但无法清除暂停纪录。探索已停止。", "Could not clear pause after entry. Run stopped.");
 		}
 	}
 
@@ -2944,7 +2971,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		catch (Exception ex)
 		{
-			string error = "清除本地暂停记录失败：" + ex.Message;
+			string error = L10n.Text("清除本地暂停记录失败：", "Could not clear pause: ") + ex.Message;
 			_farmingError = error;
 			Service.Log?.Error(ex, "[FSD] Failed to discard local progression pause checkpoint");
 			return new FsdControlResult(Ok: false, error);
@@ -3004,11 +3031,11 @@ internal partial class FsdEngine : IDisposable
 	{
 		return state switch
 		{
-			DetailedMapRoomGraphPresentationState.NoPositions => "无位置", 
-			DetailedMapRoomGraphPresentationState.Candidate => "候选", 
-			DetailedMapRoomGraphPresentationState.Partial => "部分完成", 
-			DetailedMapRoomGraphPresentationState.Complete => "完整", 
-			DetailedMapRoomGraphPresentationState.Conflict => "冲突", 
+			DetailedMapRoomGraphPresentationState.NoPositions => L10n.Text("无位置", "No position"),
+			DetailedMapRoomGraphPresentationState.Candidate => L10n.Text("候选", "Candidate"),
+			DetailedMapRoomGraphPresentationState.Partial => L10n.Text("部分完成", "Partial"),
+			DetailedMapRoomGraphPresentationState.Complete => L10n.Text("完整", "Complete"),
+			DetailedMapRoomGraphPresentationState.Conflict => L10n.Text("冲突", "Conflict"),
 			_ => state.ToString(), 
 		};
 	}
@@ -3234,11 +3261,11 @@ internal partial class FsdEngine : IDisposable
 			if (!_detailedMapCatalogManager.TryGetPresentation(deepDungeon->ActiveLayoutIndex, selectedRoomIndex, out presentation))
 			{
 				ImU8String text = new ImU8String(10, 1);
-				text.AppendLiteral("房间 ");
+				text.AppendLiteral(L10n.Text("房间 ", "Room "));
 				text.AppendFormatted(selectedRoomIndex);
-				text.AppendLiteral(" · 无法显示");
+				text.AppendLiteral(L10n.Text(" · 无法显示", " · Unavailable"));
 				ImGui.Text(text);
-				ImGui.TextDisabled("已载入的房间缺少快取的显示资料。");
+				ImGui.TextDisabled(L10n.Text("已载入的房间缺少快取的显示资料。", "No cached display data for this room."));
 				return;
 			}
 			text2 = presentationCatalog.DisplayName + " · " + presentationCatalog.ReleaseId;
@@ -3250,18 +3277,18 @@ internal partial class FsdEngine : IDisposable
 		else
 		{
 			palaceCandidates = _roomPresentationPalantirProvider.GetCandidatePositionsForRoom(deepDungeon, selectedRoomIndex);
-			text2 = "Palantir 候选位置";
+			text2 = L10n.Text("Palantir 候选位置", "Palantir candidate");
 		}
 		int num = detailedMapRoom?.Candidates.Length ?? palaceCandidates?.Count ?? 0;
 		DetailedMapRoomGraphPresentationState state = (DetailedMapRoomGraphPresentationState)(((int?)presentation?.State) ?? ((num > 0) ? 1 : 0));
 		ImU8String text3 = new ImU8String(6, 2);
-		text3.AppendLiteral("房间 ");
+		text3.AppendLiteral(L10n.Text("房间 ", "Room "));
 		text3.AppendFormatted(selectedRoomIndex);
 		text3.AppendLiteral(" · ");
 		text3.AppendFormatted(GetRoomPresentationStateName(state));
 		ImGui.Text(text3);
 		ImGui.SameLine();
-		ImGui.TextDisabled("图状态:");
+		ImGui.TextDisabled(L10n.Text("图状态:", "Map:"));
 		ImGui.SameLine();
 		float num2 = 24f * ImGuiHelpers.GlobalScale;
 		Vector2 cursorScreenPos = ImGui.GetCursorScreenPos();
@@ -3272,16 +3299,16 @@ internal partial class FsdEngine : IDisposable
 		ImGui.TextDisabled(text2);
 		if (!MapPos.TryGetRoomCenter(deepDungeon, selectedRoomIndex, out var roomCenter))
 		{
-			ImGui.TextDisabled("此房间没有绑定中心点。");
+			ImGui.TextDisabled(L10n.Text("此房间没有绑定中心点。", "No center for this room."));
 			if (num == 0)
 			{
-				ImGui.TextDisabled("此房间没有可用的候选位置。");
+				ImGui.TextDisabled(L10n.Text("此房间没有可用的候选位置。", "No candidate locations."));
 			}
 			return;
 		}
 		if (num == 0)
 		{
-			ImGui.TextDisabled("此房间没有可用的候选位置。");
+			ImGui.TextDisabled(L10n.Text("此房间没有可用的候选位置。", "No candidate locations."));
 			return;
 		}
 		float num3 = 0f;
@@ -3459,7 +3486,7 @@ internal partial class FsdEngine : IDisposable
 			if (failedProvider.HasValue)
 			{
 				FsdRotationProvider valueOrDefault2 = failedProvider.GetValueOrDefault();
-				StopForRotationError($"无法{(_rotationControl.DesiredEnabled ? "启用" : "关闭")}输出：{GetRotationProviderLabel(valueOrDefault2)}。");
+				StopForRotationError(L10n.English ? $"Could not {(_rotationControl.DesiredEnabled ? "enable" : "disable")} {GetRotationProviderLabel(valueOrDefault2)}." : $"无法{(_rotationControl.DesiredEnabled ? "启用" : "关闭")}输出：{GetRotationProviderLabel(valueOrDefault2)}。");
 			}
 		}
 	}
@@ -3718,7 +3745,7 @@ internal partial class FsdEngine : IDisposable
 		_showBgCollisionOverlay = false;
 		try
 		{
-			if (!ImGui.CollapsingHeader("调试面板", ImGuiTreeNodeFlags.DefaultOpen))
+			if (!ImGui.CollapsingHeader(L10n.Text("调试面板", "Debug"), ImGuiTreeNodeFlags.DefaultOpen))
 			{
 				return;
 			}
@@ -3726,7 +3753,7 @@ internal partial class FsdEngine : IDisposable
 			DrawPilgrimsDebugStarts();
 			if (!DeepDungeonHelper.IsInDeepDungeon())
 			{
-				ImGui.TextColored(GuideTheme.MutedText, "当前不在深宫/独立副本");
+				ImGui.TextColored(GuideTheme.MutedText, L10n.Text("当前不在深宫/独立副本", "Outside dungeon/instance"));
 				ImGui.Unindent();
 				ImGui.Separator();
 				return;
@@ -3734,7 +3761,7 @@ internal partial class FsdEngine : IDisposable
 			EventFramework* ptr = EventFramework.Instance();
 			if (ptr == null)
 			{
-				ImGui.TextColored(GuideTheme.ErrorText, "EventFramework 为空");
+				ImGui.TextColored(GuideTheme.ErrorText, L10n.Text("EventFramework 为空", "Null EventFramework"));
 				ImGui.Unindent();
 				ImGui.Separator();
 				return;
@@ -3742,51 +3769,51 @@ internal partial class FsdEngine : IDisposable
 			InstanceContentDeepDungeon* instanceContentDeepDungeon = ptr->GetInstanceContentDeepDungeon();
 			if (instanceContentDeepDungeon == null)
 			{
-				ImGui.TextColored(GuideTheme.WarningText, "未检测到深宫导演 (DeepDungeon director)");
+				ImGui.TextColored(GuideTheme.WarningText, L10n.Text("未检测到深宫导演 (DeepDungeon director)", "No DeepDungeon director"));
 				ImGui.Unindent();
 				ImGui.Separator();
 				return;
 			}
 			ImU8String text = new ImU8String(20, 3);
-			text.AppendLiteral("层数: ");
+			text.AppendLiteral(L10n.Text("层数: ", "Floor: "));
 			text.AppendFormatted(instanceContentDeepDungeon->Floor);
-			text.AppendLiteral("    回归: ");
+			text.AppendLiteral(L10n.Text("    回归: ", "    Return: "));
 			text.AppendFormatted(instanceContentDeepDungeon->ReturnProgress);
-			text.AppendLiteral("    通路: ");
+			text.AppendLiteral(L10n.Text("    通路: ", "    Passage: "));
 			text.AppendFormatted(instanceContentDeepDungeon->PassageProgress);
 			ImGui.Text(text);
 			ImU8String text2 = new ImU8String(22, 3);
-			text2.AppendLiteral("武器: ");
+			text2.AppendLiteral(L10n.Text("武器: ", "Arm: "));
 			text2.AppendFormatted(instanceContentDeepDungeon->WeaponLevel);
-			text2.AppendLiteral("    防具: ");
+			text2.AppendLiteral(L10n.Text("    防具: ", "    Armor: "));
 			text2.AppendFormatted(instanceContentDeepDungeon->ArmorLevel);
-			text2.AppendLiteral("    同步装等: ");
+			text2.AppendLiteral(L10n.Text("    同步装等: ", "    Synced iLvl: "));
 			text2.AppendFormatted(instanceContentDeepDungeon->SyncedGearLevel);
 			ImGui.Text(text2);
 			ImU8String text3 = new ImU8String(21, 3);
-			text3.AppendLiteral("藏宝: ");
+			text3.AppendLiteral(L10n.Text("藏宝: ", "Hoard: "));
 			text3.AppendFormatted(instanceContentDeepDungeon->HoardCount);
-			text3.AppendLiteral("    机关(当前/下一层): ");
+			text3.AppendLiteral(L10n.Text("    机关(当前/下一层): ", "    Traps (current/next): "));
 			text3.AppendFormatted(instanceContentDeepDungeon->DeepDungeonGimmickEffectIdCurrent);
 			text3.AppendLiteral("/");
 			text3.AppendFormatted(instanceContentDeepDungeon->DeepDungeonGimmickEffectIdNext);
 			ImGui.Text(text3);
 			ImU8String text4 = new ImU8String(30, 4);
-			text4.AppendLiteral("状态: ");
+			text4.AppendLiteral(L10n.Text("状态: ", "Status: "));
 			text4.AppendFormatted(instanceContentDeepDungeon->DeepDungeonStatusId);
-			text4.AppendLiteral("    禁止: ");
+			text4.AppendLiteral(L10n.Text("    禁止: ", "    Restrictions: "));
 			text4.AppendFormatted(instanceContentDeepDungeon->DeepDungeonBanId);
-			text4.AppendLiteral("    危险: ");
+			text4.AppendLiteral(L10n.Text("    危险: ", "    Danger: "));
 			text4.AppendFormatted(instanceContentDeepDungeon->DeepDungeonDangerId);
-			text4.AppendLiteral("    地城ID: ");
+			text4.AppendLiteral(L10n.Text("    地城ID: ", "    Dungeon ID: "));
 			text4.AppendFormatted(instanceContentDeepDungeon->DeepDungeonId);
 			ImGui.Text(text4);
 			ImU8String text5 = new ImU8String(25, 3);
-			text5.AppendLiteral("版面: ");
+			text5.AppendLiteral(L10n.Text("版面: ", "Layout: "));
 			text5.AppendFormatted(instanceContentDeepDungeon->ActiveLayoutIndex);
-			text5.AppendLiteral("    布局初始化: ");
+			text5.AppendLiteral(L10n.Text("    布局初始化: ", "    Ready: "));
 			text5.AppendFormatted(instanceContentDeepDungeon->LayoutInitializationType);
-			text5.AppendLiteral("    奖励物品: ");
+			text5.AppendLiteral(L10n.Text("    奖励物品: ", "    Reward: "));
 			text5.AppendFormatted(instanceContentDeepDungeon->BonusLootItemId);
 			ImGui.Text(text5);
 			_bgCollisionDebug.DrawConfigUi();
@@ -3800,9 +3827,9 @@ internal partial class FsdEngine : IDisposable
 					int timeRemaining = instanceContentDeepDungeon->GetTimeRemaining(currentTimestamp);
 					uint contentTimeMax = instanceContentDeepDungeon->GetContentTimeMax();
 					ImU8String text6 = new ImU8String(12, 2);
-					text6.AppendLiteral("计时: ");
+					text6.AppendLiteral(L10n.Text("计时: ", "Time: "));
 					text6.AppendFormatted(timeRemaining);
-					text6.AppendLiteral("s / 上限 ");
+					text6.AppendLiteral(L10n.Text("s / 上限 ", "s / limit "));
 					text6.AppendFormatted(contentTimeMax);
 					text6.AppendLiteral("s");
 					ImGui.Text(text6);
@@ -3811,7 +3838,7 @@ internal partial class FsdEngine : IDisposable
 			catch
 			{
 			}
-			if (ImGui.CollapsingHeader("队伍/房间"))
+			if (ImGui.CollapsingHeader(L10n.Text("队伍/房间", "Party / Rooms")))
 			{
 				Span<InstanceContentDeepDungeon.DeepDungeonPartyInfo> party = instanceContentDeepDungeon->Party;
 				for (int i = 0; i < party.Length; i++)
@@ -3822,12 +3849,12 @@ internal partial class FsdEngine : IDisposable
 					text7.AppendFormatted(i);
 					text7.AppendLiteral("] EntityId=0x");
 					text7.AppendFormatted(deepDungeonPartyInfo.EntityId, "X8");
-					text7.AppendLiteral(" 房间=");
+					text7.AppendLiteral(L10n.Text(" 房间=", " Room="));
 					text7.AppendFormatted(deepDungeonPartyInfo.RoomIndex);
 					ImGui.Text(text7);
 				}
 			}
-			if (ImGui.CollapsingHeader("道具 (风水/魔土) 与 魔石/仿生体"))
+			if (ImGui.CollapsingHeader(L10n.Text("道具 (风水/魔土) 与 魔石/仿生体", "Pomanders, protomanders, magicite and demiclones")))
 			{
 				Span<InstanceContentDeepDungeon.DeepDungeonItemInfo> items = instanceContentDeepDungeon->Items;
 				Lumina.Excel.Sheets.DeepDungeon? deepDungeon = null;
@@ -3841,7 +3868,7 @@ internal partial class FsdEngine : IDisposable
 				for (int j = 0; j < items.Length; j++)
 				{
 					InstanceContentDeepDungeon.DeepDungeonItemInfo deepDungeonItemInfo = items[j];
-					string value = $"魔陶器槽位 {j}";
+					string value = (L10n.English ? $"Pomander slot {j}" : $"魔陶器槽位 {j}");
 					if (deepDungeon.HasValue && j < deepDungeon.Value.PomanderSlot.Count)
 					{
 						try
@@ -3859,19 +3886,19 @@ internal partial class FsdEngine : IDisposable
 					text8.AppendFormatted(j);
 					text8.AppendLiteral("] ");
 					text8.AppendFormatted(value);
-					text8.AppendLiteral("  数量=");
+					text8.AppendLiteral(L10n.Text("  数量=", "  Count="));
 					text8.AppendFormatted(deepDungeonItemInfo.Count);
-					text8.AppendLiteral("  标志=0x");
+					text8.AppendLiteral(L10n.Text("  标志=0x", "  Flags=0x"));
 					text8.AppendFormatted(deepDungeonItemInfo.Flags, "X2");
-					text8.AppendLiteral("  可用=");
+					text8.AppendLiteral(L10n.Text("  可用=", "  Available="));
 					text8.AppendFormatted(deepDungeonItemInfo.IsUsable);
-					text8.AppendLiteral("  启用=");
+					text8.AppendLiteral(L10n.Text("  启用=", "  Active="));
 					text8.AppendFormatted(deepDungeonItemInfo.IsActive);
 					ImGui.Text(text8);
 					ImGui.SameLine();
 					ImGui.BeginDisabled(!deepDungeonItemInfo.IsUsable || deepDungeonItemInfo.Count <= 0);
 					ImU8String label = new ImU8String(7, 1);
-					label.AppendLiteral("使用##pom");
+					label.AppendLiteral(L10n.Text("使用##pom", "Use##pom"));
 					label.AppendFormatted(j);
 					if (ImGui.Button(label))
 					{
@@ -3883,7 +3910,7 @@ internal partial class FsdEngine : IDisposable
 				for (int k = 0; k < magicite.Length; k++)
 				{
 					ImU8String text9 = new ImU8String(11, 2);
-					text9.AppendLiteral("魔石/仿生体 槽 ");
+					text9.AppendLiteral(L10n.Text("魔石/仿生体 槽 ", "Magicite/demiclone slot "));
 					text9.AppendFormatted(k);
 					text9.AppendLiteral(": ");
 					text9.AppendFormatted(magicite[k]);
@@ -3891,7 +3918,7 @@ internal partial class FsdEngine : IDisposable
 					ImGui.SameLine();
 					ImGui.BeginDisabled(magicite[k] == 0);
 					ImU8String label2 = new ImU8String(9, 1);
-					label2.AppendLiteral("使用##stone");
+					label2.AppendLiteral(L10n.Text("使用##stone", "Use##stone"));
 					label2.AppendFormatted(k);
 					if (ImGui.Button(label2))
 					{
@@ -3900,7 +3927,7 @@ internal partial class FsdEngine : IDisposable
 					ImGui.EndDisabled();
 				}
 			}
-			if (ImGui.CollapsingHeader("宝箱"))
+			if (ImGui.CollapsingHeader(L10n.Text("宝箱", "Coffers")))
 			{
 				Span<InstanceContentDeepDungeon.DeepDungeonChestInfo> chests = instanceContentDeepDungeon->Chests;
 				for (int l = 0; l < chests.Length; l++)
@@ -3909,41 +3936,41 @@ internal partial class FsdEngine : IDisposable
 					ImU8String text10 = new ImU8String(10, 3);
 					text10.AppendLiteral("[");
 					text10.AppendFormatted(l);
-					text10.AppendLiteral("] 类型=");
+					text10.AppendLiteral(L10n.Text("] 类型=", "] Type="));
 					text10.AppendFormatted(deepDungeonChestInfo.ChestType);
-					text10.AppendLiteral(" 房间=");
+					text10.AppendLiteral(L10n.Text(" 房间=", " Room="));
 					text10.AppendFormatted(deepDungeonChestInfo.RoomIndex);
 					ImGui.Text(text10);
 				}
 			}
-			if (ImGui.CollapsingHeader("地图"))
+			if (ImGui.CollapsingHeader(L10n.Text("地图", "Map")))
 			{
 				DrawDeepDungeonMiniMap(instanceContentDeepDungeon);
 				try
 				{
 					FloorWorkDebugSnapshot floorWorkDebugSnapshot = _ddHost?.FloorController.GetDebugSnapshot();
-					if (floorWorkDebugSnapshot != null && ImGui.CollapsingHeader("楼层规划调试"))
+					if (floorWorkDebugSnapshot != null && ImGui.CollapsingHeader(L10n.Text("楼层规划调试", "Floor planner")))
 					{
 						_ = Service.LocalPlayer?.Position;
 						ImU8String text11 = new ImU8String(11, 2);
-						text11.AppendLiteral("阶段: ");
+						text11.AppendLiteral(L10n.Text("阶段: ", "Stage: "));
 						text11.AppendFormatted(floorWorkDebugSnapshot.Phase);
-						text11.AppendLiteral(" | 任务: ");
+						text11.AppendLiteral(L10n.Text(" | 任务: ", " / Task: "));
 						text11.AppendFormatted(floorWorkDebugSnapshot.TaskPhase);
 						ImGui.Text(text11);
 						ImU8String text12 = new ImU8String(4, 1);
-						text12.AppendLiteral("状态: ");
+						text12.AppendLiteral(L10n.Text("状态: ", "Status: "));
 						text12.AppendFormatted(floorWorkDebugSnapshot.Status);
 						ImGui.Text(text12);
 						ImU8String text13 = new ImU8String(11, 1);
-						text13.AppendLiteral("埋藏的宝藏数量: ");
+						text13.AppendLiteral(L10n.Text("埋藏的宝藏数量: ", "Hoards: "));
 						text13.AppendFormatted(floorWorkDebugSnapshot.HoardCount);
 						text13.AppendLiteral("/5");
 						ImGui.Text(text13);
 						ImGui.Separator();
 						if (floorWorkDebugSnapshot.RoomPath != null && floorWorkDebugSnapshot.RoomPath.Count > 0)
 						{
-							ImGui.TextDisabled("房间访问顺序:");
+							ImGui.TextDisabled(L10n.Text("房间访问顺序:", "Visit order:"));
 							ImGui.Indent();
 							for (int m = 0; m < floorWorkDebugSnapshot.RoomPath.Count; m++)
 							{
@@ -3954,7 +3981,7 @@ internal partial class FsdEngine : IDisposable
 								{
 									Vector4 col = GuideTheme.MutedText;
 									ImU8String text14 = new ImU8String(5, 1);
-									text14.AppendLiteral("✓ 房间 ");
+									text14.AppendLiteral(L10n.Text("✓ 房间 ", "✓ Room "));
 									text14.AppendFormatted(num);
 									ImGui.TextColored(in col, text14);
 								}
@@ -3962,15 +3989,15 @@ internal partial class FsdEngine : IDisposable
 								{
 									Vector4 col = GuideTheme.SuccessText;
 									ImU8String text15 = new ImU8String(9, 1);
-									text15.AppendLiteral("→ 房间 ");
+									text15.AppendLiteral(L10n.Text("→ 房间 ", "→ Room "));
 									text15.AppendFormatted(num);
-									text15.AppendLiteral("（当前）");
+									text15.AppendLiteral(L10n.Text("（当前）", " (current)"));
 									ImGui.TextColored(in col, text15);
 								}
 								else
 								{
 									ImU8String text16 = new ImU8String(5, 1);
-									text16.AppendLiteral("  房间 ");
+									text16.AppendLiteral(L10n.Text("  房间 ", "  Room "));
 									text16.AppendFormatted(num);
 									ImGui.Text(text16);
 								}
@@ -3979,17 +4006,17 @@ internal partial class FsdEngine : IDisposable
 						}
 						else
 						{
-							ImGui.TextDisabled("（尚无房间路径）");
+							ImGui.TextDisabled(L10n.Text("（尚无房间路径）", "(No room path)"));
 						}
 						ImGui.Separator();
 						int value2 = ((floorWorkDebugSnapshot.CompletedRooms != null) ? floorWorkDebugSnapshot.CompletedRooms.Count : 0);
 						int value3 = ((floorWorkDebugSnapshot.RoomPath != null) ? floorWorkDebugSnapshot.RoomPath.Count : 0);
 						ImU8String text17 = new ImU8String(13, 2);
-						text17.AppendLiteral("进度: 已完成 ");
+						text17.AppendLiteral(L10n.Text("进度: 已完成 ", "Completed "));
 						text17.AppendFormatted(value2);
 						text17.AppendLiteral("/");
 						text17.AppendFormatted(value3);
-						text17.AppendLiteral(" 个房间");
+						text17.AppendLiteral(L10n.Text(" 个房间", " rooms"));
 						ImGui.Text(text17);
 					}
 				}
@@ -4005,7 +4032,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			Vector4 col = GuideTheme.ErrorText;
 			ImU8String text18 = new ImU8String(22, 1);
-			text18.AppendLiteral("DeepDungeon Debug 错误: ");
+			text18.AppendLiteral(L10n.Text("DeepDungeon Debug 错误: ", "DeepDungeon debug error: "));
 			text18.AppendFormatted(ex.Message);
 			ImGui.TextColored(in col, text18);
 		}
@@ -4040,25 +4067,25 @@ internal partial class FsdEngine : IDisposable
 	private void DrawDeepDungeonOverlayToggles()
 	{
 		ImGui.Spacing();
-		if (ImGui.CollapsingHeader("叠加显示控制", ImGuiTreeNodeFlags.DefaultOpen))
+		if (ImGui.CollapsingHeader(L10n.Text("叠加显示控制", "Overlay controls"), ImGuiTreeNodeFlags.DefaultOpen))
 		{
 			ImGui.Indent();
-			DrawOverlayToggleCheckbox("房间中心（世界）", _configuration.NecromancerShowRoomCenterOverlay, (bool v) =>
+			DrawOverlayToggleCheckbox(L10n.Text("房间中心（世界）", "Room centers"), _configuration.NecromancerShowRoomCenterOverlay, (bool v) =>
 			{
 				_configuration.NecromancerShowRoomCenterOverlay = v;
-			}, "控制是否在 3D 世界中显示已发现房间中心的绿色十字。");
-			DrawOverlayToggleCheckbox("陷阱（世界）", _configuration.NecromancerShowTrapOverlay, (bool v) =>
+			}, L10n.Text("控制是否在 3D 世界中显示已发现房间中心的绿色十字。", "Mark discovered room centers with green crosses."));
+			DrawOverlayToggleCheckbox(L10n.Text("陷阱（世界）", "Traps"), _configuration.NecromancerShowTrapOverlay, (bool v) =>
 			{
 				_configuration.NecromancerShowTrapOverlay = v;
-			}, "控制是否在世界叠加层中显示 Palantir 陷阱标记。");
-			DrawOverlayToggleCheckbox("自动导航房间路径（世界）", _configuration.NecromancerShowRoomPathOverlay, (bool v) =>
+			}, L10n.Text("控制是否在世界叠加层中显示 Palantir 陷阱标记。", "Show Palantir traps in the world."));
+			DrawOverlayToggleCheckbox(L10n.Text("自动导航房间路径（世界）", "Room routes"), _configuration.NecromancerShowRoomPathOverlay, (bool v) =>
 			{
 				_configuration.NecromancerShowRoomPathOverlay = v;
-			}, "控制是否显示顺序自动导航的路径线和房间指示器。");
-			DrawOverlayToggleCheckbox("背景碰撞调试（世界）", _configuration.NecromancerShowBgCollisionOverlay, (bool v) =>
+			}, L10n.Text("控制是否显示顺序自动导航的路径线和房间指示器。", "Show routes and room indicators."));
+			DrawOverlayToggleCheckbox(L10n.Text("背景碰撞调试（世界）", "Collision debug"), _configuration.NecromancerShowBgCollisionOverlay, (bool v) =>
 			{
 				_configuration.NecromancerShowBgCollisionOverlay = v;
-			}, "控制是否显示背景碰撞调试图形。");
+			}, L10n.Text("控制是否显示背景碰撞调试图形。", "Draw collision geometry."));
 			ImGui.Unindent();
 		}
 	}
@@ -4195,7 +4222,7 @@ internal partial class FsdEngine : IDisposable
 			}
 			goto IL_0153;
 		}
-		ImGui.TextUnformatted("Boss 场地使用 BMR 机制地图");
+		ImGui.TextUnformatted(L10n.Text("Boss 场地使用 BMR 机制地图", "Use BMR arena maps for bosses"));
 		return;
 		IL_0153:
 		Vector2 cursorScreenPos = ImGui.GetCursorScreenPos();
@@ -4215,9 +4242,9 @@ internal partial class FsdEngine : IDisposable
 		}
 		ImGui.Dummy(vector);
 		ImU8String text = new ImU8String(13, 2);
-		text.AppendLiteral("第 ");
+		text.AppendLiteral(L10n.Text("第 ", "Floor "));
 		text.AppendFormatted(dd->Floor);
-		text.AppendLiteral(" 层 · 封闭碰撞盒 ");
+		text.AppendLiteral(L10n.Text(" 层 · 封闭碰撞盒 ", " · Barriers "));
 		text.AppendFormatted(_displayedMap.ClosedBoxes);
 		ImGui.TextDisabled(text);
 	}
@@ -4345,6 +4372,7 @@ internal partial class FsdEngine : IDisposable
 			{
 				stoppingSession.PersistPause = null;
 			}
+			VNav.Path.Stop();
 			_ddHost?.StopFsd("requested", null, "StopFullSelfDelving");
 			_lastRunCompleted = false;
 			if (!_currentInDeepDungeon)
@@ -4370,45 +4398,45 @@ internal partial class FsdEngine : IDisposable
 	{
 		return pomanderId switch
 		{
-			1u => "安全", 
-			2u => "视野", 
-			3u => "强化自身", 
-			4u => "钢铁", 
-			5u => "宝箱增多", 
-			6u => "敌人减少", 
-			7u => "敌人变化", 
-			8u => "解咒", 
-			9u => "运气", 
-			10u => "变形", 
-			11u => "解除", 
-			12u => "愤怒", 
-			13u => "梦魔", 
-			14u => "感知宝藏", 
-			15u => "重生", 
-			16u => "解除石化", 
-			17u => "弱化", 
-			18u => "隐身", 
-			19u => "石化", 
-			20u => "迟缓原型魔陶器", 
-			21u => "风暴原型魔陶器", 
-			22u => "恐惧原型魔陶器", 
-			23u => "安全原型魔陶器", 
-			24u => "视野原型魔陶器", 
-			25u => "强化自身原型魔陶器", 
-			26u => "钢铁原型魔陶器", 
-			27u => "宝箱增多原型魔陶器", 
-			28u => "敌人减少原型魔陶器", 
-			29u => "敌人变化原型魔陶器", 
-			30u => "解咒原型魔陶器", 
-			31u => "运气原型魔陶器", 
-			32u => "变形原型魔陶器", 
-			33u => "解除原型魔陶器", 
-			34u => "感知宝藏原型魔陶器", 
-			35u => "重生原型魔陶器", 
-			36u => "敏捷", 
-			37u => "净化", 
-			38u => "奉献", 
-			_ => $"魔陶器 #{pomanderId}", 
+			1u => L10n.Text("安全", "Safety"),
+			2u => L10n.Text("视野", "Sight"),
+			3u => L10n.Text("强化自身", "Strength"),
+			4u => L10n.Text("钢铁", "Steel"),
+			5u => L10n.Text("宝箱增多", "Affluence"),
+			6u => L10n.Text("敌人减少", "Flight"),
+			7u => L10n.Text("敌人变化", "Alteration"),
+			8u => L10n.Text("解咒", "Purity"),
+			9u => L10n.Text("运气", "Fortune"),
+			10u => L10n.Text("变形", "Witching"),
+			11u => L10n.Text("解除", "Serenity"),
+			12u => L10n.Text("愤怒", "Rage"),
+			13u => L10n.Text("梦魔", "Lust"),
+			14u => L10n.Text("感知宝藏", "Intuition"),
+			15u => L10n.Text("重生", "Raising"),
+			16u => L10n.Text("解除石化", "Resolution"),
+			17u => L10n.Text("弱化", "Frailty"),
+			18u => L10n.Text("隐身", "Concealment"),
+			19u => L10n.Text("石化", "Petrification"),
+			20u => L10n.Text("迟缓原型魔陶器", "Protomander of Lethargy"),
+			21u => L10n.Text("风暴原型魔陶器", "Protomander of Storms"),
+			22u => L10n.Text("恐惧原型魔陶器", "Protomander of Dread"),
+			23u => L10n.Text("安全原型魔陶器", "Protomander of Safety"),
+			24u => L10n.Text("视野原型魔陶器", "Protomander of Sight"),
+			25u => L10n.Text("强化自身原型魔陶器", "Protomander of Strength"),
+			26u => L10n.Text("钢铁原型魔陶器", "Protomander of Steel"),
+			27u => L10n.Text("宝箱增多原型魔陶器", "Protomander of Affluence"),
+			28u => L10n.Text("敌人减少原型魔陶器", "Protomander of Flight"),
+			29u => L10n.Text("敌人变化原型魔陶器", "Protomander of Alteration"),
+			30u => L10n.Text("解咒原型魔陶器", "Protomander of Purity"),
+			31u => L10n.Text("运气原型魔陶器", "Protomander of Fortune"),
+			32u => L10n.Text("变形原型魔陶器", "Protomander of Witching"),
+			33u => L10n.Text("解除原型魔陶器", "Protomander of Serenity"),
+			34u => L10n.Text("感知宝藏原型魔陶器", "Protomander of Intuition"),
+			35u => L10n.Text("重生原型魔陶器", "Protomander of Raising"),
+			36u => L10n.Text("敏捷", "Haste"),
+			37u => L10n.Text("净化", "Purification"),
+			38u => L10n.Text("奉献", "Devotion"),
+			_ => (L10n.English ? $"Pomander #{pomanderId}" : $"魔陶器 #{pomanderId}"),
 		};
 	}
 
@@ -4434,7 +4462,7 @@ internal partial class FsdEngine : IDisposable
 				for (int i = 0; i < count; i++)
 				{
 					uint rowId = value2.PomanderSlot[i].RowId;
-					_ = $"魔陶器槽位 {i + 1}";
+					_ = (L10n.English ? $"Pomander slot {i + 1}" : $"魔陶器槽位 {i + 1}");
 					uint iconId = 0u;
 					string name;
 					try
@@ -4577,7 +4605,7 @@ internal partial class FsdEngine : IDisposable
 		PomanderVisual[] array = new PomanderVisual[16];
 		for (int i = 0; i < array.Length; i++)
 		{
-			array[i] = new PomanderVisual((uint)(i + 1), $"魔陶器槽位 {i + 1}", 0u, IsValid: true);
+			array[i] = new PomanderVisual((uint)(i + 1), (L10n.English ? $"Pomander slot {i + 1}" : $"魔陶器槽位 {i + 1}"), 0u, IsValid: true);
 		}
 		return array;
 	}

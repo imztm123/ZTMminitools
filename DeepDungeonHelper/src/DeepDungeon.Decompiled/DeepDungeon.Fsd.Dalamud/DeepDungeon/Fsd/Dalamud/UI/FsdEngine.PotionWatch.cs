@@ -92,16 +92,16 @@ internal partial class FsdEngine
 			if (alerts.Stop)
 			{
 				StopFullSelfDelving();
-				_farmingError = "专用恢复药和所选通用恢复药均已耗尽，已停止探索。请手动接管。";
-				Service.Chat.Print("[深宫引路人] " + _farmingError);
+				_farmingError = L10n.Text("专用恢复药和所选通用恢复药均已耗尽，已停止探索。请手动接管。", "Both dungeon and selected general potions ran out. Run stopped. Take over manually.");
+				Service.Chat.Print(L10n.Text("[深宫引路人] ", "[DDH] ") + _farmingError);
 				return;
 			}
 			if (alerts.Dedicated)
 			{
-				string name = id switch { 20309 => "生者秘药", 23163 => "天之秘药", 38944 => "正统恢复药", 47102 => "朝圣恢复药", _ => "专用恢复药" };
-				Service.Chat.Print($"[深宫引路人] {name}仅剩 {dedicated} 瓶，请留意后续探索安全。");
+				string name = id switch { 20309 => L10n.Text("生者秘药", "Sustaining"), 23163 => L10n.Text("天之秘药", "Empyrean"), 38944 => L10n.Text("正统恢复药", "Orthos"), 47102 => L10n.Text("朝圣恢复药", "Pilgrim's"), _ => L10n.Text("专用恢复药", "Dungeon potion") };
+				Service.Chat.Print((L10n.English ? $"[DDH] {name} remaining: {dedicated}. Check supplies before continuing." : $"[深宫引路人] {name}仅剩 {dedicated} 瓶，请留意后续探索安全。"));
 			}
-			if (alerts.Generic) Service.Chat.Print($"[深宫引路人] {generic.Name}仅剩 {common} 瓶，请留意后续探索安全。");
+			if (alerts.Generic) Service.Chat.Print((L10n.English ? $"[DDH] {generic.Name} remaining: {common}. Check supplies before continuing." : $"[深宫引路人] {generic.Name}仅剩 {common} 瓶，请留意后续探索安全。"));
 		}
 		catch (Exception ex)
 		{
@@ -112,29 +112,29 @@ internal partial class FsdEngine
 
 	private void DrawPotionWarnings()
 	{
-		Section("恢复药库存提醒");
+		Section(L10n.Text("恢复药库存提醒", "Potion alerts"));
 		var s = _configuration;
 		void Row(string label, bool enabled, int minimum, Action<bool> toggle, Action<int> change)
 		{
-			if (ImGui.Checkbox(label + "低于", ref enabled)) { toggle(enabled); s.Save(); }
+			if (ImGui.Checkbox(label + L10n.Text("低于", "Below"), ref enabled)) { toggle(enabled); s.Save(); }
 			ImGui.SameLine();
 			ImGui.SetNextItemWidth(Em * 3.8f);
-			if (ImGui.InputInt("瓶时提醒##" + label, ref minimum, 0, 0))
+			if (ImGui.InputInt(L10n.Text("瓶时提醒##", "left##") + label, ref minimum, 0, 0))
 			{
 				change(Math.Clamp(minimum, 1, 9999));
 				s.Save();
 			}
 		}
-		Row("专用药", s.WarnDedicatedPotion, s.DedicatedPotionMinimum, v => s.WarnDedicatedPotion = v, v => s.DedicatedPotionMinimum = v);
-		Row("通用药", s.WarnGenericPotion, s.GenericPotionMinimum, v => s.WarnGenericPotion = v, v => s.GenericPotionMinimum = v);
+		Row(L10n.Text("专用药", "Dungeon"), s.WarnDedicatedPotion, s.DedicatedPotionMinimum, v => s.WarnDedicatedPotion = v, v => s.DedicatedPotionMinimum = v);
+		Row(L10n.Text("通用药", "General"), s.WarnGenericPotion, s.GenericPotionMinimum, v => s.WarnGenericPotion = v, v => s.GenericPotionMinimum = v);
 		bool stop = s.StopWhenPotionsEmpty;
-		if (ImGui.Checkbox("两种恢复药耗尽后停止探索", ref stop))
+		if (ImGui.Checkbox(L10n.Text("两种恢复药耗尽后停止探索", "Stop if both run out"), ref stop))
 		{
 			s.StopWhenPotionsEmpty = stop;
 			s.Save();
 		}
-		if (ImGui.IsItemHovered()) ImGui.SetTooltip("仅在开启自动用药时生效。当前深宫专用药和所选通用药均耗尽后停止，不自动退本。");
+		if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("仅在开启自动用药时生效。当前深宫专用药和所选通用药均耗尽后停止，不自动退本。", "Requires auto potions. Stops when both selected and dungeon potions run out. Does not leave the duty."));
 		if (!s.AutoUseGenericRecoveryPotion && !s.AutoUseRecoveryPotion && (stop || s.WarnGenericPotion || s.WarnDedicatedPotion))
-			ImGui.TextWrapped("未开启自动用药，提醒和停机暂不生效。");
+			ImGui.TextWrapped(L10n.Text("未开启自动用药，提醒和停机暂不生效。", "Auto potions off. Alerts and automatic stops inactive."));
 	}
 }

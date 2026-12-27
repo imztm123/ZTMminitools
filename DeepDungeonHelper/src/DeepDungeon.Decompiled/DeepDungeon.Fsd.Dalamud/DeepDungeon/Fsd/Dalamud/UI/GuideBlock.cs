@@ -30,7 +30,7 @@ internal static class GuideBlock
             int y=(int)((tile>>18)&63), height=(int)((tile>>24)&63);
             dl.AddRectFilled(new Vector2(xs[x],ys[y]),new Vector2(xs[x+w],ys[y+height]),(uint)(tile>>32));
         }
-        const string caption="深层迷宫探索助手";
+        string caption=L10n.Text("深层迷宫探索助手", "Deep Dungeon Assistant");
         var text = ImGui.CalcTextSize(caption);
         var at = p + new Vector2(width*.5f,h*.81f) - text*.5f;
         dl.AddText(at+new Vector2(1,2),0xff180f07,caption);

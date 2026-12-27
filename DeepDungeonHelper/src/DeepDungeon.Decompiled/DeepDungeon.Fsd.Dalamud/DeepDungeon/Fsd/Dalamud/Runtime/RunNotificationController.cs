@@ -78,22 +78,22 @@ internal sealed class RunNotificationController : IDisposable
 	{
 		if (_disposed)
 		{
-			message = "通知已卸载。";
+			message = L10n.Text("通知已卸载。", "Notifications unloaded.");
 			return false;
 		}
 		try
 		{
 			if (_soundPlayer.TryPlay(NotificationSoundId, out string error))
 			{
-				message = "已播放提示音。";
+				message = L10n.Text("已播放提示音。", "Sound played.");
 				return true;
 			}
-			message = string.IsNullOrWhiteSpace(error) ? "提示音播放失败。" : "提示音播放失败：" + error;
+			message = string.IsNullOrWhiteSpace(error) ? L10n.Text("提示音播放失败。", "Playback failed.") : L10n.Text("提示音播放失败：", "Playback failed: ") + error;
 			return false;
 		}
 		catch (Exception ex)
 		{
-			message = "提示音播放失败：" + ex.Message;
+			message = L10n.Text("提示音播放失败：", "Playback failed: ") + ex.Message;
 			return false;
 		}
 	}
@@ -102,16 +102,16 @@ internal sealed class RunNotificationController : IDisposable
 	{
 		if (_disposed)
 		{
-			return "通知已卸载。";
+			return L10n.Text("通知已卸载。", "Notifications unloaded.");
 		}
 		try
 		{
 			_windowFlasher.TryFlash(out string status);
-			return string.IsNullOrWhiteSpace(status) ? "已触发后台闪烁" : status;
+			return string.IsNullOrWhiteSpace(status) ? L10n.Text("已触发后台闪烁", "Taskbar flashed") : status;
 		}
 		catch (Exception ex)
 		{
-			return "后台闪烁失败：" + ex.Message;
+			return L10n.Text("后台闪烁失败：", "Flash failed: ") + ex.Message;
 		}
 	}
 
@@ -128,12 +128,12 @@ internal sealed class RunNotificationController : IDisposable
 			{
 				if (!_soundPlayer.TryPlay(NotificationSoundId, out string error))
 				{
-					LogWarning("提示音播放失败：" + (string.IsNullOrWhiteSpace(error) ? "未知原因" : error));
+					LogWarning(L10n.Text("提示音播放失败：", "Playback failed: ") + (string.IsNullOrWhiteSpace(error) ? L10n.Text("未知原因", "Unknown") : error));
 				}
 			}
 			catch (Exception ex)
 			{
-				LogWarning("提示音播放异常：" + ex.Message);
+				LogWarning(L10n.Text("提示音播放异常：", "Playback error: ") + ex.Message);
 			}
 		}
 		if (_settings.FlashTaskbarInBackground)
@@ -142,12 +142,12 @@ internal sealed class RunNotificationController : IDisposable
 			{
 				if (!_windowFlasher.TryFlash(out string status))
 				{
-					LogWarning("后台闪烁未触发：" + (string.IsNullOrWhiteSpace(status) ? "未知原因" : status));
+					LogWarning(L10n.Text("后台闪烁未触发：", "Taskbar did not flash: ") + (string.IsNullOrWhiteSpace(status) ? L10n.Text("未知原因", "Unknown") : status));
 				}
 			}
 			catch (Exception ex)
 			{
-				LogWarning("后台闪烁异常：" + ex.Message);
+				LogWarning(L10n.Text("后台闪烁异常：", "Taskbar flash error: ") + ex.Message);
 			}
 		}
 	}

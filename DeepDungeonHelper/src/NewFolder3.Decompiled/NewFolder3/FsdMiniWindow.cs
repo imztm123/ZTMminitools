@@ -17,7 +17,7 @@ internal sealed class FsdMiniWindow : Window
 	private readonly Action _expandToMain;
 
 	public FsdMiniWindow(FsdApplication application, Action expandToMain)
-		: base(ProductIdentity.DisplayName + " 迷你状态条###" + ProductIdentity.InternalName + ".Mini",
+		: base(ProductIdentity.DisplayName + L10n.Text(" 迷你状态条###", " Mini###") + ProductIdentity.InternalName + ".Mini",
 			ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
 	{
 		_application = application ?? throw new ArgumentNullException(nameof(application));
@@ -30,6 +30,7 @@ internal sealed class FsdMiniWindow : Window
 
 	public override void PreDraw()
 	{
+		WindowName = L10n.Text(ProductIdentity.DisplayName + " 迷你状态条###" + ProductIdentity.InternalName + ".Mini", "Deep Dungeon Helper Mini###" + ProductIdentity.InternalName + ".Mini");
 		_windowColors = new GuideTheme.ColorScope();
 		ImGui.SetNextWindowBgAlpha(1f);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 2f);

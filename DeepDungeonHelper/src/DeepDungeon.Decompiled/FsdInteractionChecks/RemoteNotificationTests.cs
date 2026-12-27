@@ -18,6 +18,25 @@ public sealed class RemoteNotificationTests
 	private static RemoteNotificationSettings Enabled() => new() { Enabled = true };
 
 	[Fact]
+	public async Task DiscordUsesFixedHostAndDisablesMentions()
+	{
+		string url = "https://discord.com/api/webhooks/123456789012345678/" + new string('a', 64);
+		Assert.True(RemoteCredentials.Valid(RemoteChannel.Discord, url));
+		Assert.False(RemoteCredentials.Valid(RemoteChannel.Discord, url.Replace("discord.com", "discord.com.invalid")));
+		Assert.False(RemoteCredentials.Valid(RemoteChannel.Discord, url + "?other=1"));
+		Assert.False(RemoteCredentials.Valid(RemoteChannel.Discord, url.Replace("https:", "http:")));
+		var fake = new FakeHandler("{\"id\":\"1234\"}");
+		using var service = new RemoteNotificationService(RemoteChannel.Discord, _ => url, fake);
+		service.Enqueue(RemoteMessage.Test);
+		await WaitForResult(service);
+		Assert.Equal(url + "?wait=true", fake.Url);
+		using var json = JsonDocument.Parse(fake.Body);
+		Assert.Equal(0, json.RootElement.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength());
+		Assert.DoesNotContain(url, service.Status);
+		Assert.Contains("Discord", service.Status);
+	}
+
+	[Fact]
 	public void LegacySettingsAreOptInAndPreferencesRoundTripWithoutCredentials()
 	{
 		var s = JsonSerializer.Deserialize<FsdNotificationSettings>("{}")!.Remote;

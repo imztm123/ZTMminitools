@@ -18,6 +18,7 @@ internal sealed class GripExchangeController : IDisposable
 	private Phase _phase;
 	private readonly OutsideApproachController _approach = new();
 	private NavigationHelper? _nav;
+	private static bool EnglishDialogue => Service.DataManager.Language == global::Dalamud.Game.ClientLanguage.English;
 	private GripVendor _vendor;
 	private GripBatch? _batch;
 	private uint _dungeon;
@@ -201,7 +202,7 @@ internal sealed class GripExchangeController : IDisposable
 		if (_phase == Phase.Menu && menu)
 		{
 			if (!EntryUiReader.TryReadMenu(choices, out var labels, out var list)) return false;
-			if (!_vendor.MatchesMenu(labels) || list->GetItemDisabledState(_vendor.MenuIndex))
+			if (!_vendor.MatchesMenu(labels, EnglishDialogue) || list->GetItemDisabledState(_vendor.MenuIndex))
 				return Fail(ctx, "兑换菜单位置、名称不符或尚未解锁");
 			if (!DeepDungeonUi.Fire(choices, _vendor.MenuIndex)) return Fail(ctx, "选择制作选项失败");
 			Go(Phase.Confirm, now, 12000, 350);
@@ -210,7 +211,7 @@ internal sealed class GripExchangeController : IDisposable
 		if (_phase == Phase.Confirm && prompt)
 		{
 			if (!DeepDungeonUi.TryGetConfirmationPromptText(yes, out var text, out _)) return false;
-			if (!_vendor.MatchesPrompt(text)) return Fail(ctx, "确认框物品或强化消耗不符");
+			if (!_vendor.MatchesPrompt(text, EnglishDialogue)) return Fail(ctx, "确认框物品或强化消耗不符");
 			var button = ((AddonSelectYesno*)yes)->YesButton;
 			if (button == null || !button->IsEnabled) return false;
 			if (!batch.BeginConfirmation(reserve, count)) return Fail(ctx, "底线或库存校验失败");

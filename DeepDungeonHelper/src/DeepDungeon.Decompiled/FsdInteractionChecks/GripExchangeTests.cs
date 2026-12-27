@@ -138,4 +138,24 @@ public class GripExchangeTests
 			FsdSettingsValidator.ValidateOrThrow(restored);
 		}
 	}
+
+	[Theory]
+	[InlineData(1, "Forge an aetherpool grip", "")]
+	[InlineData(2, "Forge an empyrean aetherpool grip", "empyrean ")]
+	[InlineData(3, "Synthesize an Orthos aetherpool grip", "")]
+	[InlineData(4, "Forge an illumed aetherpool grip", "illumed ")]
+	public void EnglishDialogueRequiresUniqueMenuItemAndExactCost(int dungeon, string action, string gear)
+	{
+		var vendor = GripVendor.For((uint)dungeon)!.Value;
+		string[] labels = ["Shop", "Info", "Other", "Exit"];
+		labels[vendor.MenuIndex] = action + ".";
+		string text = $"{action}?\n※The strength of your {gear}aetherpool arm and armor will be reduced by 10.";
+		Assert.True(vendor.MatchesMenu(labels, true));
+		Assert.True(vendor.MatchesPrompt(text, true));
+		Assert.False(vendor.MatchesMenu(labels));
+		Assert.False(vendor.MatchesPrompt(text.Replace("10.", "100."), true));
+		Assert.False(vendor.MatchesPrompt(text.Replace("grip", "weapon"), true));
+		labels[0] = action + ".";
+		Assert.False(vendor.MatchesMenu(labels, true));
+	}
 }

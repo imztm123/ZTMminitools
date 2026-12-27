@@ -8,7 +8,11 @@ namespace NewFolder3;
 
 internal static class ProductIdentity
 {
+#if DDH_GLOBAL
+	public const string DisplayName = "DeepDungeonHelper（深宫引路人国际服版）";
+#else
 	public const string DisplayName = "深宫引路人";
+#endif
 	public const string InternalName = "DeepDungeonHelper";
 	public const string Command = "/ddh";
 	public const string HostIdentity = InternalName + ".Plugin";

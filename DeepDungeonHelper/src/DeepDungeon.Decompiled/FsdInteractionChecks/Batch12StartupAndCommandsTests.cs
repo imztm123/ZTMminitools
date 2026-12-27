@@ -119,7 +119,7 @@ public sealed class Batch12StartupAndCommandsTests
 		Assert.Equal("未检测到 AEAssist4，请确认已安装并启用。", FsdStartupPolicy.RotationMissingMessage("AEAssist4"));
 		Assert.Equal("自动输出插件不可用：AEAssist4。", FsdStartupPolicy.RotationUnavailableMessage("AEAssist4"));
 		Assert.Equal("自订输出指令不可用，请确认插件已载入。", FsdStartupPolicy.RotationCustomUnavailable);
-		Assert.Contains("vnavmesh 尚未就绪", FsdStartupPolicy.VNavReminder);
+		Assert.Contains("Navex 和 vnavmesh 尚未就绪", FsdStartupPolicy.VNavReminder);
 		Assert.Equal("2026-12-27", ProductIdentity.ReleaseDate);
 		Assert.Null(FsdEngine.ResolveHostReleaseDate(null));
 		Assert.Null(FsdEngine.ResolveHostReleaseDate("  "));

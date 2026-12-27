@@ -13,6 +13,21 @@ public class AutoFoodTests
 	}
 
 	[Fact]
+	public void FirstCheckWithoutWellFedCanEatOnlySelectedQualityAndMustWaitForConfirmation()
+	{
+		var food = new AutoFoodHelper();
+		Assert.True(food.CanEat(0, false));
+		Assert.True(AutoFoodHelper.Matches(49240, true, 49240, true, 1));
+		Assert.False(AutoFoodHelper.Matches(49240, true, 49240, false, 2));
+		Assert.False(AutoFoodHelper.Matches(49240, true, 49241, true, 2));
+		Assert.False(AutoFoodHelper.Matches(49240, true, 49240, true, 0));
+		food.Dispatched(0);
+		Assert.False(food.CanEat(14999, false));
+		Assert.True(food.CanEat(15000, false));
+		Assert.False(food.CanEat(15000, true));
+	}
+
+	[Fact]
 	public void WaitsForStatusAndRearmsAfterItExpires()
 	{
 		var food = new AutoFoodHelper();

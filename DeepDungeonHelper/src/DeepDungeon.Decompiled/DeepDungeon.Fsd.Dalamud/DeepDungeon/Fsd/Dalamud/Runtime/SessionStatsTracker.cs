@@ -85,7 +85,7 @@ internal sealed class SessionStatsTracker
 	{
 		return string.Format(
 			CultureInfo.InvariantCulture,
-			"[深宫引路人] 收获统计：有效时长 {0} | 已挖宝藏 {1} | 跳过宝藏 {2} | 每小时宝藏 {3} | 异常记录 {4}",
+			L10n.Text("[深宫引路人] 收获统计：有效时长 {0} | 已挖宝藏 {1} | 跳过宝藏 {2} | 每小时宝藏 {3} | 异常记录 {4}", "[DDH] Active {0} / Found {1} / Skipped {2} / Rate {3} / Errors {4}"),
 			EffectiveTimeText,
 			HoardsAcquired,
 			HoardsSkipped,

@@ -52,7 +52,7 @@ internal partial class FsdEngine
 
 			var stats = _ddHost?.FloorController.SessionStats.CurrentRun;
 			var last = activity.IsActive ? null : _lastHarvest;
-			string area = activity.DungeonName ?? "深宫引路人";
+			string area = activity.DungeonName ?? L10n.Text("深宫引路人", "Deep Dungeon Helper");
 			if (activity.HasValidFloor) area += "  ·  " + FsdMiniPresenter.FormatFloor(activity);
 			else if (last != null) area = last.Area + "  ·  " + last.Segment;
 			var elapsed = stats?.EffectiveTime ?? TimeSpan.Zero;
@@ -77,7 +77,7 @@ internal partial class FsdEngine
 
 	private void DrawDesktopOptions()
 	{
-		Section("桌面悬浮窗");
+		Section(L10n.Text("桌面悬浮窗", "Desktop overlay"));
 		var s = _configuration;
 		void Toggle(string label, bool value, Action<bool> set)
 		{
@@ -86,17 +86,17 @@ internal partial class FsdEngine
 			_nextDesktopSample = 0;
 			s.Save();
 		}
-		Toggle("启用桌面悬浮窗", s.DesktopOverlayEnabled, v => { s.DesktopOverlayEnabled = v; _desktopFault = null; });
+		Toggle(L10n.Text("启用桌面悬浮窗", "Enable overlay"), s.DesktopOverlayEnabled, v => { s.DesktopOverlayEnabled = v; _desktopFault = null; });
 		if (!s.DesktopOverlayEnabled) return;
 		ImGui.SameLine();
-		if (ImGui.SmallButton("预览 10 秒"))
+		if (ImGui.SmallButton(L10n.Text("预览 10 秒", "Preview 10 s")))
 		{
 			_previewUntil = Environment.TickCount64 + 10000;
 			_nextDesktopSample = 0;
 			_desktopFault = null;
 		}
 		ImGui.SameLine();
-		if (ImGui.SmallButton("重置窗口位置"))
+		if (ImGui.SmallButton(L10n.Text("重置窗口位置", "Reset position")))
 		{
 			_desktop?.TakePosition();
 			s.DesktopX = s.DesktopY = null;
@@ -104,23 +104,23 @@ internal partial class FsdEngine
 			_nextDesktopSample = 0;
 			s.Save();
 		}
-		if (_desktopFault != null) ImGui.TextColored(ErrorText, "悬浮窗启动失败：" + _desktopFault);
-		Toggle("仅游戏在后台时显示", s.DesktopBackgroundOnly, v => s.DesktopBackgroundOnly = v);
+		if (_desktopFault != null) ImGui.TextColored(ErrorText, L10n.Text("悬浮窗启动失败：", "Overlay failed to start. ") + _desktopFault);
+		Toggle(L10n.Text("仅游戏在后台时显示", "Only in background"), s.DesktopBackgroundOnly, v => s.DesktopBackgroundOnly = v);
 		ImGui.SameLine();
-		Toggle("仅探索运行时显示", s.DesktopRunningOnly, v => s.DesktopRunningOnly = v);
-		Toggle("显示有效时长", s.DesktopShowTime, v => s.DesktopShowTime = v);
+		Toggle(L10n.Text("仅探索运行时显示", "Only during runs"), s.DesktopRunningOnly, v => s.DesktopRunningOnly = v);
+		Toggle(L10n.Text("显示有效时长", "Show time"), s.DesktopShowTime, v => s.DesktopShowTime = v);
 		ImGui.SameLine();
-		Toggle("显示每小时宝藏", s.DesktopShowRate, v => s.DesktopShowRate = v);
+		Toggle(L10n.Text("显示每小时宝藏", "Show hoards/h"), s.DesktopShowRate, v => s.DesktopShowRate = v);
 		ImGui.SameLine();
-		Toggle("鼠标穿透", s.DesktopClickThrough, v => s.DesktopClickThrough = v);
+		Toggle(L10n.Text("鼠标穿透", "Click through"), s.DesktopClickThrough, v => s.DesktopClickThrough = v);
 		int opacity = s.DesktopOpacity;
 		ImGui.SetNextItemWidth(Em * 15);
-		if (ImGui.SliderInt("窗口不透明度", ref opacity, 35, 100, "%d%%"))
+		if (ImGui.SliderInt(L10n.Text("窗口不透明度", "Opacity"), ref opacity, 35, 100, "%d%%"))
 		{
 			s.DesktopOpacity = Math.Clamp(opacity, 35, 100);
 			_nextDesktopSample = 0;
 		}
 		if (ImGui.IsItemDeactivatedAfterEdit()) s.Save();
-		ImGui.TextWrapped("关闭鼠标穿透后可拖动悬浮窗。异常停止时保留红色提示 15 秒。效率按本次探索的有效时长计算，满 2 分钟后显示。");
+		ImGui.TextWrapped(L10n.Text("关闭鼠标穿透后可拖动悬浮窗。异常停止时保留红色提示 15 秒。效率按本次探索的有效时长计算，满 2 分钟后显示。", "Disable click-through to drag. Errors stay visible for 15 seconds. Rates appear after two active minutes."));
 	}
 }

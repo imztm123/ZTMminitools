@@ -11,32 +11,32 @@ internal readonly record struct FsdCommandEntry(string Syntax, string Summary, b
 
 internal static class FsdCommandCatalog
 {
-	internal static readonly FsdCommandEntry[] Common =
+	internal static FsdCommandEntry[] Common => new FsdCommandEntry[]
 	{
-		new FsdCommandEntry("/ddh", "打开或关闭主窗口。", Advanced: false),
-		new FsdCommandEntry("/ddh mini", "切换主窗口与迷你状态条。", Advanced: false),
-		new FsdCommandEntry("/ddh start", "使用首页当前选择开始探索。", Advanced: false),
-		new FsdCommandEntry("/ddh stop", "停止当前探索。", Advanced: false),
-		new FsdCommandEntry("/ddh status", "查看当前探索状态。", Advanced: false),
-		new FsdCommandEntry("/ddh help", "查看命令帮助。", Advanced: false)
+		new FsdCommandEntry("/ddh", L10n.Text("打开或关闭主窗口。", "Toggle main window."), Advanced: false),
+		new FsdCommandEntry("/ddh mini", L10n.Text("切换主窗口与迷你状态条。", "Toggle mini bar."), Advanced: false),
+		new FsdCommandEntry("/ddh start", L10n.Text("使用首页当前选择开始探索。", "Start with current settings."), Advanced: false),
+		new FsdCommandEntry("/ddh stop", L10n.Text("停止当前探索。", "Stop current run."), Advanced: false),
+		new FsdCommandEntry("/ddh status", L10n.Text("查看当前探索状态。", "Show status."), Advanced: false),
+		new FsdCommandEntry("/ddh help", L10n.Text("查看命令帮助。", "Show help."), Advanced: false)
 	};
 
-	internal static readonly FsdCommandEntry[] AdvancedCommands =
+	internal static FsdCommandEntry[] AdvancedCommands => new FsdCommandEntry[]
 	{
-		new FsdCommandEntry("/ddh start [stopAfterFloor=10..200] [startFloor=1..191] [resumeSlot=0|1] [holdOnFailure=true|false] [holdAfterClear=true|false]", "带参启动探索。", Advanced: true),
-		new FsdCommandEntry("/ddh los [y=<绝对世界 Y> | yOffset=<相对射线偏移>]", "查看当前目标视线。", Advanced: true),
-		new FsdCommandEntry("/ddh los hover=true|false", "实时视线与施法起点记录。", Advanced: true),
-		new FsdCommandEntry("/ddh terrain-capture output=<目录> | enabled=false", "捕获地图地形数据。", Advanced: true),
-		new FsdCommandEntry("/ddh terrain-export", "导出地图地形数据。", Advanced: true),
-		new FsdCommandEntry("/ddh nav-debug [goto=x,z|stop]", "导航调试。", Advanced: true),
-		new FsdCommandEntry("/ddh preflight [startFloor=21|31|71]", "城前检查。", Advanced: true),
-		new FsdCommandEntry("/ddh close-entry", "关闭入口窗口。", Advanced: true),
-		new FsdCommandEntry("/ddh leave confirm=leave-deep-dungeon", "强制离开当前深层迷宫。", Advanced: true),
-		new FsdCommandEntry("/ddh delete-save slotNumber=1|2 confirm=delete-pt-save-slot", "删除指定深层迷宫存档。", Advanced: true),
-		new FsdCommandEntry("/ddh start-pt startFloor=21|31|71 confirm=start-pt-ddh [targetLoops=1..] [infinite=true|false] [leaveMode=default|finish|hoard|immediate|boss|minutes]", "启动朝圣交错路专用探索。", Advanced: true)
+		new FsdCommandEntry("/ddh start [stopAfterFloor=10..200] [startFloor=1..191] [resumeSlot=0|1] [holdOnFailure=true|false] [holdAfterClear=true|false]", L10n.Text("带参启动探索。", "Start with parameters."), Advanced: true),
+		new FsdCommandEntry(L10n.Text("/ddh los [y=<绝对世界 Y> | yOffset=<相对射线偏移>]", "/ddh los [y=<world Y> or yOffset=<relative offset>]"), L10n.Text("查看当前目标视线。", "Check target line of sight."), Advanced: true),
+		new FsdCommandEntry("/ddh los hover=true|false", L10n.Text("实时视线与施法起点记录。", "Track line of sight and cast origins."), Advanced: true),
+		new FsdCommandEntry(L10n.Text("/ddh terrain-capture output=<目录> | enabled=false", "/ddh terrain-capture output=<folder> or enabled=false"), L10n.Text("捕获地图地形数据。", "Capture terrain."), Advanced: true),
+		new FsdCommandEntry("/ddh terrain-export", L10n.Text("导出地图地形数据。", "Export terrain."), Advanced: true),
+		new FsdCommandEntry("/ddh nav-debug [goto=x,z|stop]", L10n.Text("导航调试。", "Debug navigation."), Advanced: true),
+		new FsdCommandEntry("/ddh preflight [startFloor=21|31|71]", L10n.Text("城前检查。", "Check entry requirements."), Advanced: true),
+		new FsdCommandEntry("/ddh close-entry", L10n.Text("关闭入口窗口。", "Close entry window."), Advanced: true),
+		new FsdCommandEntry("/ddh leave confirm=leave-deep-dungeon", L10n.Text("强制离开当前深层迷宫。", "Force leave deep dungeon."), Advanced: true),
+		new FsdCommandEntry("/ddh delete-save slotNumber=1|2 confirm=delete-pt-save-slot", L10n.Text("删除指定深层迷宫存档。", "Delete a specific save."), Advanced: true),
+		new FsdCommandEntry("/ddh start-pt startFloor=21|31|71 confirm=start-pt-ddh [targetLoops=1..] [infinite=true|false] [leaveMode=default|finish|hoard|immediate|boss|minutes]", L10n.Text("启动朝圣交错路专用探索。", "Start Pilgrim's Traverse."), Advanced: true)
 	};
 
-	internal static readonly string[] KnownOperations =
+	internal static string[] KnownOperations =
 	{
 		"help", "status", "start", "stop", "mini", "los", "terrain-capture", "terrain-export",
 		"nav-debug", "preflight", "close-entry", "leave", "delete-save", "start-pt"
@@ -76,27 +76,27 @@ internal static class FsdCommandCatalog
 	{
 		if (entry.Syntax.StartsWith("/ddh leave ", StringComparison.Ordinal))
 		{
-			return "/ddh leave confirm=<填写 leave-deep-dungeon>";
+			return L10n.Text("/ddh leave confirm=<填写 leave-deep-dungeon>", "/ddh leave confirm=<enter leave-deep-dungeon>");
 		}
 		if (entry.Syntax.StartsWith("/ddh delete-save ", StringComparison.Ordinal))
 		{
-			return "/ddh delete-save slotNumber=<填写 1 或 2> confirm=<填写 delete-pt-save-slot>";
+			return L10n.Text("/ddh delete-save slotNumber=<填写 1 或 2> confirm=<填写 delete-pt-save-slot>", "/ddh delete-save slotNumber=<1 or 2> confirm=<enter delete-pt-save-slot>");
 		}
 		if (entry.Syntax.StartsWith("/ddh start-pt ", StringComparison.Ordinal))
 		{
-			return "/ddh start-pt startFloor=<填写 21、31 或 71> confirm=<填写 start-pt-ddh>";
+			return L10n.Text("/ddh start-pt startFloor=<填写 21、31 或 71> confirm=<填写 start-pt-ddh>", "/ddh start-pt startFloor=<21, 31 or 71> confirm=<enter start-pt-ddh>");
 		}
 		return entry.Syntax;
 	}
 
 	internal static string[] BuildHelpLines()
 	{
-		List<string> lines = new List<string> { "[深宫引路人] 常用指令：" };
+		List<string> lines = new List<string> { L10n.Text("[深宫引路人] 常用指令：", "[DDH] Commands") };
 		foreach (FsdCommandEntry entry in Common)
 		{
 			lines.Add((entry.Syntax + " - " + entry.Summary).Replace("\r", string.Empty, StringComparison.Ordinal));
 		}
-		lines.Add("高级与维护指令：");
+		lines.Add(L10n.Text("高级与维护指令：", "Advanced commands"));
 		foreach (FsdCommandEntry entry in AdvancedCommands)
 		{
 			lines.Add((entry.Syntax + " - " + entry.Summary).Replace("\r", string.Empty, StringComparison.Ordinal));
@@ -127,7 +127,7 @@ internal static class FsdCommandParser
 		if (!FsdCommandCatalog.IsKnownOperation(operation))
 		{
 			invocation = default;
-			error = "未知命令。使用 /ddh help 查看帮助。";
+			error = L10n.Text("未知命令。使用 /ddh help 查看帮助。", "Unknown command. Type /ddh help.");
 			return false;
 		}
 		string normalized = operation;
@@ -206,7 +206,7 @@ internal static class FsdCommandParser
 			{
 				if (equals <= 0 || equals == text.Length - 1 || text.IndexOf('=', equals + 1) >= 0)
 				{
-					error = "参数格式应为 name=value。";
+					error = L10n.Text("参数格式应为 name=value。", "Use name=value.");
 					return false;
 				}
 				name = text.Substring(0, equals);
@@ -223,12 +223,12 @@ internal static class FsdCommandParser
 			}
 			if (!allowedName)
 			{
-				error = "未知参数：" + name;
+				error = L10n.Text("未知参数：", "Unknown argument: ") + name;
 				return false;
 			}
 			if (!values.TryAdd(name, value))
 			{
-				error = "重复参数：" + name;
+				error = L10n.Text("重复参数：", "Duplicate argument: ") + name;
 				return false;
 			}
 		}
@@ -236,12 +236,12 @@ internal static class FsdCommandParser
 		{
 			if (!values.TryGetValue("startFloor", out string? startFloor) || (startFloor != "21" && startFloor != "31" && startFloor != "71"))
 			{
-				error = "start-pt 需要 startFloor=21、31 或 71。";
+				error = L10n.Text("start-pt 需要 startFloor=21、31 或 71。", "start-pt requires startFloor=21, 31 or 71.");
 				return false;
 			}
 			if (!values.TryGetValue("confirm", out string? confirmation) || !string.Equals(confirmation, "start-pt-ddh", StringComparison.Ordinal))
 			{
-				error = "start-pt 需要 confirm=start-pt-ddh。";
+				error = L10n.Text("start-pt 需要 confirm=start-pt-ddh。", "start-pt requires confirm=start-pt-ddh.");
 				return false;
 			}
 		}
@@ -249,7 +249,7 @@ internal static class FsdCommandParser
 		{
 			if (!values.TryGetValue("confirm", out string? confirmation) || !string.Equals(confirmation, "leave-deep-dungeon", StringComparison.Ordinal))
 			{
-				error = "leave 需要 confirm=leave-deep-dungeon。";
+				error = L10n.Text("leave 需要 confirm=leave-deep-dungeon。", "leave requires confirm=leave-deep-dungeon.");
 				return false;
 			}
 		}
@@ -257,12 +257,12 @@ internal static class FsdCommandParser
 		{
 			if (!values.TryGetValue("slotNumber", out string? slotNumber) || (slotNumber != "1" && slotNumber != "2"))
 			{
-				error = "delete-save 需要 slotNumber=1 或 2。";
+				error = L10n.Text("delete-save 需要 slotNumber=1 或 2。", "delete-save requires slotNumber=1 or 2.");
 				return false;
 			}
 			if (!values.TryGetValue("confirm", out string? confirmation) || !string.Equals(confirmation, "delete-pt-save-slot", StringComparison.Ordinal))
 			{
-				error = "delete-save 需要 confirm=delete-pt-save-slot。";
+				error = L10n.Text("delete-save 需要 confirm=delete-pt-save-slot。", "delete-save requires confirm=delete-pt-save-slot.");
 				return false;
 			}
 		}

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DefineConstants Condition="'$(DDHGlobal)' == 'true'">$(DefineConstants);DDH_GLOBAL</DefineConstants>
     <AssemblyName>DeepDungeonHelper.Dalamud</AssemblyName>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
     <TargetFramework>net10.0-windows7.0</TargetFramework>

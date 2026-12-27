@@ -15,13 +15,14 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
-	private static readonly string[] DisplayProviders =
+	private static string[] DisplayProviders => L10n.English ? RotationProviderLabelsEn : DisplayProvidersZh;
+	private static readonly string[] DisplayProvidersZh =
 		{ "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自定义" };
 
 	private static string ProviderName(FsdRotationProvider provider)
 	{
 		int i = Array.IndexOf(RotationProviderOptions, provider);
-		return i < 0 ? "自定义" : DisplayProviders[i];
+		return i < 0 ? L10n.Text("自定义", "Custom") : DisplayProviders[i];
 	}
 
 	public void DrawCompanionSettings()
@@ -30,6 +31,8 @@ internal partial class FsdEngine
 		DrawCompanions(true);
 	}
 
+	private string _navigationLabel = L10n.Text("原生直线", "Direct");
+
 	private void DrawCompanions(bool includeStock)
 	{
 		DrawRefreshCompanions();
@@ -37,7 +40,7 @@ internal partial class FsdEngine
 		{
 			ImGui.TableSetupColumn("##Name", ImGuiTableColumnFlags.WidthStretch, 1f);
 			ImGui.TableSetupColumn("##Provider", ImGuiTableColumnFlags.WidthStretch, 1.4f);
-			ImGui.TableSetupColumn("##Status", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize("无法确认").X);
+			ImGui.TableSetupColumn("##Status", ImGuiTableColumnFlags.WidthFixed, ImGui.CalcTextSize(L10n.Text("无法确认", "Unknown")).X);
 			DrawCompanionRow("Palantir", "", _palantirInstalled, _palantirLoaded, _companionCheckFailed);
 			string provider = ProviderName(_configuration.Rotation.Provider);
 			bool? installed = _configuration.Rotation.Provider switch
@@ -62,7 +65,14 @@ internal partial class FsdEngine
 			{
 				provider += " " + _aeAssist4Version;
 			}
-			DrawCompanionRow("自动输出", provider, installed, loaded);
+			DrawCompanionRow(L10n.Text("自动输出", "Rotation"), provider, installed, loaded);
+			ImGui.TableNextRow();
+			ImGui.TableSetColumnIndex(0);
+			ImGui.TextUnformatted(L10n.Text("导航优先级", "Navigation"));
+			ImGui.TableSetColumnIndex(1);
+			ImGui.TextUnformatted(_navigationLabel);
+			ImGui.TableSetColumnIndex(2);
+			ImGui.TextUnformatted(_vnavReady ? L10n.Text("就绪", "Ready") : L10n.Text("备用", "Backup"));
 			ImGui.EndTable();
 		}
 		ImGui.Spacing();
@@ -135,6 +145,7 @@ internal partial class FsdEngine
 		try
 		{
 			_vnavReady = VNav.NavmeshReady();
+			_navigationLabel = VNav.Preferred;
 		}
 		catch
 		{
@@ -146,7 +157,7 @@ internal partial class FsdEngine
 		}
 		catch
 		{
-			_rotationPreflightError = "自动输出状态暂时无法确认，请稍后重试。";
+			_rotationPreflightError = L10n.Text("自动输出状态暂时无法确认，请稍后重试。", "Cannot detect rotation status. Try again later.");
 		}
 	}
 
@@ -176,7 +187,7 @@ internal partial class FsdEngine
 	private void DrawPotionStock()
 	{
 		RefreshPotionStock();
-		Section("恢复药库存");
+		Section(L10n.Text("恢复药库存", "Potion stock"));
 		if (!ImGui.BeginTable("##FsdRecoveryPotions", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg))
 		{
 			return;
@@ -192,10 +203,10 @@ internal partial class FsdEngine
 			ImGui.AlignTextToFramePadding();
 			ImGui.TextUnformatted(item.IsValid ? _recoveryPotionNames[j] : DungeonCatalog.All[j].RecoveryPotionItemId switch
 			{
-				20309 => "生者秘药",
-				23163 => "天之秘药",
-				38944 => "正统恢复药",
-				47102 => "朝圣恢复药",
+				20309 => L10n.Text("生者秘药", "Sustaining"),
+				23163 => L10n.Text("天之秘药", "Empyrean"),
+				38944 => L10n.Text("正统恢复药", "Orthos"),
+				47102 => L10n.Text("朝圣恢复药", "Pilgrim's"),
 				_ => _recoveryPotionNames[j]
 			});
 			ImGui.TableSetColumnIndex(1);
@@ -222,7 +233,7 @@ internal partial class FsdEngine
 		ImGui.TableSetColumnIndex(0);
 		DrawIcon(ItemManager.GetOrRegister(_stockGenericId).Icon);
 		ImGui.AlignTextToFramePadding();
-		ImGui.TextUnformatted(GenericRecoveryPotionCatalog.GetOption(_stockGenericId).Name + "（含 HQ）");
+		ImGui.TextUnformatted(GenericRecoveryPotionCatalog.GetOption(_stockGenericId).Name + L10n.Text("（含 HQ）", "(incl. HQ)"));
 		ImGui.TableSetColumnIndex(1);
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextColored(_stockGenericCount < (_configuration.WarnGenericPotion ? _configuration.GenericPotionMinimum : 20)
@@ -233,7 +244,7 @@ internal partial class FsdEngine
 	private void DrawRotationSettings()
 	{
 		FsdRotationSettings rotation = _configuration.Rotation;
-		ImGui.Text("自动输出");
+		ImGui.Text(L10n.Text("自动输出", "Rotation"));
 		int currentItem = Array.IndexOf(RotationProviderOptions, rotation.Provider);
 		ImGui.SetNextItemWidth(ImGui.GetFontSize() * 18f);
 		if (ImGui.Combo("##FsdRotationProvider", ref currentItem, DisplayProviders, DisplayProviders.Length))
@@ -260,9 +271,9 @@ internal partial class FsdEngine
 			FsdRotationProvider valueOrDefault = failedProvider.GetValueOrDefault();
 			Vector4 col = ErrorText;
 			ImU8String text = new ImU8String(5, 2);
-			text.AppendLiteral("无法");
-			text.AppendFormatted(_rotationControl.DesiredEnabled ? "启用" : "关闭");
-			text.AppendLiteral("输出：");
+			text.AppendLiteral(L10n.Text("无法", "Cannot "));
+			text.AppendFormatted(_rotationControl.DesiredEnabled ? L10n.Text("启用", "Enable") : L10n.Text("关闭", "Disable"));
+			text.AppendLiteral(L10n.Text("输出：", "Rotation "));
 			text.AppendFormatted(ProviderName(valueOrDefault));
 			ImGui.TextColored(in col, text);
 		}
@@ -289,7 +300,7 @@ internal partial class FsdEngine
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 		}
-		ImGui.Text("启用指令");
+		ImGui.Text(L10n.Text("启用指令", "Enable command"));
 		ImGui.SetNextItemWidth(-1f);
 		ImU8String label = new ImU8String(8, 1);
 		label.AppendLiteral("##");
@@ -300,7 +311,7 @@ internal partial class FsdEngine
 		{
 			ImGui.TableSetColumnIndex(1);
 		}
-		ImGui.Text("关闭指令");
+		ImGui.Text(L10n.Text("关闭指令", "Disable command"));
 		ImGui.SetNextItemWidth(-1f);
 		ImU8String label2 = new ImU8String(9, 1);
 		label2.AppendLiteral("##");
@@ -324,17 +335,17 @@ internal partial class FsdEngine
 		ImGui.TableSetColumnIndex(2);
 		if (queryFailed)
 		{
-			ImGui.TextColored(WarningText, "无法确认");
+			ImGui.TextColored(WarningText, L10n.Text("无法确认", "Unknown"));
 		}
 		else if (loaded.HasValue)
 		{
 			bool isLoaded = loaded.Value;
-			string status = isLoaded ? "已启用" : (installed == true ? "未启用" : "未安装");
+			string status = isLoaded ? L10n.Text("已启用", "Enabled") : (installed == true ? L10n.Text("未启用", "Disabled") : L10n.Text("未安装", "Missing"));
 			ImGui.TextColored(isLoaded ? SuccessText : ErrorText, status);
 		}
 		else if (installed.HasValue)
 		{
-			ImGui.TextColored(installed.Value ? SuccessText : ErrorText, installed.Value ? "已安装" : "未安装");
+			ImGui.TextColored(installed.Value ? SuccessText : ErrorText, installed.Value ? L10n.Text("已安装", "Installed") : L10n.Text("未安装", "Missing"));
 		}
 		else
 		{

@@ -261,7 +261,7 @@ public sealed class EurekaOrthosBatch1Tests
 		Assert.Equal(1, result);
 		FsdSettings settings = (FsdSettings)typeof(FsdEngine).GetField("_configuration", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine)!;
 		Assert.Equal(3u, settings.Farming.DungeonId);
-		string[] labels = (string[])typeof(FsdEngine).GetField("FarmingDungeonLabels", PrivateStatic)!.GetValue(null)!;
+		string[] labels = (string[])typeof(FsdEngine).GetProperty("FarmingDungeonLabels", PrivateStatic)!.GetValue(null)!;
 		Assert.Equal(4, labels.Length);
 		Assert.Contains(labels, label => label.Contains("正统优雷卡"));
 	}

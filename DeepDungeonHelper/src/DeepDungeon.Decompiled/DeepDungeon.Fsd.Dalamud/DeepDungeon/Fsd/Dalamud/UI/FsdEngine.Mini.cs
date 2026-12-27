@@ -40,7 +40,7 @@ internal partial class FsdEngine
 
 		ImGui.SameLine();
 		ImGui.BeginDisabled(!snapshot.CanStop);
-		if (ImGui.SmallButton("停止##fsdMiniStop"))
+		if (ImGui.SmallButton(L10n.Text("停止##fsdMiniStop", "Stop##fsdMiniStop")))
 		{
 			FsdMiniPresenter.TryStop(snapshot.CanStop, () =>
 			{
@@ -51,16 +51,16 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
 		{
-			ImGui.SetTooltip("停止当前探索");
+			ImGui.SetTooltip(L10n.Text("停止当前探索", "Stop this run"));
 		}
 		ImGui.SameLine();
-		if (ImGui.SmallButton("展开##fsdMiniExpand"))
+		if (ImGui.SmallButton(L10n.Text("展开##fsdMiniExpand", "Expand##fsdMiniExpand")))
 		{
 			expandToMain();
 		}
 		if (ImGui.IsItemHovered())
 		{
-			ImGui.SetTooltip("展开主窗口");
+			ImGui.SetTooltip(L10n.Text("展开主窗口", "Show main window"));
 		}
 	}
 

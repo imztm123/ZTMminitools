@@ -17,7 +17,7 @@ internal sealed class FFXIVSoundPlayer : IFsdSoundPlayer
 		{
 			if (!Service.ClientState.IsLoggedIn)
 			{
-				error = "客户端尚未登录。";
+				error = L10n.Text("客户端尚未登录。", "Not logged in.");
 				return false;
 			}
 			UIGlobals.PlayChatSoundEffect(soundId);
@@ -70,37 +70,37 @@ internal sealed class Win32WindowFlasher : IFsdWindowFlasher
 			IntPtr own = _findOwnWindow();
 			if (own == IntPtr.Zero || !_isWindow(own) || !_isWindowVisible(own))
 			{
-				status = "未找到属于当前进程的有效可见窗口，已跳过闪烁";
+				status = L10n.Text("未找到属于当前进程的有效可见窗口，已跳过闪烁", "No visible game window. Flash skipped.");
 				return false;
 			}
 			if (_getWindowProcessId(own) != _processId)
 			{
-				status = "目标窗口不属于当前进程，已跳过闪烁";
+				status = L10n.Text("目标窗口不属于当前进程，已跳过闪烁", "Wrong window owner. Flash skipped.");
 				return false;
 			}
 			IntPtr foreground = _getForegroundWindow();
 			if (foreground == IntPtr.Zero)
 			{
-				status = "无法确认前台窗口，已跳过闪烁";
+				status = L10n.Text("无法确认前台窗口，已跳过闪烁", "Foreground window unknown. Flash skipped.");
 				return false;
 			}
 			if (!_isWindow(foreground))
 			{
-				status = "前台窗口无效，已跳过闪烁";
+				status = L10n.Text("前台窗口无效，已跳过闪烁", "Invalid foreground window. Flash skipped.");
 				return false;
 			}
 			if (foreground == own || _getWindowProcessId(foreground) == _processId)
 			{
-				status = "当前游戏位于前台，已跳过闪烁";
+				status = L10n.Text("当前游戏位于前台，已跳过闪烁", "Game in foreground. Flash skipped.");
 				return false;
 			}
 			_flash(own);
-			status = "已触发后台闪烁";
+			status = L10n.Text("已触发后台闪烁", "Taskbar flashed");
 			return true;
 		}
 		catch (Exception ex)
 		{
-			status = "后台闪烁失败：" + ex.Message;
+			status = L10n.Text("后台闪烁失败：", "Flash failed: ") + ex.Message;
 			return false;
 		}
 	}

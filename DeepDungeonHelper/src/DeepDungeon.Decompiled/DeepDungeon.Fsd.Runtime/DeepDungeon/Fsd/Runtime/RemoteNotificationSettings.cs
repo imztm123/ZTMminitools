@@ -1,6 +1,6 @@
 namespace DeepDungeon.Fsd.Runtime;
 
-public enum RemoteChannel { PushPlus, ServerChan }
+public enum RemoteChannel { PushPlus, ServerChan, Discord }
 
 // Only preferences belong in plugin configuration. The credential lives in Windows.
 public sealed class RemoteNotificationSettings

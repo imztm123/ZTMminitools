@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DefineConstants Condition="'$(DDHGlobal)' == 'true'">$(DefineConstants);DDH_GLOBAL</DefineConstants>
     <AssemblyName>DeepDungeonHelper</AssemblyName>
     <Version>1.0.3.0</Version>
+    <Version Condition="'$(DDHGlobal)' == 'true'">1.0.3.1</Version>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
     <TargetFramework>net10.0-windows7.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
@@ -49,7 +51,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="images\icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Update="DeepDungeonHelper.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="DeepDungeonHelper.Global.json" Condition="'$(DDHGlobal)' == 'true'" TargetPath="DeepDungeonHelper.json" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+    <None Update="DeepDungeonHelper.json" Condition="'$(DDHGlobal)' != 'true'" CopyToOutputDirectory="Always" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup><DirectoryBuildTargetsPath>$(MSBuildProjectDirectory)\..\DeepDungeon.Decompiled\Directory.Build.targets</DirectoryBuildTargetsPath></PropertyGroup>
 </Project>

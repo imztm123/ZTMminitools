@@ -13,7 +13,10 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
-	private static readonly string[] GenericRecoveryPotionLabels = GenericRecoveryPotionCatalog.Options.Select(option => option.Name).ToArray();
+	private static string[]? _potionLabelsZh, _potionLabelsEn;
+	private static string[] GenericRecoveryPotionLabels => L10n.English
+		? (_potionLabelsEn ??= GenericRecoveryPotionCatalog.Options.Select(x => x.Name).ToArray())
+		: (_potionLabelsZh ??= GenericRecoveryPotionCatalog.Options.Select(x => x.Name).ToArray());
 
 	public void DrawGeneralAssistantSettings()
 	{
@@ -58,9 +61,9 @@ internal partial class FsdEngine
 
 	private void DrawFoodOptions()
 	{
-		Section("自动进食");
+		Section(L10n.Text("自动进食", "Food"));
 		bool enabled = _configuration.AutoUseFood;
-		if (ImGui.Checkbox("自动使用食物", ref enabled))
+		if (ImGui.Checkbox(L10n.Text("自动使用食物", "Auto-eat"), ref enabled))
 		{
 			_configuration.AutoUseFood = enabled;
 			_configuration.Save();
@@ -70,7 +73,7 @@ internal partial class FsdEngine
 		bool hq = _configuration.FoodIsHq;
 		var selected = choices.FirstOrDefault(x => x.Id == id && x.Hq == hq);
 		string preview = selected.Label ?? (AutoFoodHelper.Name(id) is { } name
-			? $"{name}{(hq ? " HQ" : "")}（无库存）" : choices.Length == 0 ? "背包中没有可用食物" : "请选择背包中的食物");
+			? (L10n.English ? $"{name}{(hq ? " HQ" : "")} (out of stock)" : $"{name}{(hq ? " HQ" : "")}（无库存）") : choices.Length == 0 ? L10n.Text("背包中没有可用食物", "No food in inventory") : L10n.Text("请选择背包中的食物", "Choose food from inventory"));
 		ImGui.SetNextItemWidth(-1);
 		if (ImGui.BeginCombo("##foodChoice", preview))
 		{
@@ -86,17 +89,19 @@ internal partial class FsdEngine
 			}
 			finally { ImGui.EndCombo(); }
 		}
-		ImGui.TextWrapped("仅在深层迷宫内生效。「进食」消失后自动吃一份，缺货时不会改吃其他食物。");
+		ImGui.TextWrapped(L10n.Text("仅在深宫内生效。进本时没有「进食」或效果到期时自动吃一份，缺货不替换。", "Eat on entry if Well Fed is missing, then when it expires. No substitutions."));
+		if (enabled && id != 0 && _currentInDeepDungeon && _food.Status.Length > 0)
+			ImGui.TextUnformatted(_food.Status);
 	}
 
 	private void DrawPotions()
 	{
-		Section("恢复药剂");
+		Section(L10n.Text("恢复药剂", "Potions"));
 		if (!DungeonCatalog.TryGetByDungeonId(_dutyState?.DungeonId ?? 0, out var dungeon))
 			DungeonCatalog.TryGetByDungeonId(_configuration.Farming.DungeonId, out dungeon);
 		if (dungeon != null) DrawIcon(ItemManager.GetOrRegister(dungeon.RecoveryPotionItemId).Icon);
 		bool v = _configuration.AutoUseRecoveryPotion;
-		if (ImGui.Checkbox("自动使用迷宫恢复药", ref v))
+		if (ImGui.Checkbox(L10n.Text("自动使用迷宫恢复药", "Use deep dungeon potions"), ref v))
 		{
 			_configuration.AutoUseRecoveryPotion = v;
 			_configuration.Save();
@@ -104,22 +109,22 @@ internal partial class FsdEngine
 		int v2 = _configuration.RecoveryPotionHpThresholdPercent;
 		ImGui.SetNextItemWidth(-Em * 5);
 		float potionWidth = ImGui.CalcItemWidth();
-		if (ImGui.SliderInt("血量阈值##hp", ref v2, 1, 99, "%d%%"))
+		if (ImGui.SliderInt(L10n.Text("血量阈值##hp", "HP %##hp"), ref v2, 1, 99, "%d%%"))
 		{
 			_configuration.RecoveryPotionHpThresholdPercent = v2;
 			_configuration.Save();
 		}
 		DrawFill(v2, 1, 99, potionWidth);
-		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip($"当血量低于 {v2}% 时自动使用当前迷宫的恢复药剂");
+		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip((L10n.English ? $"Use the dungeon potion below {v2}% HP" : $"当血量低于 {v2}% 时自动使用当前迷宫的恢复药剂"));
 		GenericRecoveryPotionOption genericOption = GenericRecoveryPotionCatalog.GetOption(_configuration.GenericRecoveryPotionItemId);
 		DrawIcon(ItemManager.GetOrRegister(genericOption.ItemId).Icon);
 		bool v3 = _configuration.AutoUseGenericRecoveryPotion;
-		if (ImGui.Checkbox($"自动使用{genericOption.Name}##autoUseGenericRecoveryPotion", ref v3))
+		if (ImGui.Checkbox((L10n.English ? $"Use {genericOption.Name}##autoUseGenericRecoveryPotion" : $"自动使用{genericOption.Name}##autoUseGenericRecoveryPotion"), ref v3))
 		{
 			_configuration.AutoUseGenericRecoveryPotion = v3;
 			_configuration.Save();
 		}
-		ImGui.TextUnformatted("通用恢复药选择");
+		ImGui.TextUnformatted(L10n.Text("通用恢复药选择", "General potion"));
 		int genericIndex = GenericRecoveryPotionCatalog.IndexOf(_configuration.GenericRecoveryPotionItemId);
 		ImGui.SetNextItemWidth(-Em * 5);
 		if (ImGui.Combo("##genericRecoveryPotion", ref genericIndex, GenericRecoveryPotionLabels, GenericRecoveryPotionLabels.Length))
@@ -131,109 +136,109 @@ internal partial class FsdEngine
 		int v4 = _configuration.GenericRecoveryPotionHpThresholdPercent;
 		ImGui.SetNextItemWidth(-Em * 5);
 		float genericWidth = ImGui.CalcItemWidth();
-		if (ImGui.SliderInt("血量阈值##genericHp", ref v4, 1, 99, "%d%%"))
+		if (ImGui.SliderInt(L10n.Text("血量阈值##genericHp", "HP %##genericHp"), ref v4, 1, 99, "%d%%"))
 		{
 			_configuration.GenericRecoveryPotionHpThresholdPercent = v4;
 			_configuration.Save();
 		}
 		DrawFill(v4, 1, 99, genericWidth);
-		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip($"当血量低于 {v4}% 时使用{genericOption.Name}（优质品优先）");
-		ImGui.TextWrapped($"血量低于阈值时使用，优先使用优质{genericOption.Name}。");
+		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip((L10n.English ? $"Below {v4}% HP use {genericOption.Name} (HQ first)" : $"当血量低于 {v4}% 时使用{genericOption.Name}（优质品优先）"));
+		ImGui.TextWrapped((L10n.English ? $"Below the threshold, use HQ {genericOption.Name} first." : $"血量低于阈值时使用，优先使用优质{genericOption.Name}。"));
 	}
 
 	private void DrawMovementOptions()
 	{
-		Section("移动辅助");
+		Section(L10n.Text("移动辅助", "Movement"));
 		DrawIcon(104);
 		bool v6 = _configuration.AutoSprint;
-		if (ImGui.Checkbox("自动冲刺（无冷却）", ref v6))
+		if (ImGui.Checkbox(L10n.Text("自动冲刺（无冷却）", "Auto-sprint (no cooldown)"), ref v6))
 		{
 			_configuration.AutoSprint = v6;
 			_configuration.Save();
 		}
 		ImGui.SameLine();
-		DrawHelpMarker("深宫内自动循环使用冲刺并绕过冲刺冷却；读条、转场、动作锁、机制限制与既有冲刺状态下暂停。");
+		DrawHelpMarker(L10n.Text("深宫内自动循环使用冲刺并绕过冲刺冷却；读条、转场、动作锁、机制限制与既有冲刺状态下暂停。", "Repeatedly sprint in deep dungeons. Pauses during casts, transitions, animation locks, mechanics or an active sprint."));
 		DrawAutoSprintSkipStatuses();
 		DrawIcon(822);
 		bool antiKnockback = _configuration.AntiKnockback;
-		if (ImGui.Checkbox("防击退", ref antiKnockback))
+		if (ImGui.Checkbox(L10n.Text("防击退", "Prevent knockback"), ref antiKnockback))
 		{
 			_configuration.AntiKnockback = antiKnockback;
 			_configuration.Save();
 		}
 		ImGui.SameLine();
-		DrawHelpMarker("仅于深层迷宫内生效。\n部分机制可能需要正常位移，请自行斟酌使用。");
+		DrawHelpMarker(L10n.Text("仅于深层迷宫内生效。\n部分机制可能需要正常位移，请自行斟酌使用。", "Deep dungeons only. Some mechanics require knockback."));
 		if (_antiKnockback?.IsUnavailable == true)
 		{
-			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), "尚未完成/不可用，请查看日志。");
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), L10n.Text("尚未完成/不可用，请查看日志。", "Unavailable. Check logs."));
 		}
 		else if (_configuration.AntiKnockback && _antiKnockback != null && !_antiKnockback.IsReady)
 		{
-			ImGui.TextDisabled("尚未完成/初始化中");
+			ImGui.TextDisabled(L10n.Text("尚未完成/初始化中", "Initializing"));
 		}
 		else if (_configuration.AntiKnockback && _antiKnockback != null && !_antiKnockback.IsScopeAllowed)
 		{
-			ImGui.TextDisabled("目前不在有效深层迷宫楼层");
+			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
 		DrawIcon(2878);
 		bool movementSpeed = _configuration.MovementSpeedEnabled;
-		if (ImGui.Checkbox("提高移动速度", ref movementSpeed))
+		if (ImGui.Checkbox(L10n.Text("提高移动速度", "Increase movement speed"), ref movementSpeed))
 		{
 			_configuration.MovementSpeedEnabled = movementSpeed;
 			_configuration.Save();
 		}
 		ImGui.SameLine();
-		DrawHelpMarker("如果不确定如何设置，建议直接使用默认值 0.70。网络稳定时，可以适当提高移速，找到适合自己的数值。数值过高可能导致位置回弹或导航过冲。仅在深层迷宫内生效。");
+		DrawHelpMarker(L10n.Text("如果不确定如何设置，建议直接使用默认值 0.70。网络稳定时，可以适当提高移速，找到适合自己的数值。数值过高可能导致位置回弹或导航过冲。仅在深层迷宫内生效。", "Start with 0.70. High values may cause rubber-banding or overshooting. Deep dungeons only."));
 		ImGui.Indent();
 		float movementSpeedIncrease = _configuration.MovementSpeedIncrease;
 		ImGui.SetNextItemWidth(-Em * 12);
 		float speedWidth = ImGui.CalcItemWidth();
-		if (ImGui.SliderFloat("移速增加##movement_speed_increase", ref movementSpeedIncrease, 0f, 5f, "%.2f"))
+		if (ImGui.SliderFloat(L10n.Text("移速增加##movement_speed_increase", "Speed boost##movement_speed_increase"), ref movementSpeedIncrease, 0f, 5f, "%.2f"))
 		{
 			_configuration.MovementSpeedIncrease = movementSpeedIncrease;
 			_configuration.Save();
 		}
 		DrawFill(movementSpeedIncrease, 0, 5, speedWidth);
 		ImGui.SameLine();
-		if (ImGui.Button("恢复默认##movement_speed_reset"))
+		if (ImGui.Button(L10n.Text("恢复默认##movement_speed_reset", "Reset##movement_speed_reset")))
 		{
 			_configuration.MovementSpeedIncrease = 0.70f;
 			_configuration.Save();
 		}
 		if (_movementSpeed?.IsUnavailable == true)
 		{
-			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), "移速功能暂不可用，请查看日志。");
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), L10n.Text("移速功能暂不可用，请查看日志。", "Speed control unavailable. Check logs."));
 		}
 		else if (movementSpeed && _movementSpeed != null && !_movementSpeed.IsReady)
 		{
-			ImGui.TextDisabled("尚未完成/初始化中");
+			ImGui.TextDisabled(L10n.Text("尚未完成/初始化中", "Initializing"));
 		}
 		else if (movementSpeed && _movementSpeed != null && !_movementSpeed.IsScopeAllowed)
 		{
-			ImGui.TextDisabled("目前不在有效深层迷宫楼层");
+			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
 		ImGui.Unindent();
 		DrawIcon(102);
 		bool forceMovement = _configuration.ForceMovementEnabled;
-		if (ImGui.Checkbox("强制移动", ref forceMovement))
+		if (ImGui.Checkbox(L10n.Text("强制移动", "Forced movement"), ref forceMovement))
 		{
 			_configuration.ForceMovementEnabled = forceMovement;
 			_configuration.Save();
 		}
 		ImGui.SameLine();
-		DrawHelpMarker("仅在深宫内生效。部分机制需要保持原地不动，请根据实际情况谨慎使用。");
-		ImGui.TextDisabled("仅在深宫内生效。部分机制需保持原地不动，请谨慎使用。");
+		DrawHelpMarker(L10n.Text("仅在深宫内生效。部分机制需要保持原地不动，请根据实际情况谨慎使用。", "Deep dungeons only. Some mechanics require standing still."));
+		ImGui.TextDisabled(L10n.Text("仅在深宫内生效。部分机制需保持原地不动，请谨慎使用。", "Some mechanics require standing still."));
 		if (_forceMovement?.IsUnavailable == true)
 		{
-			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), "强制移动暂不可用，请查看日志。");
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), L10n.Text("强制移动暂不可用，请查看日志。", "Forced movement unavailable. Check logs."));
 		}
 		else if (forceMovement && _forceMovement != null && !_forceMovement.IsReady)
 		{
-			ImGui.TextDisabled("尚未完成/初始化中");
+			ImGui.TextDisabled(L10n.Text("尚未完成/初始化中", "Initializing"));
 		}
 		else if (forceMovement && _forceMovement != null && !_forceMovement.IsScopeAllowed)
 		{
-			ImGui.TextDisabled("目前不在有效深层迷宫楼层");
+			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
 	}
 
@@ -254,40 +259,40 @@ internal partial class FsdEngine
 	{
 		if (ImGui.GetContentRegionAvail().X > 30 * Em)
 			ImGui.SameLine(ImGui.GetWindowWidth() - 13 * Em);
-		if (!ImGui.TreeNodeEx("冲刺跳过状态", ImGuiTreeNodeFlags.NoTreePushOnOpen))
+		if (!ImGui.TreeNodeEx(L10n.Text("冲刺跳过状态", "Skip sprint under these effects"), ImGuiTreeNodeFlags.NoTreePushOnOpen))
 		{
 			return;
 		}
 		ImGui.Indent();
-		ImGui.TextDisabled("预设状态（固定）");
+		ImGui.TextDisabled(L10n.Text("预设状态（固定）", "Built-in effects"));
 		foreach (uint statusId in AutoSprintSkipStatuses.DefaultStatusIds)
 		{
 			ImGui.Text(FormatSprintStatus(statusId));
 		}
 		ImGui.Separator();
-		ImGui.TextDisabled("自定义状态编号");
-		if (ImGui.InputText("状态编号##autosprint_skip_input", ref _autoSprintSkipInput, 12))
+		ImGui.TextDisabled(L10n.Text("自定义状态编号", "Custom status IDs"));
+		if (ImGui.InputText(L10n.Text("状态编号##autosprint_skip_input", "Status ID##autosprint_skip_input"), ref _autoSprintSkipInput, 12))
 		{
 			_autoSprintSkipMessage = string.Empty;
 			_autoSprintSkipMessageIsError = false;
 		}
-		if (ImGui.SmallButton("添加##autosprint_skip_add"))
+		if (ImGui.SmallButton(L10n.Text("添加##autosprint_skip_add", "Add##autosprint_skip_add")))
 		{
 			if (!AutoSprintSkipStatuses.TryParse(_autoSprintSkipInput, out uint statusId))
 			{
-				_autoSprintSkipMessage = "请输入正整数 状态编号";
+				_autoSprintSkipMessage = L10n.Text("请输入正整数 状态编号", "Enter a positive status ID");
 				_autoSprintSkipMessageIsError = true;
 			}
 			else if (AutoSprintSkipStatuses.IsDefaultStatus(statusId) || _configuration.AutoSprintCustomSkipStatusIds.Contains(statusId))
 			{
-				_autoSprintSkipMessage = "此 状态编号 已存在";
+				_autoSprintSkipMessage = L10n.Text("此 状态编号 已存在", "Already listed");
 				_autoSprintSkipMessageIsError = true;
 			}
 			else
 			{
 				_configuration.AutoSprintCustomSkipStatusIds.Add(statusId);
 				_configuration.Save();
-				_autoSprintSkipMessage = "已添加 " + FormatSprintStatus(statusId);
+				_autoSprintSkipMessage = L10n.Text("已添加 ", "Added ") + FormatSprintStatus(statusId);
 				_autoSprintSkipMessageIsError = false;
 				_autoSprintSkipInput = string.Empty;
 			}
@@ -298,20 +303,20 @@ internal partial class FsdEngine
 			uint statusId = custom[i];
 			ImGui.Text(FormatSprintStatus(statusId));
 			ImGui.SameLine();
-			if (ImGui.SmallButton("删除##autosprint_skip_remove_" + statusId))
+			if (ImGui.SmallButton(L10n.Text("删除##autosprint_skip_remove_", "Remove##autosprint_skip_remove_") + statusId))
 			{
 				custom.RemoveAt(i);
 				_configuration.Save();
-				_autoSprintSkipMessage = "已删除 " + statusId;
+				_autoSprintSkipMessage = L10n.Text("已删除 ", "Removed ") + statusId;
 				_autoSprintSkipMessageIsError = false;
 			}
 		}
-		if (ImGui.Button("恢复预设##autosprint_skip_reset"))
+		if (ImGui.Button(L10n.Text("恢复预设##autosprint_skip_reset", "Reset list##autosprint_skip_reset")))
 		{
 			_configuration.AutoSprintCustomSkipStatusIds.Clear();
 			_configuration.Save();
 			_autoSprintSkipInput = string.Empty;
-			_autoSprintSkipMessage = "已恢复预设状态清单";
+			_autoSprintSkipMessage = L10n.Text("已恢复预设状态清单", "Default list restored");
 			_autoSprintSkipMessageIsError = false;
 		}
 		if (_autoSprintSkipMessage.Length != 0)

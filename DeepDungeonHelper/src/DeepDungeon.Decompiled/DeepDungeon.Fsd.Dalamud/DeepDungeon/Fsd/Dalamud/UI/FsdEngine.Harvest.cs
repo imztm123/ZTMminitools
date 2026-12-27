@@ -36,30 +36,30 @@ internal partial class FsdEngine
 
 	private void DrawSummarySettings()
 	{
-		Section("探索结算");
+		Section(L10n.Text("探索结算", "Run summary"));
 		var s = _configuration;
 		bool enabled = s.ShowRunSummary;
-		if (ImGui.Checkbox("启用探索结算面板", ref enabled))
+		if (ImGui.Checkbox(L10n.Text("启用探索结算面板", "Enable run summary"), ref enabled))
 		{
 			s.ShowRunSummary = enabled;
 			if (!enabled) _summary = null;
 			s.Save();
 		}
-		if (!enabled || !ImGui.CollapsingHeader("结算显示方式")) return;
+		if (!enabled || !ImGui.CollapsingHeader(L10n.Text("结算显示方式", "Display options"))) return;
 		bool automatic = s.AutoShowRunSummary;
-		if (ImGui.RadioButton("完成后自动显示", automatic)) { s.AutoShowRunSummary = true; s.Save(); }
+		if (ImGui.RadioButton(L10n.Text("完成后自动显示", "Show on completion"), automatic)) { s.AutoShowRunSummary = true; s.Save(); }
 		ImGui.SameLine();
-		if (ImGui.RadioButton("仅点击收获统计时显示", !automatic)) { s.AutoShowRunSummary = false; s.Save(); }
+		if (ImGui.RadioButton(L10n.Text("仅点击收获统计时显示", "Only when clicking Run stats"), !automatic)) { s.AutoShowRunSummary = false; s.Save(); }
 		ImGui.BeginDisabled(!s.AutoShowRunSummary);
 		bool quiet = s.SuppressBackgroundSummary;
-		if (ImGui.Checkbox("后台运行时不自动弹出", ref quiet)) { s.SuppressBackgroundSummary = quiet; s.Save(); }
+		if (ImGui.Checkbox(L10n.Text("后台运行时不自动弹出", "Keep hidden in the background"), ref quiet)) { s.SuppressBackgroundSummary = quiet; s.Save(); }
 		ImGui.EndDisabled();
-		ImGui.TextWrapped("在「探索」页点击「收获统计」可查看本次或最近一次结算。探索记录独立保存在本地。");
+		ImGui.TextWrapped(L10n.Text("在「探索」页点击「收获统计」可查看本次或最近一次结算。探索记录独立保存在本地。", "Click Run stats on the Run tab for your current or latest summary. History is stored locally."));
 	}
 
 	private void DrawHarvestHistory()
 	{
-		if (!ImGui.CollapsingHeader("探索记录##harvestHistory"))
+		if (!ImGui.CollapsingHeader(L10n.Text("探索记录##harvestHistory", "Run history##harvestHistory")))
 		{
 			_confirmClear = false;
 			return;
@@ -67,7 +67,7 @@ internal partial class FsdEngine
 		if (ImGui.IsItemToggledOpen()) { _history.Load(); _historyPage = 0; }
 		if (_history.Error != null) ImGui.TextColored(ErrorText, _history.Error);
 		var rows = _history.Rows;
-		if (rows.Count == 0) { ImGui.TextDisabled("暂无记录。探索结束后自动保存到本地。"); return; }
+		if (rows.Count == 0) { ImGui.TextDisabled(L10n.Text("暂无记录。探索结束后自动保存到本地。", "No records yet. Runs are saved locally on completion.")); return; }
 		const int pageSize = 8;
 		int pages = (rows.Count + pageSize - 1) / pageSize;
 		_historyPage = Math.Clamp(_historyPage, 0, pages - 1);
@@ -75,12 +75,12 @@ internal partial class FsdEngine
 		{
 			try
 			{
-				ImGui.TableSetupColumn("日期", ImGuiTableColumnFlags.WidthStretch, 1.2f);
-				ImGui.TableSetupColumn("区域 · 层段", ImGuiTableColumnFlags.WidthStretch, 2.8f);
-				ImGui.TableSetupColumn("时长", ImGuiTableColumnFlags.WidthStretch, 1.5f);
-				ImGui.TableSetupColumn("获得");
-				ImGui.TableSetupColumn("跳过");
-				ImGui.TableSetupColumn("每小时");
+				ImGui.TableSetupColumn(L10n.Text("日期", "Date"), ImGuiTableColumnFlags.WidthStretch, 1.2f);
+				ImGui.TableSetupColumn(L10n.Text("区域 · 层段", "Area · Floors"), ImGuiTableColumnFlags.WidthStretch, 2.8f);
+				ImGui.TableSetupColumn(L10n.Text("时长", "Time"), ImGuiTableColumnFlags.WidthStretch, 1.5f);
+				ImGui.TableSetupColumn(L10n.Text("获得", "Found"));
+				ImGui.TableSetupColumn(L10n.Text("跳过", "Missed"));
+				ImGui.TableSetupColumn(L10n.Text("每小时", "Rate/h"));
 				ImGui.TableHeadersRow();
 				for (int i = _historyPage * pageSize; i < Math.Min(rows.Count, (_historyPage + 1) * pageSize); ++i)
 				{
@@ -90,7 +90,7 @@ internal partial class FsdEngine
 					ImGui.TextUnformatted(r.StartedUtc.ToLocalTime().ToString("MM/dd"));
 					ImGui.TableSetColumnIndex(1);
 					ImGui.TextUnformatted(r.Area + " " + r.Segment);
-					if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.Mode} · {r.Result} · {r.Loops} 轮 · 异常 {r.Incidents} 次");
+					if (ImGui.IsItemHovered()) ImGui.SetTooltip((L10n.English ? $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} loops · {r.Incidents} errors" : $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} 轮 · 异常 {r.Incidents} 次"));
 					ImGui.TableSetColumnIndex(2);
 					ImGui.TextUnformatted(r.Clock);
 					ImGui.TableSetColumnIndex(3);
@@ -105,36 +105,36 @@ internal partial class FsdEngine
 		}
 		long found = _history.TotalFound;
 		TimeSpan duration = _history.TotalDuration;
-		ImGui.TextColored(Gold, $"累计宝藏 {found:N0} 个　有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时");
+		ImGui.TextColored(Gold, (L10n.English ? $"Total {found:N0} hoards   Active {(int)duration.TotalHours} h {duration.Minutes} min   Average {SessionStatsTracker.Rate(found, duration)}/h" : $"累计宝藏 {found:N0} 个　有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时"));
 		if (pages > 1)
 		{
-			if (ImGui.SmallButton("上一页##history")) _historyPage = Math.Max(0, _historyPage - 1);
+			if (ImGui.SmallButton(L10n.Text("上一页##history", "Previous##history"))) _historyPage = Math.Max(0, _historyPage - 1);
 			ImGui.SameLine();
 			ImGui.TextUnformatted($"{_historyPage + 1} / {pages}");
 			ImGui.SameLine();
-			if (ImGui.SmallButton("下一页##history")) _historyPage = Math.Min(pages - 1, _historyPage + 1);
+			if (ImGui.SmallButton(L10n.Text("下一页##history", "Next##history"))) _historyPage = Math.Min(pages - 1, _historyPage + 1);
 			ImGui.SameLine();
 		}
-		if (ImGui.SmallButton("导出 CSV")) _exportPath = _history.Export();
+		if (ImGui.SmallButton(L10n.Text("导出 CSV", "Export CSV"))) _exportPath = _history.Export();
 		ImGui.SameLine();
 		if (!_confirmClear)
 		{
-			if (ImGui.SmallButton("清空记录")) _confirmClear = true;
+			if (ImGui.SmallButton(L10n.Text("清空记录", "Clear history"))) _confirmClear = true;
 		}
 		else
 		{
-			if (ImGui.SmallButton("确认清空全部历史") && _history.Save(null))
+			if (ImGui.SmallButton(L10n.Text("确认清空全部历史", "Confirm clear all")) && _history.Save(null))
 			{
 				_confirmClear = false;
 				_lastHarvest = _summary = null;
 				_exportPath = null;
 			}
 			ImGui.SameLine();
-			if (ImGui.SmallButton("取消##clearHistory")) _confirmClear = false;
+			if (ImGui.SmallButton(L10n.Text("取消##clearHistory", "Cancel##clearHistory"))) _confirmClear = false;
 		}
 		if (_exportPath != null)
 		{
-			if (ImGui.SmallButton("复制导出路径")) ImGui.SetClipboardText(_exportPath);
+			if (ImGui.SmallButton(L10n.Text("复制导出路径", "Copy file path"))) ImGui.SetClipboardText(_exportPath);
 			ImGui.TextWrapped(_exportPath);
 		}
 	}
@@ -200,10 +200,10 @@ internal partial class FsdEngine
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, Light ? 0f : Em * .55f);
 		try
 		{
-			if (!ImGui.Begin("探索结算###DDHHarvest", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize |
+			if (!ImGui.Begin(L10n.Text("探索结算###DDHHarvest", "Run summary###DDHHarvest"), ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize |
 				ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.AlwaysAutoResize)) return;
 			DrawHarvestEmblem();
-			Ornament(r.Result == "已完成" ? "探 索 完 成" : r.Result == "探索中" ? "探 索 进 度" : "探 索 结 算", true);
+			Ornament(r.Result == "已完成" ? L10n.Text("探 索 完 成", "Run complete") : r.Result == "探索中" ? L10n.Text("探 索 进 度", "In progress") : L10n.Text("探 索 结 算", "Run summary"), true);
 			ImGui.Spacing();
 			void Row(string key, string value, bool highlight = false)
 			{
@@ -212,29 +212,29 @@ internal partial class FsdEngine
 				ImGui.SameLine(ImGui.GetWindowWidth() - ImGui.CalcTextSize(value).X - Em * 2.3f);
 				ImGui.TextColored(highlight ? Gold : Ivory, value);
 			}
-			Row("探索区域", r.Area + " · " + r.Segment);
-			Row("探索模式", r.Mode);
-			Row("有效时长", r.Clock);
-			Row("完成循环", $"{r.Loops} 次");
+			Row(L10n.Text("探索区域", "Area"), r.Area + " · " + r.Segment);
+			Row(L10n.Text("探索模式", "Mode"), r.ModeLabel);
+			Row(L10n.Text("有效时长", "Active time"), r.Clock);
+			Row(L10n.Text("完成循环", "Loops"), (L10n.English ? $"{r.Loops}" : $"{r.Loops} 次"));
 			ImGui.Separator();
-			Row("获得宝藏", $"{r.Found} 个", true);
-			Row("跳过宝藏", $"{r.Skipped} 个");
-			Row("平均效率", r.Rate == "--" ? "不足 2 分钟" : r.Rate + " 个/小时", true);
-			if (r.Incidents > 0) Row("异常记录", $"{r.Incidents} 次");
-			if (r.Result is not ("已完成" or "探索中")) Row("结束状态", r.Result);
+			Row(L10n.Text("获得宝藏", "Hoards"), (L10n.English ? $"{r.Found}" : $"{r.Found} 个"), true);
+			Row(L10n.Text("跳过宝藏", "Skipped"), (L10n.English ? $"{r.Skipped}" : $"{r.Skipped} 个"));
+			Row(L10n.Text("平均效率", "Rate"), r.Rate == "--" ? L10n.Text("不足 2 分钟", "Under 2 min") : r.Rate + L10n.Text(" 个/小时", " / hour"), true);
+			if (r.Incidents > 0) Row(L10n.Text("异常记录", "Errors"), (L10n.English ? $"{r.Incidents}" : $"{r.Incidents} 次"));
+			if (r.Result is not ("已完成" or "探索中")) Row(L10n.Text("结束状态", "Outcome"), r.Outcome);
 			ImGui.Spacing();
-			Ornament("愿你此行满载而归。", false);
+			Ornament(L10n.Text("愿你此行满载而归。", "May you return laden with treasure."), false);
 			ImGui.Spacing();
 			float width = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * .5f;
 			RefreshCompanions(false);
 			bool disabled = IsRunActive || _currentInDeepDungeon || ProgressionPauseLocked || _bridgeLeaveDutyContext != null ||
 				_bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || GetPalantirStartupBlockMessage() != null;
 			ImGui.BeginDisabled(disabled);
-			bool again = Bevel("##exploreAgain", "再次探索", width, true);
+			bool again = Bevel("##exploreAgain", L10n.Text("再次探索", "Run again"), width, true);
 			ImGui.EndDisabled();
-			if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("按探索页当前设置重新开始。请先退本并结束当前任务。");
+			if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(L10n.Text("按探索页当前设置重新开始。请先退本并结束当前任务。", "Restart with current settings. Leave the duty and finish the active run first."));
 			ImGui.SameLine();
-			if (Bevel("##dismissSummary", "关闭", width)) _summary = null;
+			if (Bevel("##dismissSummary", L10n.Text("关闭", "Disable"), width)) _summary = null;
 			if (again && !disabled)
 			{
 				var result = StartSelectedFarming(new FsdStartRequest());

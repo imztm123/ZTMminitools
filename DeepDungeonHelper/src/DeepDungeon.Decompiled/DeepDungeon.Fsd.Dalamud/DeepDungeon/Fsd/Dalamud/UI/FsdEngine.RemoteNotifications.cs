@@ -19,7 +19,9 @@ internal partial class FsdEngine
 	private bool? _remoteStored;
 	private bool _remoteReveal;
 	private bool _remoteConfirmDelete;
-	private static readonly string[] RemoteChannels = { "PushPlus（微信）", "Server酱 Turbo（微信）" };
+	private static string[] RemoteChannels => L10n.English ? RemoteChannelsEn : RemoteChannelsZh;
+	private static readonly string[] RemoteChannelsZh = { "PushPlus（微信）", "Server酱 Turbo（微信）", "Discord Webhook" };
+	private static readonly string[] RemoteChannelsEn = { "PushPlus (WeChat)", "ServerChan Turbo (WeChat)", "Discord Webhook" };
 
 	private void ResetRemoteSender()
 	{
@@ -55,14 +57,14 @@ internal partial class FsdEngine
 			}
 			_remoteSender ??= new RemoteNotificationService(Remote.Channel, _remoteCredentials.Read);
 			bool accepted = _remoteSender.Enqueue(message, test: kind == null);
-			if (kind == null) _remoteNotice = accepted ? "" : "测试消息每 10 秒限一次，队列繁忙时请稍后再试。";
+			if (kind == null) _remoteNotice = accepted ? "" : L10n.Text("测试消息每 10 秒限一次，队列繁忙时请稍后再试。", "Wait 10 seconds between tests. Retry later if busy.");
 		}
-		catch { _remoteNotice = "无法提交推送，请检查远程通知配置。"; }
+		catch { _remoteNotice = L10n.Text("无法提交推送，请检查远程通知配置。", "Check notification settings and retry."); }
 	}
 
 	private void DrawRemoteSettings()
 	{
-		Section("远程消息提醒");
+		Section(L10n.Text("远程消息提醒", "Remote notifications"));
 		var s = Remote;
 		void Toggle(string label, bool value, Action<bool> set)
 		{
@@ -70,85 +72,87 @@ internal partial class FsdEngine
 			set(value);
 			SaveNotificationSettings();
 		}
-		Toggle("启用远程通知", s.Enabled, v => { ResetRemoteSender(); s.Enabled = v; });
+		Toggle(L10n.Text("启用远程通知", "Enable remote notifications"), s.Enabled, v => { ResetRemoteSender(); s.Enabled = v; });
 		if (!s.Enabled) return;
 		_remoteDrawFrame = ImGui.GetFrameCount();
 		int index = (int)s.Channel;
 		ImGui.SetNextItemWidth(Em * 18);
-		if (ImGui.Combo("推送渠道", ref index, RemoteChannels, RemoteChannels.Length))
+		if (ImGui.Combo(L10n.Text("推送渠道", "Service"), ref index, RemoteChannels, RemoteChannels.Length))
 		{
 			ResetRemoteSender();
 			s.Channel = (RemoteChannel)index;
 			SaveNotificationSettings();
 		}
+		bool discord = s.Channel == RemoteChannel.Discord;
 		bool push = s.Channel == RemoteChannel.PushPlus;
 		ImGui.SameLine();
-		if (ImGui.SmallButton("获取密钥"))
+		if (ImGui.SmallButton(L10n.Text("获取密钥", "Get key")))
 		{
 			try
 			{
-				Process.Start(new ProcessStartInfo(push ? "https://www.pushplus.plus/push1.html" :
+				Process.Start(new ProcessStartInfo(discord ? "https://support.discord.com/hc/en-us/articles/228383668" : push ? "https://www.pushplus.plus/push1.html" :
 					"https://sct.ftqq.com/sendkey") { UseShellExecute = true });
 			}
-			catch { _remoteNotice = "浏览器打开失败，请手动访问平台官方网站。"; }
+			catch { _remoteNotice = L10n.Text("浏览器打开失败，请手动访问平台官方网站。", "Could not open browser. Visit the service website."); }
 		}
 		_remoteStored ??= _remoteCredentials.Exists(s.Channel);
 		ImGui.SameLine();
-		ImGui.TextUnformatted(_remoteStored == true ? "已保存密钥" : "未配置密钥");
+		ImGui.TextUnformatted(_remoteStored == true ? L10n.Text("已保存密钥", "Key saved") : L10n.Text("未配置密钥", "No key"));
 		ImGui.SetNextItemWidth(Em * 22);
-		ImGui.InputText(push ? "Token##remote" : "SendKey##remote", ref _remoteDraft, 300,
+		ImGui.InputText(discord ? "Webhook URL##remote" : push ? "Token##remote" : "SendKey##remote", ref _remoteDraft, 300,
 			ImGuiInputTextFlags.NoUndoRedo | (_remoteReveal ? ImGuiInputTextFlags.None : ImGuiInputTextFlags.Password));
 		ImGui.SameLine();
-		ImGui.Checkbox("显示输入", ref _remoteReveal);
-		if (ImGui.Button("保存密钥"))
+		ImGui.Checkbox(L10n.Text("显示输入", "Show input"), ref _remoteReveal);
+		if (ImGui.Button(L10n.Text("保存密钥", "Save key")))
 		{
 			string key = _remoteDraft.Trim();
 			if (!RemoteCredentials.Valid(s.Channel, key))
-				_remoteNotice = push ? "请填写 PushPlus Token。" : "请填写 SCT 开头的 Server酱 Turbo SendKey。";
+				_remoteNotice = discord ? L10n.Text("请填写 discord.com 的完整 Webhook 地址。", "Enter a full discord.com webhook URL.") : push ? L10n.Text("请填写 PushPlus Token。", "Enter a PushPlus token.") : L10n.Text("请填写 SCT 开头的 Server酱 Turbo SendKey。", "Enter a ServerChan Turbo SendKey starting with SCT.");
 			else if (!_remoteCredentials.Save(s.Channel, key))
-				_remoteNotice = "无法写入 Windows 凭据管理器，未更改密钥。";
+				_remoteNotice = L10n.Text("无法写入 Windows 凭据管理器，未更改密钥。", "Windows Credential Manager write failed. Key unchanged.");
 			else
 			{
 				ResetRemoteSender();
-				_remoteNotice = "已保存到 Windows 凭据管理器。可在下方「提醒测试」发送测试消息。";
+				_remoteNotice = L10n.Text("已保存到 Windows 凭据管理器。可在下方「提醒测试」发送测试消息。", "Saved in Windows Credential Manager. Send a test message below.");
 			}
 		}
 		ImGui.SameLine();
 		if (!_remoteConfirmDelete)
 		{
-			if (ImGui.Button("删除本机密钥")) _remoteConfirmDelete = true;
+			if (ImGui.Button(L10n.Text("删除本机密钥", "Delete key"))) _remoteConfirmDelete = true;
 		}
 		else
 		{
-			if (ImGui.Button("确认删除当前渠道密钥"))
+			if (ImGui.Button(L10n.Text("确认删除当前渠道密钥", "Confirm deletion for this service")))
 			{
 				ResetRemoteSender();
-				_remoteNotice = _remoteCredentials.Delete(s.Channel) ? "已清除当前渠道密钥。" : "删除失败，请检查 Windows 凭据管理器。";
+				_remoteNotice = _remoteCredentials.Delete(s.Channel) ? L10n.Text("已清除当前渠道密钥。", "Key removed.") : L10n.Text("删除失败，请检查 Windows 凭据管理器。", "Delete failed. Check Windows Credential Manager.");
 			}
 			ImGui.SameLine();
-			if (ImGui.SmallButton("取消##remoteDelete")) _remoteConfirmDelete = false;
+			if (ImGui.SmallButton(L10n.Text("取消##remoteDelete", "Cancel##remoteDelete"))) _remoteConfirmDelete = false;
 		}
-		ImGui.TextWrapped("密钥按渠道保存在本机，保存后输入框会清空。推送由第三方提供，使用个人额度。请妥善保管密钥。");
-		Toggle("探索异常停止时通知", s.ErrorStop, v => s.ErrorStop = v);
+		if (discord) ImGui.TextWrapped(L10n.Text("在自己的 Discord 私密频道中创建 Webhook 并粘贴完整地址。该频道所有成员均能看到通知。", "Create a webhook in a private Discord channel and paste its full URL. All members of that channel can read notifications."));
+		ImGui.TextWrapped(L10n.Text("密钥按渠道保存在本机，保存后输入框会清空。推送由第三方提供，使用个人额度。请妥善保管密钥。", "Keys are stored locally per service. The input clears after saving. Third-party quotas apply. Keep keys private."));
+		Toggle(L10n.Text("探索异常停止时通知", "Unexpected stop"), s.ErrorStop, v => s.ErrorStop = v);
 		ImGui.SameLine();
-		Toggle("全部循环完成时通知", s.Completed, v => s.Completed = v);
-		Toggle("角色死亡时通知", s.Death, v => s.Death = v);
+		Toggle(L10n.Text("全部循环完成时通知", "All loops complete"), s.Completed, v => s.Completed = v);
+		Toggle(L10n.Text("角色死亡时通知", "Death"), s.Death, v => s.Death = v);
 		ImGui.SameLine();
-		Toggle("每完成一轮探索时通知", s.EachLoop, v => s.EachLoop = v);
-		Toggle("定时发送探索报告", s.Periodic, v => s.Periodic = v);
+		Toggle(L10n.Text("每完成一轮探索时通知", "Each loop"), s.EachLoop, v => s.EachLoop = v);
+		Toggle(L10n.Text("定时发送探索报告", "Periodic reports"), s.Periodic, v => s.Periodic = v);
 		if (s.Periodic)
 		{
 			ImGui.SameLine();
 			int minutes = Math.Clamp(s.Minutes, 1, 1440);
 			ImGui.SetNextItemWidth(Em * 8);
-			if (ImGui.InputInt("分钟（有效探索时间）", ref minutes, 1, 10))
+			if (ImGui.InputInt(L10n.Text("分钟（有效探索时间）", "minutes of active time"), ref minutes, 1, 10))
 			{
 				s.Minutes = Math.Clamp(minutes, 1, 1440);
 				SaveNotificationSettings();
 			}
 		}
 		if (_remoteNotice.Length != 0) ImGui.TextWrapped(_remoteNotice);
-		ImGui.TextUnformatted("推送状态  " + (_remoteSender?.Status ?? "尚未发送"));
+		ImGui.TextUnformatted(L10n.Text("推送状态  ", "Delivery  ") + (_remoteSender?.Status ?? L10n.Text("尚未发送", "Not sent yet")));
 	}
 
 	internal void ClearHiddenRemoteDraft()

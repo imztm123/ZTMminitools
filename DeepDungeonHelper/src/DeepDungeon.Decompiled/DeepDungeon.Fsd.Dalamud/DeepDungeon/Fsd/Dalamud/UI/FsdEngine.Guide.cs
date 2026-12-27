@@ -12,9 +12,13 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal partial class FsdEngine
 {
 	private enum Page { Explore, Map, Treasure, Assist, Settings, Help, Combined }
-	private static readonly string[] Pages = { "探索", "地图", "寻宝", "辅助", "设置", "说明" };
+	private static string[] Pages => L10n.English ? PagesEn : PagesZh;
+	private static readonly string[] PagesZh = { "探索", "地图", "寻宝", "辅助", "设置", "说明" };
+	private static readonly string[] PagesEn = { "Run", "Map", "Loot", "Assist", "Settings", "Guide" };
 	private Page _guidePage;
+#if !DDH_GLOBAL
 	private DateTime _qqGroupCopiedUntilUtc;
+#endif
 	private const string DiscordInvite = "https://discord.gg/9p9yw6bqPb";
 	private DateTime _discordCopiedUntilUtc;
 
@@ -32,7 +36,7 @@ internal partial class FsdEngine
 			0xba472f29, 0xc0442e28, 0xbb392020, 0xbb422925);
 		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), Block ? 0xff606965u : Wild ? 0xff000000u : 0xff17121bu, Light ? 0 : 6);
 		GuideWordmark.Draw();
-		if (!Block) Ornament("深层迷宫探索助手", true);
+		if (!Block) Ornament(L10n.Text("深层迷宫探索助手", "Deep Dungeon Assistant"), true);
 		float width = (ImGui.GetContentRegionAvail().X - 5) / 6;
 		for (int i = 0; i < Pages.Length; i++)
 		{
@@ -72,7 +76,7 @@ internal partial class FsdEngine
 			}
 		}
 		finally { ImGui.EndChild(); }
-		Ornament("愿你此行满载而归。", false);
+		Ornament(L10n.Text("愿你此行满载而归。", "May you return laden with treasure."), false);
 		if (applySavedTheme) GuideTheme.SelectTheme(_configuration.UiThemeId);
 	}
 
@@ -94,16 +98,16 @@ internal partial class FsdEngine
 		float start = ImGui.GetCursorPosX();
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextUnformatted(name);
-		ImGui.SameLine(start + Em * 6.6f);
+		ImGui.SameLine(start + Em * (L10n.English ? 8.5f : 6.6f));
 		DrawIcon(icon);
 		ImGui.SetNextItemWidth(-Em);
 	}
 
 	private void DrawQuickCommands()
 	{
-		Section("快捷指令");
+		Section(L10n.Text("快捷指令", "Commands"));
 		DrawQuickCommandTable("##fsdQuickCommandsCommon", FsdCommandCatalog.Common);
-		if (ImGui.CollapsingHeader("高级与维护命令##fsdQuickCommandsAdvanced"))
+		if (ImGui.CollapsingHeader(L10n.Text("高级与维护命令##fsdQuickCommandsAdvanced", "Advanced and maintenance##fsdQuickCommandsAdvanced")))
 		{
 			DrawQuickCommandTable("##fsdQuickCommandsAdvancedTable", FsdCommandCatalog.AdvancedCommands);
 		}
@@ -127,20 +131,20 @@ internal partial class FsdEngine
 				ImGui.TextUnformatted(entry.Syntax);
 				if (FsdCommandCatalog.IsDangerous(entry))
 				{
-					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.35f, 1f), entry.Summary + " 危险命令：复制后请先填写占位符并确认。");
+					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.55f, 0.35f, 1f), entry.Summary + L10n.Text(" 危险命令：复制后请先填写占位符并确认。", " Review risky commands and replace placeholders before use."));
 				}
 				else
 				{
 					ImGui.TextDisabled(entry.Summary);
 				}
 				ImGui.TableSetColumnIndex(1);
-				if (ImGui.SmallButton("复制##" + id + "_" + i))
+				if (ImGui.SmallButton(L10n.Text("复制##", "Copy##") + id + "_" + i))
 				{
 					ImGui.SetClipboardText(FsdCommandCatalog.CopyTemplate(entry));
 				}
 				if (ImGui.IsItemHovered())
 				{
-					ImGui.SetTooltip("复制命令模板");
+					ImGui.SetTooltip(L10n.Text("复制命令模板", "Copy template"));
 				}
 			}
 		}
@@ -152,34 +156,36 @@ internal partial class FsdEngine
 
 	private void DrawGuideHelp()
 	{
-		Section("深宫引路人");
+		Section(L10n.Text("深宫引路人", "Deep Dungeon Helper"));
 		DrawIcon(21);
-		ImGui.TextWrapped("深层迷宫之中，机遇与危险往往只有一步之遥。无论是寻找埋藏的宝藏、强化聚魔装备，还是挑战「死灵术士」，深宫引路人都将为你的探索之旅提供帮助。");
+		ImGui.TextWrapped(L10n.Text("深层迷宫之中，机遇与危险往往只有一步之遥。无论是寻找埋藏的宝藏、强化聚魔装备，还是挑战「死灵术士」，深宫引路人都将为你的探索之旅提供帮助。", "Hunt for the Accursed Hoard, strengthen your aetherpool gear or take on the Necromancer challenge with Deep Dungeon Helper."));
 		float qqIndent = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
 		ImGui.Indent(qqIndent);
 		if (ImGui.BeginTable("##qqGroupGuide", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoPadOuterX | ImGuiTableFlags.NoPadInnerX))
 		{
 			ImGui.TableSetupColumn("##qqGroupText", ImGuiTableColumnFlags.WidthStretch, 1f);
 			ImGui.TableSetupColumn("##qqGroupCopy", ImGuiTableColumnFlags.WidthFixed, Em * 8.8f);
+#if !DDH_GLOBAL
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
 			ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + MathF.Max(1f, ImGui.GetContentRegionAvail().X));
-			ImGui.TextWrapped("欢迎加入 QQ 群 1141438784，寻找队友、交流经验，一起排查卡点、提出新需求，抢先体验测试版。");
+			ImGui.TextWrapped(L10n.Text("欢迎加入 QQ 群 1141438784，寻找队友、交流经验，一起排查卡点、提出新需求，抢先体验测试版。", "Join QQ group 1141438784 to find teammates, share tips, troubleshoot and try beta builds."));
 			ImGui.PopTextWrapPos();
 			ImGui.TableSetColumnIndex(1);
-			string copyLabel = DateTime.UtcNow < _qqGroupCopiedUntilUtc ? "已复制##copyDdhQqGroup" : "复制群号##copyDdhQqGroup";
+			string copyLabel = DateTime.UtcNow < _qqGroupCopiedUntilUtc ? L10n.Text("已复制##copyDdhQqGroup", "Copied##copyDdhQqGroup") : L10n.Text("复制群号##copyDdhQqGroup", "Copy ID##copyDdhQqGroup");
 			if (ImGui.SmallButton(copyLabel))
 			{
 				ImGui.SetClipboardText("1141438784");
 				_qqGroupCopiedUntilUtc = DateTime.UtcNow.AddSeconds(2.0);
 			}
+#endif
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
-			ImGui.TextWrapped("欢迎加入 Discord，约队爬塔、交流攻略、反馈问题。  " + DiscordInvite);
+			ImGui.TextWrapped(L10n.Text("欢迎加入 Discord，约队爬塔、交流攻略、反馈问题。  ", "Join us on Discord for parties, guides and support.  ") + DiscordInvite);
 			ImGui.TableSetColumnIndex(1);
-			if (ImGui.SmallButton("加入 Discord##ddhDiscord"))
+			if (ImGui.SmallButton(L10n.Text("加入 Discord##ddhDiscord", "Join Discord##ddhDiscord")))
 			{
 				try { global::Dalamud.Utility.Util.OpenLink(DiscordInvite); }
 				catch
@@ -188,31 +194,31 @@ internal partial class FsdEngine
 					_discordCopiedUntilUtc = DateTime.UtcNow.AddSeconds(4);
 				}
 			}
-			if (DateTime.UtcNow < _discordCopiedUntilUtc) ImGui.TextWrapped("打开失败，已复制链接。");
+			if (DateTime.UtcNow < _discordCopiedUntilUtc) ImGui.TextWrapped(L10n.Text("打开失败，已复制链接。", "Could not open browser. Link copied."));
 			ImGui.EndTable();
 		}
 		ImGui.Unindent(qqIndent);
-		Section("出发前请确认");
+		Section(L10n.Text("出发前请确认", "Before you start"));
 		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
-		ImGui.BulletText("请在自动输出插件中开启非战斗时主动攻击。");
-		ImGui.BulletText("请关闭其他插件的自动选取目标功能。");
-		ImGui.BulletText("请关闭其他插件的移动速度修正。");
-		ImGui.BulletText("请关闭 BossMod 插件，防止抢控制权。");
-		ImGui.BulletText("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。");
+		ImGui.BulletText(L10n.Text("请在自动输出插件中开启非战斗时主动攻击。", "Allow your rotation plugin to initiate attacks out of combat."));
+		ImGui.BulletText(L10n.Text("请关闭其他插件的自动选取目标功能。", "Disable automatic targeting in other plugins."));
+		ImGui.BulletText(L10n.Text("请关闭其他插件的移动速度修正。", "Disable movement speed changes in other plugins."));
+		ImGui.BulletText(L10n.Text("请关闭 BossMod 插件，防止抢控制权。", "Disable BossMod to avoid conflicting controls."));
+		ImGui.BulletText(L10n.Text("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。", "For solo climbs, avoid low frame rate caps. Good performance is essential."));
 		ImGui.PopTextWrapPos();
-		Section("探索配套");
+		Section(L10n.Text("探索配套", "Companion plugins"));
 		DrawCompanions(false);
-		if (ImGui.CollapsingHeader("开源与协议##fsdOpenSourceLicense"))
+		if (ImGui.CollapsingHeader(L10n.Text("开源与协议##fsdOpenSourceLicense", "Source and license##fsdOpenSourceLicense")))
 		{
 			ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
 			string releaseDateLine = string.IsNullOrWhiteSpace(_hostReleaseDate)
 				? string.Empty
-				: "；最近修改日期：" + _hostReleaseDate;
-			ImGui.TextWrapped("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud" + releaseDateLine + "。");
-			ImGui.TextWrapped("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，\n不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。");
-			ImGui.TextWrapped("原项目：https://github.com/transparent-duck/NewFolder3");
-			ImGui.TextWrapped("本插件源码仓库：https://github.com/imztm123/ZTMminitools");
-			ImGui.TextWrapped("独立仓库：https://github.com/imztm123/DeepDungeonHelper");
+				: L10n.Text("；最近修改日期：", ". Updated ") + _hostReleaseDate;
+			ImGui.TextWrapped(L10n.Text("本插件（深宫引路人 / Deep Dungeon Helper）基于开源项目 transparent-duck/NewFolder3 二次修改与扩展。修改者：LeftEarbud", "Deep Dungeon Helper is based on transparent-duck/NewFolder3. Modified and extended by LeftEarbud") + releaseDateLine + L10n.Text("。", "."));
+			ImGui.TextWrapped(L10n.Text("本插件整体遵循 GNU GPLv3 协议发布，按现状（AS IS）提供，\n不提供任何形式的质保（NO WARRANTY），使用风险由使用者自行承担。", "Released under GNU GPLv3, provided AS IS with NO WARRANTY.\nUse at your own risk."));
+			ImGui.TextWrapped(L10n.Text("原项目：https://github.com/transparent-duck/NewFolder3", "Upstream https://github.com/transparent-duck/NewFolder3"));
+			ImGui.TextWrapped(L10n.Text("本插件源码仓库：https://github.com/imztm123/ZTMminitools", "Source https://github.com/imztm123/ZTMminitools"));
+			ImGui.TextWrapped(L10n.Text("独立仓库：https://github.com/imztm123/DeepDungeonHelper", "Standalone https://github.com/imztm123/DeepDungeonHelper"));
 			ImGui.PopTextWrapPos();
 		}
 	}

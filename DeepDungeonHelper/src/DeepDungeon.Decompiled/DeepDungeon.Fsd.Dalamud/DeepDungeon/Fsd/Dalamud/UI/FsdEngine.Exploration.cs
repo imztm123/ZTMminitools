@@ -30,7 +30,7 @@ internal partial class FsdEngine
 			_ => 0,
 		};
 		ImGui.BeginDisabled(running);
-		DrawField("探索地宫", 7);
+		DrawField(L10n.Text("探索地宫", "Dungeon"), 7);
 		if (ImGui.Combo("##fsdDungeon", ref currentItem, FarmingDungeonLabels, FarmingDungeonLabels.Length))
 		{
 			FarmingSettings farmingSettings = farming;
@@ -62,10 +62,10 @@ internal partial class FsdEngine
 		FarmingMode[] availableModes = [FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery,
 			FarmingMode.DeepProgression, FarmingMode.SpeedLeveling, FarmingMode.DeepProgression];
 		int rushIndex = availableModes.Length - 1;
-		string[] availableLabels = [.. FarmingModeLabels, "登顶速刷"];
+		string[] availableLabels = [.. FarmingModeLabels, L10n.Text("登顶速刷", "Summit Rush")];
 		int teamStart = availableModes.Length;
 		availableModes = [.. availableModes, FarmingMode.DeepProgression, FarmingMode.Hoard];
-		availableLabels = [.. availableLabels, "组队登顶", "组队挖宝"];
+		availableLabels = [.. availableLabels, L10n.Text("组队登顶", "Party Climb"), L10n.Text("组队挖宝", "Party Hoards")];
 		int currentModeIndex = Array.IndexOf(availableModes, farming.Mode);
 		if (farming.IsRush(farming.Mode)) currentModeIndex = rushIndex;
 		if (farming.TeamEnabled && farming.Mode is FarmingMode.DeepProgression or FarmingMode.Hoard)
@@ -77,7 +77,7 @@ internal partial class FsdEngine
 		}
 		FarmingMode farmingMode = farming.Mode;
 		ImGui.BeginDisabled(running);
-		DrawField("探索模式", 7);
+		DrawField(L10n.Text("探索模式", "Mode"), 7);
 		if (ImGui.Combo("##fsdMode", ref currentModeIndex, availableLabels, availableLabels.Length) & !running)
 		{
 			farmingMode = farming.Mode = availableModes[currentModeIndex];
@@ -100,18 +100,18 @@ internal partial class FsdEngine
 		{
 			bool summit = farmingMode == FarmingMode.DeepProgression;
 			int role = (int)farming.PartyFor(farmingMode).Role;
-			DrawField("队伍职责", 7);
-			string[] roles = ["队长", "队员"];
+			DrawField(L10n.Text("队伍职责", "Party role"), 7);
+			string[] roles = [L10n.Text("队长", "Leader"), L10n.Text("队员", "Member")];
 			if (ImGui.Combo("##teamRole", ref role, roles, roles.Length))
 			{
 				if (summit) farming.SummitRole = (FixedPartyRole)role;
 				else farming.TreasureRole = (FixedPartyRole)role;
 				_configuration.Save();
 			}
-			ImGui.TextWrapped("2–4 人固定队，全员选择相同模式和层段，职责须与游戏队长一致。通过小队频道确认就绪。建议全员跳过已看过的过场动画，减少出本等待。");
+			ImGui.TextWrapped(L10n.Text("2–4 人固定队，全员选择相同模式和层段，职责须与游戏队长一致。通过小队频道确认就绪。建议全员跳过已看过的过场动画，减少出本等待。", "Fixed party of 2–4. Match mode, floors and in-game leader. Ready checks use party chat. Skip watched cutscenes to reduce wait times."));
 			ImGui.TextWrapped(summit
-				? "仅限机工士、吟游诗人、舞者。全员清怪，队长开金银箱并使用共享道具。登顶后保留存档。暂停时请全员分别申请。"
-				: "不限职业。队长优先使用「感知宝藏」直奔标记，没有时按 Palantir 点位盲踩。传送点开启前，队长会沿途协助攻击射程内的怪物。队员清怪、分区探图并开金银铜箱。近战保持地面战斗。");
+				? L10n.Text("仅限机工士、吟游诗人、舞者。全员清怪，队长开金银箱并使用共享道具。登顶后保留存档。暂停时请全员分别申请。", "MCH, BRD or DNC only. Everyone fights. The leader opens gold and silver chests and uses shared items. Keep the save at the summit. Each player must request a pause.")
+				: L10n.Text("不限职业。队长优先使用「感知宝藏」直奔标记，没有时按 Palantir 点位盲踩。传送点开启前，队长会沿途协助攻击射程内的怪物。队员清怪、分区探图并开金银铜箱。近战保持地面战斗。", "All jobs. The leader uses Intuition or Palantir locations and helps fight until the passage opens. Members explore separate areas, fight and open chests. Melee jobs should stay at ground level."));
 		}
 		switch (farmingMode)
 		{
@@ -120,7 +120,7 @@ internal partial class FsdEngine
 					if (farming.DungeonId == 4u)
 					{
 						int currentItem3 = _fsfScenarioIndex;
-						DrawField("起始层段", 102);
+						DrawField(L10n.Text("起始层段", "Start floor"), 102);
 						if (ImGui.Combo("##fsdFloorset", ref currentItem3, HoardFloorsetLabels, HoardFloorsetLabels.Length))
 						{
 							_fsfScenarioIndex = currentItem3;
@@ -132,7 +132,7 @@ internal partial class FsdEngine
 						if (_fsfScenarioIndex == 2)
 						{
 							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.65f, 0.15f, 1f));
-							ImGui.TextWrapped("提示：71–80 层效率很差，非满强化翻车机率高，慎选。");
+							ImGui.TextWrapped(L10n.Text("提示：71–80 层效率很差，非满强化翻车机率高，慎选。", "Floors 71–80 are inefficient and risky without max aetherpool."));
 							ImGui.PopStyleColor();
 						}
 					}
@@ -144,13 +144,13 @@ internal partial class FsdEngine
 						int selectedHoardFloor = farming.NormalizeHoardEntrance(farming.DungeonId);
 						for (int i = 0; i < hoardEntries.Count; i++)
 						{
-							hoardEntryLabels[i] = HoardEntryPolicy.GetEntryLabel(hoardEntries[i]);
+							hoardEntryLabels[i] = L10n.English ? $"Floors {hoardEntries[i]}–{hoardEntries[i] + 9}" : HoardEntryPolicy.GetEntryLabel(hoardEntries[i]);
 							if (hoardEntries[i] == selectedHoardFloor)
 							{
 								currentHoardIndex = i;
 							}
 						}
-						DrawField("起始层段", 102);
+						DrawField(L10n.Text("起始层段", "Start floor"), 102);
 						if (ImGui.Combo("##fsdHoardEntry", ref currentHoardIndex, hoardEntryLabels, hoardEntryLabels.Length))
 						{
 							farming.HoardStartFloor = hoardEntries[currentHoardIndex];
@@ -158,35 +158,37 @@ internal partial class FsdEngine
 							ClearStalePauseFeedback();
 						}
 						ImGui.TextWrapped(farming.TeamEnabled
-							? "新建存档反复刷所选 10 层，通关后自动删档重开。"
-							: "新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。");
+							? L10n.Text("新建存档反复刷所选 10 层，通关后自动删档重开。", "Repeat the selected 10 floors. Delete the save after clearing and start again.")
+							: L10n.Text("新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。", "Repeat 10 floors with Palantir and Intuition. Configure Intuition under Loot. The save is deleted after clearing."));
 						ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
-						ImGui.TextWrapped("全职业开放并走常规避障；使用近战职业时请勿开启偏移。");
+						ImGui.TextWrapped(L10n.Text("全职业开放并走常规避障；使用近战职业时请勿开启偏移。", "All jobs. Standard routing. Disable height offset for melee jobs."));
 						ImGui.PopStyleColor();
 					}
 					break;
 				}
 			case FarmingMode.Aetherpool:
-				ImGui.TextWrapped("本模式主要开铜宝箱刷保底陶片。想提升聚魔装备的强化等级，请切换到「速刷练级」，在「寻宝」页自行勾选要开的宝箱。");
+				ImGui.TextWrapped(L10n.Text("本模式主要开铜宝箱刷保底陶片。想提升聚魔装备的强化等级，请切换到「速刷练级」，在「寻宝」页自行勾选要开的宝箱。", "Open bronze chests for guaranteed shards. To raise aetherpool, use Leveling and choose chests under Loot."));
 				ImGui.TextWrapped(farming.DungeonId == 4
-					? "请准备一份备有较多跳层松杜香的存档，起始层段不限。"
-					: "请仅保留一份可进入的准备存档。按「寻宝」页设置开箱，完成后退本复用存档。");
+					? L10n.Text("请准备一份备有较多跳层松杜香的存档，起始层段不限。", "Prepare a save with plenty of floor skips. Any starting floor works.")
+					: L10n.Text("请仅保留一份可进入的准备存档。按「寻宝」页设置开箱，完成后退本复用存档。", "Keep one usable save. Open selected chests, leave and reuse the save."));
 				break;
 			case FarmingMode.HoardDiscovery:
-				ImGui.TextWrapped("请准备一份至少持有一个「感知宝藏」的存档（四宫通用，任意非 Boss 层段均可）。进本仅使用「感知宝藏」（必要时配合「魔法效果解除」和「全景」），不乱用其他魔陶器、不开普通箱、不打怪；踩出宝藏或确认无宝藏后自动退本重进循环。");
+				ImGui.TextWrapped(L10n.Text("请准备一份至少持有一个「感知宝藏」的存档（四宫通用，任意非 Boss 层段均可）。进本仅使用「感知宝藏」（必要时配合「魔法效果解除」和「全景」），不乱用其他魔陶器、不开普通箱、不打怪；踩出宝藏或确认无宝藏后自动退本重进循环。", "Prepare a non-boss save with Intuition. Use Intuition and, if needed, Serenity and Sight. Skip combat and regular chests. Leave and repeat after finding a hoard or confirming none."));
 				break;
 			case FarmingMode.DeepProgression:
 				{
 					if (farming.TeamEnabled) break;
 					if (farming.IsRush(farmingMode))
 					{
-						ImGui.TextWrapped($"从最高入口第 {FarmingPlan.SummitEntry(farming.DungeonId)} 层新建存档，连续攻略至第 {(farming.DungeonId == 1 ? 200 : 100)} 层，刷取登顶保底奖励。每次登顶计一轮，按循环设置重开。");
-						ImGui.TextWrapped("沿用死灵术士的战斗策略。请先解锁最高入口并留出空存档槽。");
+						ImGui.TextWrapped((L10n.English ? $"Start a new save on floor {FarmingPlan.SummitEntry(farming.DungeonId)} and climb to {(farming.DungeonId == 1 ? 200 : 100)} for the guaranteed reward. Each clear counts as one loop." : $"从最高入口第 {FarmingPlan.SummitEntry(farming.DungeonId)} 层新建存档，连续攻略至第 {(farming.DungeonId == 1 ? 200 : 100)} 层，刷取登顶保底奖励。每次登顶计一轮，按循环设置重开。"));
+						ImGui.TextWrapped(L10n.Text("沿用死灵术士的战斗策略。请先解锁最高入口并留出空存档槽。", "Uses solo climb combat. Unlock the highest entrance and leave a save slot free."));
 						break;
 					}
-					if (farming.DungeonId == 1) ImGui.TextWrapped("默认只开金宝箱，如需强化可在「寻宝」页开启银宝箱。");
+					if (farming.DungeonId == 3)
+						ImGui.TextWrapped(L10n.Text("请同时开启「自动偏移」和「灵活动态偏移」。正统优雷卡地图较为特殊，建议探索期间有人值守。", "Enable both Auto Offset and Dynamic Offset. Eureka Orthos has unusual terrain. Stay nearby to supervise the run."));
+					if (farming.DungeonId == 1) ImGui.TextWrapped(L10n.Text("默认只开金宝箱，如需强化可在「寻宝」页开启银宝箱。", "Gold chests only by default. Enable silver chests under Loot to raise aetherpool."));
 					bool emergencyEnabled = farming.DeepProgressionEmergencyTakeoverEnabled;
-					if (ImGui.Checkbox("紧急接手模式（接管当前副本内手打/掉线存档）", ref emergencyEnabled))
+					if (ImGui.Checkbox(L10n.Text("紧急接手模式（接管当前副本内手打/掉线存档）", "Take over the current duty after manual play or a disconnect"), ref emergencyEnabled))
 					{
 						farming.DeepProgressionEmergencyTakeoverEnabled = emergencyEnabled;
 						_configuration.Save();
@@ -198,21 +200,21 @@ internal partial class FsdEngine
 						{
 							string liveDungeonName = _currentDeepDungeonState.DungeonId switch
 							{
-								1u => "死者宫殿",
-								2u => "天之御柱",
-								3u => "正统优雷卡",
-								_ => "朝圣交错路",
+								1u => L10n.Text("死者宫殿", "Palace of the Dead"),
+								2u => L10n.Text("天之御柱", "Heaven-on-High"),
+								3u => L10n.Text("正统优雷卡", "Eureka Orthos"),
+								_ => L10n.Text("朝圣交错路", "Pilgrim's Traverse"),
 							};
 							int segStart = EmergencyTakeoverPolicy.GetSegmentStartFloor(_currentDeepDungeonState.Floor);
 							int segEnd = EmergencyTakeoverPolicy.GetSegmentEndFloor(_currentDeepDungeonState.Floor);
 							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(0.45f, 0.90f, 0.55f, 1f));
-							ImGui.TextWrapped($"已检测到当前副本：{liveDungeonName} · 第 {_currentDeepDungeonState.Floor} 层（将按死灵术士逻辑打完 {segStart}–{segEnd} 层后自动退本停止，不删档、不自动进下一层）。");
+							ImGui.TextWrapped((L10n.English ? $"{liveDungeonName} · Floor {_currentDeepDungeonState.Floor}. Finish floors {segStart}–{segEnd} and leave. Keep the save and stop." : $"已检测到当前副本：{liveDungeonName} · 第 {_currentDeepDungeonState.Floor} 层（将按死灵术士逻辑打完 {segStart}–{segEnd} 层后自动退本停止，不删档、不自动进下一层）。"));
 							ImGui.PopStyleColor();
 						}
 						else
 						{
 							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
-							ImGui.TextWrapped("请先手动从需要接管的存档进入深层迷宫副本内（普通层或 Boss 层均可），进入后再点击下方「紧急接手」；打完当前 10 层或 Boss 层后自动退本停止，不删档、不自动进入下一层。");
+							ImGui.TextWrapped(L10n.Text("请先手动从需要接管的存档进入深层迷宫副本内（普通层或 Boss 层均可），进入后再点击下方「紧急接手」；打完当前 10 层或 Boss 层后自动退本停止，不删档、不自动进入下一层。", "Enter the save manually, then select Take Over. Finish the current set, leave and stop without deleting the save."));
 							ImGui.PopStyleColor();
 						}
 					}
@@ -226,13 +228,13 @@ internal partial class FsdEngine
 					int selectedEntryFloor = farming.NormalizeSpeedLevelingEntrance(farming.DungeonId);
 					for (int i = 0; i < entries.Count; i++)
 					{
-						entryLabels[i] = SpeedLevelingPolicy.GetEntryLabel(entries[i]);
+						entryLabels[i] = L10n.English ? $"Floors {entries[i]}–{entries[i] + 9}" : SpeedLevelingPolicy.GetEntryLabel(entries[i]);
 						if (entries[i] == selectedEntryFloor)
 						{
 							currentEntryIndex = i;
 						}
 					}
-					DrawField("起始层段", 102);
+					DrawField(L10n.Text("起始层段", "Start floor"), 102);
 					if (ImGui.Combo("##fsdSpeedEntry", ref currentEntryIndex, entryLabels, entryLabels.Length))
 					{
 						farming.SpeedLevelingStartFloor = entries[currentEntryIndex];
@@ -242,7 +244,7 @@ internal partial class FsdEngine
 					ImGui.Spacing();
 					ImGui.BeginDisabled(running);
 					bool fixedPartyEnabled = farming.SpeedLevelingFixedPartyEnabled;
-					if (ImGui.Checkbox("固定队模式（仅速刷练级）", ref fixedPartyEnabled))
+					if (ImGui.Checkbox(L10n.Text("固定队模式（仅速刷练级）", "Fixed party (Leveling only)"), ref fixedPartyEnabled))
 					{
 						farming.SpeedLevelingFixedPartyEnabled = fixedPartyEnabled;
 						_configuration.Save();
@@ -250,23 +252,23 @@ internal partial class FsdEngine
 					if (farming.SpeedLevelingFixedPartyEnabled)
 					{
 						int roleIndex = (int)farming.SpeedLevelingFixedPartyRole;
-						string[] roleLabels = new[] { "队长", "队员" };
-						DrawField("固定队身份", 102);
+						string[] roleLabels = new[] { L10n.Text("队长", "Leader"), L10n.Text("队员", "Member") };
+						DrawField(L10n.Text("固定队身份", "Role"), 102);
 						if (ImGui.Combo("##fsdFixedPartyRole", ref roleIndex, roleLabels, roleLabels.Length))
 						{
 							farming.SpeedLevelingFixedPartyRole = (FixedPartyRole)roleIndex;
 							_configuration.Save();
 						}
 						string fixedPartyItemTerm = DungeonTerminology.SpecialItemTerm(farming.DungeonId);
-						ImGui.TextWrapped($"队长负责固定队排本、等待队员就绪并退本删档后循环；队员只确认进本、等待过层、退本删档后在大厅待命。队员禁用所有{fixedPartyItemTerm}的自动使用，保留个人回血药水。");
+						ImGui.TextWrapped((L10n.English ? $"The leader queues, waits for members and repeats after deleting saves. Members accept entry, wait at transitions and return to the lobby. Only the leader uses shared items. Members can use personal potions." : $"队长负责固定队排本、等待队员就绪并退本删档后循环；队员只确认进本、等待过层、退本删档后在大厅待命。队员禁用所有{fixedPartyItemTerm}的自动使用，保留个人回血药水。"));
 					}
 					ImGui.EndDisabled();
-					ImGui.TextWrapped("新建存档反复刷所选 10 层，不挖宝，金/银/铜箱可在「寻宝」页自由勾选（默认开金银箱）；打完或团灭自动删档重开（连续失败 3 次自动停止）。");
+					ImGui.TextWrapped(L10n.Text("新建存档反复刷所选 10 层，不挖宝，金/银/铜箱可在「寻宝」页自由勾选（默认开金银箱）；打完或团灭自动删档重开（连续失败 3 次自动停止）。", "Repeat 10 floors without digging. Choose chest types under Loot. Delete the save after a clear or wipe. Stop after three consecutive failures."));
 					ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
-					ImGui.TextWrapped("本模式不限制职业，全程走常规避障；使用近战职业时请勿开启偏移。");
+					ImGui.TextWrapped(L10n.Text("本模式不限制职业，全程走常规避障；使用近战职业时请勿开启偏移。", "All jobs. Use normal routing and disable offset for melee jobs."));
 					if (farming.DungeonId == 1u || farming.DungeonId == 2u)
 					{
-						ImGui.TextWrapped("死宫/天宫 10 层与 60 层首次实机建议留意 Boss 机制表现。");
+						ImGui.TextWrapped(L10n.Text("死宫/天宫 10 层与 60 层首次实机建议留意 Boss 机制表现。", "Watch boss mechanics on floors 10 and 60 of PotD and HoH on your first run."));
 					}
 					ImGui.PopStyleColor();
 					break;
@@ -274,23 +276,23 @@ internal partial class FsdEngine
 		}
 		if (farming.TeamEnabled || (farmingMode == FarmingMode.SpeedLeveling && farming.SpeedLevelingFixedPartyEnabled))
 		{
-			ImGui.TextWrapped("共享道具仅由队长使用。推荐队长选机工士，队员选吟游诗人或舞者，方便队长稳住第一仇恨，并使用防御强化道具承伤。");
+			ImGui.TextWrapped(L10n.Text("共享道具仅由队长使用。推荐队长选机工士，队员选吟游诗人或舞者，方便队长稳住第一仇恨，并使用防御强化道具承伤。", "Only the leader uses shared items. Consider an MCH leader with BRD or DNC members to help the leader hold aggro and use Steel."));
 		}
 		ImGui.EndDisabled();
 	}
 
 	private void DrawCycleOptions(FarmingPreferences preferences)
 	{
-		Section("循环探索");
+		Section(L10n.Text("循环探索", "Repeat"));
 		RunHost? ddHost = _ddHost;
 		bool v = ((ddHost != null && ddHost.FsdActive) ? _ddHost.Infinite : preferences.Infinite);
 		RunHost? ddHost2 = _ddHost;
 		int data = ((ddHost2 != null && ddHost2.FsdActive) ? _ddHost.TargetLoops : preferences.Cycles);
-		bool flag = ImGui.Checkbox("无限循环##fsf_inf", ref v);
+		bool flag = ImGui.Checkbox(L10n.Text("无限循环##fsf_inf", "Unlimited##fsf_inf"), ref v);
 		if (ImGui.GetContentRegionAvail().X >= 27 * Em) ImGui.SameLine(ImGui.GetCursorPosX() + Em * 10f);
 		ImGui.BeginDisabled(v);
 		ImGui.SetNextItemWidth(Em * 10f);
-		bool num = flag | ImGui.InputInt("循环次数##fsf_loops", ref data);
+		bool num = flag | ImGui.InputInt(L10n.Text("循环次数##fsf_loops", "Loops##fsf_loops"), ref data);
 		ImGui.EndDisabled();
 		if (num)
 		{
@@ -304,8 +306,8 @@ internal partial class FsdEngine
 	private void DrawExplore(bool running, bool inDungeon, ILiveFloorMaps live)
 	{
 		DrawRefreshCompanions();
-		Section("探索计划");
-		ImGui.TextDisabled("自动探索深层迷宫，请留意探索进度并在需要时接手。");
+		Section(L10n.Text("探索计划", "Run plan"));
+		ImGui.TextDisabled(L10n.Text("自动探索深层迷宫，请留意探索进度并在需要时接手。", "Monitor automatic exploration and take over when needed."));
 		DrawFarmingSelection(running || ProgressionPauseLocked);
 
 		FarmingMode farmingMode = _configuration.Farming.Mode;
@@ -317,7 +319,7 @@ internal partial class FsdEngine
 		ImGui.Spacing();
 		ImGui.Separator();
 		ImGui.Spacing();
-		string folderLabel = "打开快照目录";
+		string folderLabel = L10n.Text("打开快照目录", "Snapshots");
 		float spacing = ImGui.GetStyle().ItemSpacing.X;
 		float folderW = ImGui.CalcTextSize(folderLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
 		float w = (ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
@@ -329,7 +331,7 @@ internal partial class FsdEngine
 			? (active || !inDungeon || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null)
 			: ((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null);
 		ImGui.BeginDisabled(startDisabled);
-		string primaryButtonLabel = ProgressionPauseLocked ? "继续探索" : (emergencyTakeoverMode ? "紧急接手" : "开始探索");
+		string primaryButtonLabel = ProgressionPauseLocked ? L10n.Text("继续探索", "Resume") : (emergencyTakeoverMode ? L10n.Text("紧急接手", "Take Over") : L10n.Text("开始探索", "Start"));
 		if (Bevel("##fsf_start_top", primaryButtonLabel, w, true))
 		{
 			try
@@ -351,23 +353,23 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		ImGui.SameLine();
 		ImGui.BeginDisabled(!active);
-		if (Bevel("##fsf_stop_top", "停止探索", w))
+		if (Bevel("##fsf_stop_top", L10n.Text("停止探索", "Stop"), w))
 		{
 			StopFullSelfDelving();
 		}
 		ImGui.EndDisabled();
 		ImGui.SameLine();
-		if (Bevel("##fsf_export_logs_top", "导出日志", w))
+		if (Bevel("##fsf_export_logs_top", L10n.Text("导出日志", "Export logs"), w))
 		{
 			try
 			{
 				string text = DeepDungeonRunLogExporter.ExportRecentToSnapshotDirectory(_hostIdentity);
-				_runLogExportNotice = "日志置于 " + text.Replace('\\', '/');
+				_runLogExportNotice = L10n.Text("日志置于 ", "Logs in ") + text.Replace('\\', '/');
 				_runLogExportFailed = false;
 			}
 			catch (Exception value2)
 			{
-				_runLogExportNotice = "最近三天没有可导出的运行日志";
+				_runLogExportNotice = L10n.Text("最近三天没有可导出的运行日志", "No run logs in the last three days");
 				_runLogExportFailed = true;
 				Service.Log.Error($"[FsdEngine] Run-log export failed: {value2}");
 			}
@@ -379,11 +381,11 @@ internal partial class FsdEngine
 		}
 		if (ImGui.IsItemHovered())
 		{
-			ImGui.SetTooltip("打开 DeepDungeonRuns/Incidents");
+			ImGui.SetTooltip(L10n.Text("打开 DeepDungeonRuns/Incidents", "Open DeepDungeonRuns/Incidents"));
 		}
 		if (CanRequestProgressionPause)
 		{
-			if (ImGui.Button("本组出本后暂停"))
+			if (ImGui.Button(L10n.Text("本组出本后暂停", "Pause after set")))
 			{
 				RequestProgressionPause();
 			}
@@ -393,7 +395,7 @@ internal partial class FsdEngine
 			if (CanRequestProgressionPause) ImGui.SameLine();
 			live.UpdateExportStatus();
 			ImGui.BeginDisabled(live.Exporting);
-			if (ImGui.Button("导出地图##fsf_export_maps_top"))
+			if (ImGui.Button(L10n.Text("导出地图##fsf_export_maps_top", "Export map##fsf_export_maps_top")))
 			{
 				live.Export();
 			}
@@ -447,24 +449,24 @@ internal partial class FsdEngine
 		{
 			string value3 = checkpoint.Plan.DungeonId switch
 			{
-				1u => "死者宫殿",
-				2u => "天之御柱",
-				EurekaOrthosPolicy.DungeonId => "正统优雷卡",
-				_ => "朝圣交错路",
+				1u => L10n.Text("死者宫殿", "Palace of the Dead"),
+				2u => L10n.Text("天之御柱", "Heaven-on-High"),
+				EurekaOrthosPolicy.DungeonId => L10n.Text("正统优雷卡", "Eureka Orthos"),
+				_ => L10n.Text("朝圣交错路", "Pilgrim's Traverse"),
 			};
 			ImU8String text3 = new ImU8String(24, 3);
-			text3.AppendLiteral(checkpoint.Plan.DisplayName + "暂停记录 · ");
+			text3.AppendLiteral(HarvestRecord.Display(checkpoint.Plan.DisplayName) + L10n.Text("暂停记录 · ", " paused · "));
 			text3.AppendFormatted(value3);
-			text3.AppendLiteral(" · 存档 ");
+			text3.AppendLiteral(L10n.Text(" · 存档 ", " · Save "));
 			text3.AppendFormatted(checkpoint.Slot.Index + 1);
-			text3.AppendLiteral(" · 第 ");
+			text3.AppendLiteral(L10n.Text(" · 第 ", " · Floor "));
 			text3.AppendFormatted(checkpoint.Slot.StartFloor);
-			text3.AppendLiteral(" 层");
+			text3.AppendLiteral(L10n.Text(" 层", " "));
 			ImGui.TextWrapped(text3);
 		}
 		else if (_ddHost?.ActiveFarming?.Session.PersistPause != null)
 		{
-			ImGui.TextWrapped("本组通关并回到入口后暂停。");
+			ImGui.TextWrapped(L10n.Text("本组通关并回到入口后暂停。", "Pause after clearing this set and returning to the entrance."));
 		}
 		(string, bool)? checkpointIssue = _checkpointIssue;
 		if (checkpointIssue.HasValue)
@@ -473,7 +475,7 @@ internal partial class FsdEngine
 		}
 		if (!active && ((object)checkpoint != null || checkpointIssue.HasValue))
 		{
-			if (ImGui.Button("清除暂停状态##fsf_clear_pause"))
+			if (ImGui.Button(L10n.Text("清除暂停状态##fsf_clear_pause", "Clear pause##fsf_clear_pause")))
 			{
 				FsdControlResult clearResult = DiscardProgressionPauseCheckpoint();
 				if (!clearResult.Ok)
@@ -483,14 +485,14 @@ internal partial class FsdEngine
 			}
 			if (ImGui.IsItemHovered())
 			{
-				ImGui.SetTooltip("仅清除插件本地暂停记录（FsdProgressionPause.json），不会删除游戏内深宫存档。");
+				ImGui.SetTooltip(L10n.Text("仅清除插件本地暂停记录（FsdProgressionPause.json），不会删除游戏内深宫存档。", "Clear the local pause record only. Your in-game save will be kept."));
 			}
 			ImGui.SameLine();
-			ImGui.TextDisabled("仅清除本地暂停记录，不删游戏存档");
+			ImGui.TextDisabled(L10n.Text("仅清除本地暂停记录，不删游戏存档", "Keep the in-game save"));
 		}
 		else if (active && _ddHost?.ActiveFarming?.Session.PersistPause != null)
 		{
-			if (ImGui.Button("取消本组暂停##fsf_cancel_pending_pause"))
+			if (ImGui.Button(L10n.Text("取消本组暂停##fsf_cancel_pending_pause", "Cancel pause##fsf_cancel_pending_pause")))
 			{
 				_ddHost.ActiveFarming.Session.PersistPause = null;
 				_farmingError = null;
@@ -507,7 +509,7 @@ internal partial class FsdEngine
 				}
 			}
 			ImU8String text = new ImU8String(6, 2);
-			text.AppendLiteral("完成循环：");
+			text.AppendLiteral(L10n.Text("完成循环：", "Loops "));
 			text.AppendFormatted(_ddHost.CompletedLoops);
 			text.AppendLiteral("/");
 			text.AppendFormatted(_ddHost.Infinite ? "∞" : ((object)_ddHost.TargetLoops));
@@ -515,14 +517,14 @@ internal partial class FsdEngine
 			if (farmingMode == FarmingMode.DeepProgression || farmingMode == FarmingMode.SpeedLeveling || farmingMode == FarmingMode.Hoard)
 			{
 				ImU8String text2 = new ImU8String(5, 1);
-				text2.AppendLiteral("失败重试：");
+				text2.AppendLiteral(L10n.Text("失败重试：", "Retries "));
 				text2.AppendFormatted(_ddHost.FarmingFailures);
 				ImGui.TextDisabled(text2);
 			}
 			if (farmingMode == FarmingMode.HoardDiscovery)
 			{
 				ImU8String text3 = new ImU8String(5, 1);
-				text3.AppendLiteral("宝藏发现：");
+				text3.AppendLiteral(L10n.Text("宝藏发现：", "Hoards "));
 				text3.AppendFormatted(_ddHost.HoardDiscoveries);
 				ImGui.TextDisabled(text3);
 			}
@@ -572,7 +574,7 @@ internal partial class FsdEngine
 		var latest = _lastHarvest ?? (_history.Rows.Count > 0 ? _history.Rows[0] : null);
 		bool manual = _configuration.ShowRunSummary && (latest != null || _ddHost?.FsdActive == true);
 		if (stats == null && !manual) return;
-		Section(manual ? "收获统计 · 查看结算" : "收获统计");
+		Section(manual ? L10n.Text("收获统计 · 查看结算", "Run stats · Summary") : L10n.Text("收获统计", "Run stats"));
 		if (manual && ImGui.IsItemClicked())
 		{
 			var record = _ddHost?.FsdActive == true ? _ddHost.HarvestSnapshot("探索中") : latest;
@@ -589,11 +591,11 @@ internal partial class FsdEngine
 		draw.AddRect(start, end, ImGui.GetColorU32(Gold), Light ? 0 : Em * .35f);
 		(string Label, string Value)[] cells =
 		{
-			("有效时长", stats.EffectiveTimeText),
-			("已挖宝藏", stats.HoardsAcquired.ToString()),
-			("跳过宝藏", stats.HoardsSkipped.ToString()),
-			("每小时宝藏", stats.HoardsPerHourText),
-			("异常记录", stats.Incidents.ToString())
+			(L10n.Text("有效时长", "Active time"), stats.EffectiveTimeText),
+			(L10n.Text("已挖宝藏", "Hoards"), stats.HoardsAcquired.ToString()),
+			(L10n.Text("跳过宝藏", "Skipped"), stats.HoardsSkipped.ToString()),
+			(L10n.Text("每小时宝藏", "Hoards/h"), stats.HoardsPerHourText),
+			(L10n.Text("异常记录", "Errors"), stats.Incidents.ToString())
 		};
 		float left = start.X + Em * .55f;
 		float top = start.Y + Em * .22f;
@@ -608,13 +610,13 @@ internal partial class FsdEngine
 		}
 		float buttonY = top + rowHeight + ImGui.GetStyle().FramePadding.Y;
 		ImGui.SetCursorScreenPos(new Vector2(end.X - Em * 10.4f, buttonY));
-		if (ImGui.SmallButton("重置统计##sessionStatsReset"))
+		if (ImGui.SmallButton(L10n.Text("重置统计##sessionStatsReset", "Reset##sessionStatsReset")))
 		{
 			stats.Reset();
 			_sessionStatsCopiedUntilUtc = default(DateTime);
 		}
 		ImGui.SameLine();
-		string copyLabel = DateTime.UtcNow < _sessionStatsCopiedUntilUtc ? "已复制" : "复制战绩";
+		string copyLabel = DateTime.UtcNow < _sessionStatsCopiedUntilUtc ? L10n.Text("已复制", "Copied") : L10n.Text("复制战绩", "Copy stats");
 		if (ImGui.SmallButton(copyLabel + "##sessionStatsCopy"))
 		{
 			ImGui.SetClipboardText(stats.FormatSummaryText());

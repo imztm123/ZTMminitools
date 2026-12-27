@@ -9,3 +9,7 @@
 !MiniToolbox_Combat/**
 !DeepDungeonHelper/
 !DeepDungeonHelper/**
+!DeepDungeonHelper-Global/
+!DeepDungeonHelper-Global/README.md
+!DeepDungeonHelper-Global/pluginmaster.json
+!DeepDungeonHelper-Global/DeepDungeonHelper-v*-global.zip

@@ -13,7 +13,8 @@ public static class GenericRecoveryPotionCatalog
 {
 	public const uint DefaultGenericRecoveryPotionItemId = 47701u;
 
-	public static IReadOnlyList<GenericRecoveryPotionOption> Options { get; } = Array.AsReadOnly(new[]
+	public static IReadOnlyList<GenericRecoveryPotionOption> Options => L10n.English ? OptionsEn : OptionsZh;
+	private static readonly IReadOnlyList<GenericRecoveryPotionOption> OptionsZh = Array.AsReadOnly(new[]
 	{
 		new GenericRecoveryPotionOption(4551u, "恢复药", "死宫 1–10 层"),
 		new GenericRecoveryPotionOption(4552u, "高级恢复药", "死宫 11–20 层"),
@@ -23,6 +24,17 @@ public static class GenericRecoveryPotionCatalog
 		new GenericRecoveryPotionOption(23167u, "上级恢复药", "天宫"),
 		new GenericRecoveryPotionOption(38956u, "殊级恢复药", "正统优雷卡"),
 		new GenericRecoveryPotionOption(DefaultGenericRecoveryPotionItemId, "逸级恢复药", "妖宫等 · 默认")
+	});
+	private static readonly IReadOnlyList<GenericRecoveryPotionOption> OptionsEn = Array.AsReadOnly(new[]
+	{
+		new GenericRecoveryPotionOption(4551u, "Potion", "Palace 1–10"),
+		new GenericRecoveryPotionOption(4552u, "Hi-Potion", "Palace 11–20"),
+		new GenericRecoveryPotionOption(4553u, "X-Potion", "Palace 21–30"),
+		new GenericRecoveryPotionOption(4554u, "Mega-Potion", "Palace 31–40"),
+		new GenericRecoveryPotionOption(13637u, "Max-Potion", "Palace 41+"),
+		new GenericRecoveryPotionOption(23167u, "Super-Potion", "Heaven"),
+		new GenericRecoveryPotionOption(38956u, "Hyper-Potion", "Eureka Orthos"),
+		new GenericRecoveryPotionOption(DefaultGenericRecoveryPotionItemId, "Ultra-Potion", "Traverse etc. · default")
 	});
 
 	public static uint NormalizeGenericRecoveryPotionItemId(uint itemId)

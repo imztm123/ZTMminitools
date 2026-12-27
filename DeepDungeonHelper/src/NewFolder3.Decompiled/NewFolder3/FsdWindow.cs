@@ -25,7 +25,7 @@ internal sealed class FsdWindow : Window
 		TitleBarButtons.Add(new TitleBarButton
 		{
 			Icon = Dalamud.Interface.FontAwesomeIcon.Heart,
-			ShowTooltip = () => ImGui.SetTooltip("在爱发电支持 LeftEarbud"),
+			ShowTooltip = () => ImGui.SetTooltip(L10n.Text("在爱发电支持 LeftEarbud", "Support LeftEarbud on Afdian")),
 			Click = button =>
 			{
 				if (button == ImGuiMouseButton.Left)
@@ -35,7 +35,7 @@ internal sealed class FsdWindow : Window
 		TitleBarButtons.Add(new TitleBarButton
 		{
 			Icon = Dalamud.Interface.FontAwesomeIcon.Compress,
-			ShowTooltip = () => ImGui.SetTooltip("切换为迷你状态条"),
+			ShowTooltip = () => ImGui.SetTooltip(L10n.Text("切换为迷你状态条", "Switch to mini bar")),
 			Click = button =>
 			{
 				if (button == ImGuiMouseButton.Left)
@@ -52,6 +52,7 @@ internal sealed class FsdWindow : Window
 
 	public override void PreDraw()
 	{
+		WindowName = L10n.Text(ProductIdentity.DisplayName + "###" + ProductIdentity.InternalName, "Deep Dungeon Helper###" + ProductIdentity.InternalName);
 		_windowColors = new GuideTheme.ColorScope();
 		ImGui.SetNextWindowBgAlpha(1f);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 2f);

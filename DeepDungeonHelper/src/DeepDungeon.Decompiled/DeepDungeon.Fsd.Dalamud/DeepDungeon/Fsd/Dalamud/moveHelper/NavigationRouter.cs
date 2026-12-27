@@ -1,0 +1,141 @@
+#nullable enable
+using System;
+using System.Numerics;
+
+namespace DeepDungeon.Fsd.Dalamud.moveHelper;
+
+internal enum RouteState { Idle, Planning, Moving, Failed }
+
+internal interface IRouteDriver
+{
+	string Name { get; }
+	bool Ready { get; }
+	bool Busy { get; }
+	bool Start(Vector3 destination, bool fly);
+	RouteState Poll(out int remaining);
+	bool Stop();
+}
+
+// Framework thread only. A route stays with the original driver until stopped or completed.
+internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IRouteDriver direct,
+	Func<long> clock, Action<string> log)
+{
+	private IRouteDriver? _owner;
+	private long _retryNavex, _retryMesh, _nextPoll, _started;
+	private Vector3 _target;
+	private bool _fly;
+	private bool _stopping;
+	// A token belongs to a logical request, including its fallback attempts.
+	internal long RequestId { get; private set; }
+	internal void Cancel(long id)
+	{
+		if (id != 0 && id == RequestId) Stop();
+	}
+
+	internal int Remaining { get; private set; }
+	internal RouteState State { get; private set; }
+	internal bool Active => _owner != null;
+	internal string Preferred => _owner?.Name ?? (Available(navex) ? navex.Name : Available(mesh) ? mesh.Name : direct.Name);
+	internal bool ExternalReady => Active || Available(navex) || Available(mesh);
+
+	private bool Available(IRouteDriver driver)
+	{
+		if (clock() < (driver == navex ? _retryNavex : _retryMesh)) return false;
+		try { return driver.Ready; } catch { return false; }
+	}
+
+	private void BackOff(IRouteDriver driver)
+	{
+		if (driver == navex) _retryNavex = clock() + 10000;
+		else if (driver == mesh) _retryMesh = clock() + 10000;
+		log($"{driver.Name} 寻路失败，暂时跳过该引擎");
+	}
+
+	internal bool Start(Vector3 target, bool fly)
+	{
+		if (!float.IsFinite(target.X) || !float.IsFinite(target.Y) || !float.IsFinite(target.Z)) return false;
+		if (!Stop() || ForeignBusy()) return false;
+		RequestId++;
+		_target = target;
+		_fly = fly;
+		return Dispatch(navex) || (!ForeignBusy() && Dispatch(mesh)) || (!fly && !ForeignBusy() && Dispatch(direct));
+	}
+
+	internal bool ForeignBusy()
+	{
+		try { return navex.Busy || mesh.Busy; }
+		catch { return true; }
+	}
+
+	private bool Dispatch(IRouteDriver driver)
+	{
+		if (driver != direct && !Available(driver)) return false;
+		try
+		{
+			if (driver.Start(_target, _fly))
+			{
+				_owner = driver;
+				_started = clock();
+				_nextPoll = _started;
+				State = driver == direct ? RouteState.Moving : RouteState.Planning;
+				log($"使用 {driver.Name} 前往 {_target:F1}");
+				return true;
+			}
+		}
+		catch { }
+		if (driver != direct) BackOff(driver);
+		return false;
+	}
+
+	internal void Tick()
+	{
+		var driver = _owner;
+		if (driver == null) return;
+		long now = clock();
+		if (_stopping) { Stop(); return; }
+		if (driver != direct && now < _nextPoll) return;
+		_nextPoll = now + 150;
+		RouteState state;
+		try
+		{
+			state = driver.Poll(out int remaining);
+			Remaining = Math.Max(0, remaining);
+		}
+		catch { state = RouteState.Failed; }
+		if (state == RouteState.Planning && now - _started >= 12000) state = RouteState.Failed;
+		if (state == RouteState.Moving) _started = now;
+		if (state is RouteState.Planning or RouteState.Moving) { State = state; return; }
+		if (state == RouteState.Idle) { Clear(); return; }
+		if (driver != direct) BackOff(driver);
+		if (!Stop() || driver == direct || ForeignBusy()) return;
+		if (driver == navex && Dispatch(mesh)) return;
+		if (!_fly && !ForeignBusy()) Dispatch(direct);
+	}
+
+	private void Clear()
+	{
+		_owner = null;
+		_stopping = false;
+		State = RouteState.Idle;
+		Remaining = 0;
+	}
+
+	internal bool Stop()
+	{
+		if (_owner == null) return true;
+		_stopping = true;
+		try
+		{
+			if (!_owner.Stop()) return false;
+		}
+		catch { return false; }
+		Clear();
+		return true;
+	}
+
+	internal void Reset()
+	{
+		Stop();
+		_retryNavex = _retryMesh = 0;
+	}
+}

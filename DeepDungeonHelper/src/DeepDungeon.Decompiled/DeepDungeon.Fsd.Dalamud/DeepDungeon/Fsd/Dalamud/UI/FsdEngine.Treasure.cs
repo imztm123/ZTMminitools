@@ -16,7 +16,7 @@ internal partial class FsdEngine
 {
 	private void DrawFarmingOptions()
 	{
-		Section("埋藏的宝藏");
+		Section(L10n.Text("埋藏的宝藏", "Accursed Hoard"));
 		bool num = _ddHost?.FsdActive ?? false;
 		FarmingMode farmingMode = _configuration.Farming.Mode;
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
@@ -32,36 +32,36 @@ internal partial class FsdEngine
 			(v, v2, v3, v4) = TeamPolicy.Targets(farmingMode, role);
 			if (farmingMode == FarmingMode.DeepProgression && role == FixedPartyRole.Member)
 				v2 = v3 = false;
-			ImGui.TextDisabled("组队模式按职责自动分配目标");
+			ImGui.TextDisabled(L10n.Text("组队模式按职责自动分配目标", "Party roles assign targets automatically"));
 		}
 		ImGui.BeginDisabled(ProgressionPauseLocked || num || assigned);
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksHoard(farmingMode));
 		DrawIcon(116);
-		bool flag = ImGui.Checkbox("探索埋藏的宝藏", ref v);
+		bool flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref v);
 		ImGui.EndDisabled();
 		DrawIntuition();
-		Section("宝箱选择");
+		Section(L10n.Text("宝箱选择", "Coffers"));
 		float start = ImGui.GetCursorPosX();
 		float third = ImGui.GetContentRegionAvail().X / 3;
 		bool inline = third >= 10 * Em;
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksGold(farmingMode));
 		DrawIcon(25997);
 		ImGui.PushStyleColor(ImGuiCol.Text, Gold);
-		bool num2 = flag | ImGui.Checkbox("开启金宝箱", ref v2);
+		bool num2 = flag | ImGui.Checkbox(L10n.Text("开启金宝箱", "Open gold"), ref v2);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled((FarmingTargetPolicy.LocksSilverBronze(farmingMode) && !_configuration.Farming.AllowPalaceSilver(farmingMode)) || (((farmingMode == FarmingMode.Aetherpool) & v3) && !v4));
 		if (inline) ImGui.SameLine(start + third);
 		DrawIcon(25997);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(.8f, .9f, 1, 1));
-		bool num3 = num2 | ImGui.Checkbox("开启银宝箱", ref v3);
+		bool num3 = num2 | ImGui.Checkbox(L10n.Text("开启银宝箱", "Open silver"), ref v3);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksSilverBronze(farmingMode) || (((farmingMode == FarmingMode.Aetherpool) & v4) && !v3));
 		if (inline) ImGui.SameLine(start + 2 * third);
 		DrawIcon(25997);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1, .69f, .47f, 1));
-		bool num4 = num3 | ImGui.Checkbox("开启铜宝箱", ref v4);
+		bool num4 = num3 | ImGui.Checkbox(L10n.Text("开启铜宝箱", "Open bronze"), ref v4);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		if (num4)
@@ -74,10 +74,10 @@ internal partial class FsdEngine
 			_configuration.Save();
 			_farmingError = null;
 		}
-		Section("开箱交互");
+		Section(L10n.Text("开箱交互", "Interaction"));
 		ImGui.BeginDisabled(farmingMode == FarmingMode.HoardDiscovery);
 		bool v5 = _configuration.AggressiveChestInteraction;
-		if (ImGui.Checkbox("加强开箱交互##aggressiveChestInteraction", ref v5))
+		if (ImGui.Checkbox(L10n.Text("加强开箱交互##aggressiveChestInteraction", "Enhanced coffer interaction##aggressiveChestInteraction"), ref v5))
 		{
 			_configuration.AggressiveChestInteraction = v5;
 			_configuration.Save();
@@ -88,12 +88,12 @@ internal partial class FsdEngine
 		{
 			ImGui.BeginTooltip();
 			ImGui.PushTextWrapPos(ImGui.GetFontSize() * 32f);
-			ImGui.TextUnformatted("如果帧率较低或战斗中经常开箱失败，启用后会加强开箱交互，提高与自动输出或其他插件争用时的成功率。没有遇到此问题时，请勿开启。");
+			ImGui.TextUnformatted(L10n.Text("如果帧率较低或战斗中经常开箱失败，启用后会加强开箱交互，提高与自动输出或其他插件争用时的成功率。没有遇到此问题时，请勿开启。", "Use only if coffer interactions often fail during combat or at low frame rates. Helps with competing plugin actions."));
 			ImGui.PopTextWrapPos();
 			ImGui.EndTooltip();
 		}
 		ImGui.EndDisabled();
-		ImGui.TextWrapped("仅在开箱经常卡住或失败时开启。若未遇到此问题，请保持关闭。");
+		ImGui.TextWrapped(L10n.Text("仅在开箱经常卡住或失败时开启。若未遇到此问题，请保持关闭。", "Leave off unless coffer interactions often stall or fail."));
 		ImGui.EndDisabled();
 		DrawSummarySettings();
 		DrawGripExchange();
@@ -101,9 +101,9 @@ internal partial class FsdEngine
 
 	private void DrawGripExchange()
 	{
-		Section("聚魔装备兑换");
+		Section(L10n.Text("聚魔装备兑换", "Aetherpool exchange"));
 		bool enabled = _configuration.AutoExchangeGrips;
-		if (ImGui.Checkbox("自动兑换聚魔柄##gripExchange", ref enabled))
+		if (ImGui.Checkbox(L10n.Text("自动兑换聚魔柄##gripExchange", "Auto-exchange grips##gripExchange"), ref enabled))
 		{
 			_configuration.AutoExchangeGrips = enabled;
 			_configuration.Save();
@@ -111,34 +111,34 @@ internal partial class FsdEngine
 		if (!enabled) return;
 		int reserve = _configuration.GripReserve;
 		ImGui.SetNextItemWidth(Em * 10);
-		if (ImGui.InputInt("保留强化等级##gripReserve", ref reserve))
+		if (ImGui.InputInt(L10n.Text("保留强化等级##gripReserve", "Keep at least##gripReserve"), ref reserve))
 		{
 			_configuration.GripReserve = reserve;
 			_configuration.Save();
 			reserve = _configuration.GripReserve;
 		}
-		ImGui.TextWrapped("四宫通用。退本后每次消耗武器和防具各 10 级，扣除后两项均不低于保留等级时才兑换。");
+		ImGui.TextWrapped(L10n.Text("四宫通用。退本后每次消耗武器和防具各 10 级，扣除后两项均不低于保留等级时才兑换。", "After leaving any dungeon, trade 10 levels each of arm and armor only if both stay at or above this minimum."));
 		var flow = _ddHost?.Context?.Grips;
 		if (flow?.Levels is { } levels)
 		{
 			int count = flow.Available(reserve);
 			var after = levels.After(count);
-			ImGui.TextUnformatted($"武器 +{levels.Weapon}　防具 +{levels.Armor}　预计可兑换 {count} 个");
-			ImGui.TextDisabled($"预计兑换后　武器 +{after.Weapon}　防具 +{after.Armor}");
-			if (flow.Active) ImGui.TextColored(Gold, $"本轮已确认到账 {flow.Received} 个");
+			ImGui.TextUnformatted((L10n.English ? $"Arm +{levels.Weapon}   Armor +{levels.Armor}   Estimated grips {count}" : $"武器 +{levels.Weapon}　防具 +{levels.Armor}　预计可兑换 {count} 个"));
+			ImGui.TextDisabled((L10n.English ? $"After exchange   Arm +{after.Weapon}   Armor +{after.Armor}" : $"预计兑换后　武器 +{after.Weapon}　防具 +{after.Armor}"));
+			if (flow.Active) ImGui.TextColored(Gold, (L10n.English ? $"Confirmed this run: {flow.Received}" : $"本轮已确认到账 {flow.Received} 个"));
 		}
-		else ImGui.TextDisabled("等待本轮副本内的强化数据");
+		else ImGui.TextDisabled(L10n.Text("等待本轮副本内的强化数据", "Waiting for aetherpool levels from this duty"));
 	}
 
 	private void DrawIntuition()
 	{
 		DrawIcon(27916);
 		bool v5 = _configuration.PreferSightOverIntuition;
-		if (ImGui.Checkbox("感知宝藏到手即用", ref v5))
+		if (ImGui.Checkbox(L10n.Text("感知宝藏到手即用", "Use Intuition on pickup"), ref v5))
 		{
 			_configuration.PreferSightOverIntuition = v5;
 			_configuration.Save();
 		}
-		ImGui.TextWrapped("单人挖宝开启后，本层仍有宝藏机会时会立即使用「感知宝藏」。关闭后仅保留进层、房间收尾和金箱溢满时的常规触发。组队挖宝由队长到手即用，不受此开关影响。");
+		ImGui.TextWrapped(L10n.Text("单人挖宝开启后，本层仍有宝藏机会时会立即使用「感知宝藏」。关闭后仅保留进层、房间收尾和金箱溢满时的常规触发。组队挖宝由队长到手即用，不受此开关影响。", "In solo hoard runs, use Intuition immediately if a hoard may remain. Otherwise use it on floor entry, room cleanup or gold coffer overflow. Party leaders use it on pickup regardless."));
 	}
 }

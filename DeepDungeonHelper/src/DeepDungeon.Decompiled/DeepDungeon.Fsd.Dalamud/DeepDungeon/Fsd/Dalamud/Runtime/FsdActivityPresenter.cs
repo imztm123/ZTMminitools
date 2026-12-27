@@ -14,36 +14,36 @@ internal static class FsdActivityPresenter
 	{
 		return snapshot.Kind switch
 		{
-			FsdActivityKind.Unknown => "未知状态",
-			FsdActivityKind.Standby => "待命中",
-			FsdActivityKind.Completed => "探索完成",
-			FsdActivityKind.ErrorStopped => "异常停止",
-			FsdActivityKind.Paused => "暂停",
-			FsdActivityKind.LeavingDuty => "退出副本",
-			FsdActivityKind.DeletingSave => "清理存档",
-			FsdActivityKind.Transitioning => "过图中",
-			FsdActivityKind.ObservingUnavailable => "确认副本状态",
-			FsdActivityKind.ApproachingEntry => "前往入口",
-			FsdActivityKind.ReadingSave => "读取存档",
-			FsdActivityKind.CreatingSave => "创建存档",
-			FsdActivityKind.EnteringDungeon => "正在进入深宫",
-			FsdActivityKind.ConfirmingFloor => "确认楼层",
-			FsdActivityKind.WaitingIntuition => "等待感知回报",
-			FsdActivityKind.SearchingHoard => "寻找宝藏",
-			FsdActivityKind.MovingToHoard => "前往宝藏",
-			FsdActivityKind.AdjustingChestPosition => "调整开箱位置",
-			FsdActivityKind.ConfirmingChestConditions => "确认开箱条件",
-			FsdActivityKind.WaitingChestResult => "等待开箱结果",
-			FsdActivityKind.OpeningNormalChest => "开启普通宝箱",
-			FsdActivityKind.ClearingMonsters => "清理怪物",
-			FsdActivityKind.InCombat => "战斗中",
-			FsdActivityKind.BossCombat => "挑战首领",
-			FsdActivityKind.WaitingForLamp => "等待传送点就绪",
-			FsdActivityKind.WaitingForParty => "等待队友集合",
-			FsdActivityKind.WaitingForUnlock => "等待队员激活传送点",
-			FsdActivityKind.MovingToPassage => "前往传送门",
-			FsdActivityKind.Replanning => "重新规划",
-			_ => "未知状态"
+			FsdActivityKind.Unknown => L10n.Text("未知状态", "Unknown"),
+			FsdActivityKind.Standby => L10n.Text("待命中", "Idle"),
+			FsdActivityKind.Completed => L10n.Text("探索完成", "Run complete"),
+			FsdActivityKind.ErrorStopped => L10n.Text("异常停止", "Unexpected stop"),
+			FsdActivityKind.Paused => L10n.Text("暂停", "Paused"),
+			FsdActivityKind.LeavingDuty => L10n.Text("退出副本", "Leaving duty"),
+			FsdActivityKind.DeletingSave => L10n.Text("清理存档", "Clearing save"),
+			FsdActivityKind.Transitioning => L10n.Text("过图中", "Loading"),
+			FsdActivityKind.ObservingUnavailable => L10n.Text("确认副本状态", "Checking duty"),
+			FsdActivityKind.ApproachingEntry => L10n.Text("前往入口", "Going to entrance"),
+			FsdActivityKind.ReadingSave => L10n.Text("读取存档", "Reading save"),
+			FsdActivityKind.CreatingSave => L10n.Text("创建存档", "Creating save"),
+			FsdActivityKind.EnteringDungeon => L10n.Text("正在进入深宫", "Entering dungeon"),
+			FsdActivityKind.ConfirmingFloor => L10n.Text("确认楼层", "Checking floor"),
+			FsdActivityKind.WaitingIntuition => L10n.Text("等待感知回报", "Awaiting Intuition"),
+			FsdActivityKind.SearchingHoard => L10n.Text("寻找宝藏", "Finding hoard"),
+			FsdActivityKind.MovingToHoard => L10n.Text("前往宝藏", "Moving to hoard"),
+			FsdActivityKind.AdjustingChestPosition => L10n.Text("调整开箱位置", "Adjusting position"),
+			FsdActivityKind.ConfirmingChestConditions => L10n.Text("确认开箱条件", "Checking coffer"),
+			FsdActivityKind.WaitingChestResult => L10n.Text("等待开箱结果", "Opening coffer"),
+			FsdActivityKind.OpeningNormalChest => L10n.Text("开启普通宝箱", "Opening regular coffer"),
+			FsdActivityKind.ClearingMonsters => L10n.Text("清理怪物", "Clearing enemies"),
+			FsdActivityKind.InCombat => L10n.Text("战斗中", "In combat"),
+			FsdActivityKind.BossCombat => L10n.Text("挑战首领", "Fighting boss"),
+			FsdActivityKind.WaitingForLamp => L10n.Text("等待传送点就绪", "Waiting for passage"),
+			FsdActivityKind.WaitingForParty => L10n.Text("等待队友集合", "Gathering party"),
+			FsdActivityKind.WaitingForUnlock => L10n.Text("等待队员激活传送点", "Waiting for activation"),
+			FsdActivityKind.MovingToPassage => L10n.Text("前往传送门", "Moving to passage"),
+			FsdActivityKind.Replanning => L10n.Text("重新规划", "Replanning"),
+			_ => L10n.Text("未知状态", "Unknown")
 		};
 	}
 
@@ -70,30 +70,30 @@ internal static class FsdActivityPresenter
 		}
 		if (snapshot.HasValidFloor && snapshot.Floor.HasValue)
 		{
-			lines.Add($"第 {snapshot.Floor.Value} 层");
+			lines.Add((L10n.English ? $"Floor {snapshot.Floor.Value}" : $"第 {snapshot.Floor.Value} 层"));
 		}
-		lines.Add("状态：" + Label(in snapshot));
+		lines.Add(L10n.Text("状态：", "Status: ") + Label(in snapshot));
 		string? target = Clean(snapshot.TargetKind);
 		if (!string.IsNullOrWhiteSpace(target))
 		{
-			lines.Add("目标：" + target);
+			lines.Add(L10n.Text("目标：", "Target: ") + target);
 		}
 		if (snapshot.Distance.HasValue)
 		{
-			lines.Add("距离：" + snapshot.Distance.Value.ToString("0.0", CultureInfo.InvariantCulture) + " 米");
+			lines.Add(L10n.Text("距离：", "Distance: ") + snapshot.Distance.Value.ToString("0.0", CultureInfo.InvariantCulture) + L10n.Text(" 米", " m"));
 		}
 		if (snapshot.Attempts.HasValue)
 		{
-			lines.Add("尝试：" + snapshot.Attempts.Value + " 次");
+			lines.Add(L10n.Text("尝试：", "Attempts: ") + snapshot.Attempts.Value + L10n.Text(" 次", " attempts"));
 		}
 		if (snapshot.WaitSeconds.HasValue)
 		{
-			lines.Add("等待：" + snapshot.WaitSeconds.Value.ToString("0.0", CultureInfo.InvariantCulture) + " 秒");
+			lines.Add(L10n.Text("等待：", "Waiting: ") + snapshot.WaitSeconds.Value.ToString("0.0", CultureInfo.InvariantCulture) + L10n.Text(" 秒", " s"));
 		}
 		string? reason = Clean(snapshot.Reason);
 		if (!string.IsNullOrWhiteSpace(reason))
 		{
-			lines.Add("原因：" + reason);
+			lines.Add(L10n.Text("原因：", "Reason: ") + reason);
 		}
 		return string.Join("\n", lines);
 	}
@@ -103,7 +103,7 @@ internal static class FsdActivityPresenter
 		string label = Label(in snapshot);
 		if (snapshot.Kind == FsdActivityKind.Standby && !snapshot.HasValidFloor)
 		{
-			return "[深宫引路人] 待命中 · 当前不在深宫内";
+			return L10n.Text("[深宫引路人] 待命中 · 当前不在深宫内", "[DDH] Idle · Outside dungeon");
 		}
 		List<string> parts = new List<string>();
 		string? dungeon = Clean(snapshot.DungeonName);
@@ -113,7 +113,7 @@ internal static class FsdActivityPresenter
 		}
 		if (snapshot.HasValidFloor && snapshot.Floor.HasValue)
 		{
-			parts.Add($"第 {snapshot.Floor.Value} 层");
+			parts.Add((L10n.English ? $"Floor {snapshot.Floor.Value}" : $"第 {snapshot.Floor.Value} 层"));
 		}
 		string? reason = Clean(snapshot.Reason);
 		if (snapshot.Kind == FsdActivityKind.ErrorStopped && !string.IsNullOrWhiteSpace(reason))
@@ -124,7 +124,7 @@ internal static class FsdActivityPresenter
 		{
 			parts.Add(label);
 		}
-		return "[深宫引路人] " + string.Join(" · ", parts);
+		return L10n.Text("[深宫引路人] ", "[DDH] ") + string.Join(" · ", parts);
 	}
 
 	private static string? Clean(string? text)

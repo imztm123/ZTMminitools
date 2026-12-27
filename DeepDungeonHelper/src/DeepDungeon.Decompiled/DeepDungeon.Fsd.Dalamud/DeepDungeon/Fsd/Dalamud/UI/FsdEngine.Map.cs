@@ -198,11 +198,11 @@ internal partial class FsdEngine
 				windowDrawList.AddRectFilled(vector, vector2, colorU15, 4f);
 				if (!flag10)
 				{
-					ImGui.SetTooltip("当前楼层组或地图布局没有可用的房间中心。");
+					ImGui.SetTooltip(L10n.Text("当前楼层组或地图布局没有可用的房间中心。", "No room centers available for these floors or layout."));
 				}
 				else if (flag6 && !flag8)
 				{
-					ImGui.SetTooltip("点击以直接前往通路。");
+					ImGui.SetTooltip(L10n.Text("点击以直接前往通路。", "Click to go to the Cairn of Passage."));
 				}
 				num = m;
 			}
@@ -237,7 +237,7 @@ internal partial class FsdEngine
 						}
 						else
 						{
-							Service.Log.Warning("[Necromancer] 无法派遣 VNAV 前往通路，请稍后重试。");
+							Service.Log.Warning("[Necromancer] 无法启动导航前往通路，请稍后重试。");
 						}
 					}
 					else
@@ -296,11 +296,11 @@ internal partial class FsdEngine
 			{
 				if (flag12)
 				{
-					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.85f, 0.3f, 1f), "警告：无法从 Palantir 获取数据，使用先前读取的标记。");
+					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.85f, 0.3f, 1f), L10n.Text("警告：无法从 Palantir 获取数据，使用先前读取的标记。", "Palantir unavailable. Using cached markers."));
 				}
 				else
 				{
-					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.35f, 0.35f, 1f), "警告：无法从 Palantir 获取数据，且本机无标记资料。");
+					ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, 0.35f, 0.35f, 1f), L10n.Text("警告：无法从 Palantir 获取数据，且本机无标记资料。", "Palantir unavailable. No local markers."));
 				}
 			}
 			ImGui.Spacing();

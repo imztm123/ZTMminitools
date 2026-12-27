@@ -62,12 +62,12 @@ internal class BgCollisionDebugOverlay
 	public void DrawConfigUi()
 	{
 		ImGui.Spacing();
-		ImGui.TextColored(new Vector4(0.65f, 0.85f, 1f, 1f), "背景碰撞叠加层");
-		ImGui.TextWrapped("显示材质符合 (值 & 掩码) == (碰撞体 & 掩码) 的解析式背景碰撞图形（盒体、圆柱体、球体和平面）。");
-		DrawHexInput("材质值（十六进位）", ref _materialValueText, ref _materialValue, ref _materialValueInvalid);
-		DrawHexInput("材质掩码（十六进位）", ref _materialMaskText, ref _materialMask, ref _materialMaskInvalid);
+		ImGui.TextColored(new Vector4(0.65f, 0.85f, 1f, 1f), L10n.Text("背景碰撞叠加层", "Collision overlay"));
+		ImGui.TextWrapped(L10n.Text("显示材质符合 (值 & 掩码) == (碰撞体 & 掩码) 的解析式背景碰撞图形（盒体、圆柱体、球体和平面）。", "Show boxes, cylinders, spheres and planes with matching masked material values."));
+		DrawHexInput(L10n.Text("材质值（十六进位）", "Material (hex)"), ref _materialValueText, ref _materialValue, ref _materialValueInvalid);
+		DrawHexInput(L10n.Text("材质掩码（十六进位）", "Mask (hex)"), ref _materialMaskText, ref _materialMask, ref _materialMaskInvalid);
 		ImGui.SameLine();
-		if (ImGui.SmallButton("重置##bgcollision"))
+		if (ImGui.SmallButton(L10n.Text("重置##bgcollision", "Reset##bgcollision")))
 		{
 			ResetFilter();
 		}
@@ -301,7 +301,7 @@ internal class BgCollisionDebugOverlay
 		if (invalidFlag)
 		{
 			ImGui.SameLine();
-			ImGui.TextColored(new Vector4(1f, 0.5f, 0.4f, 1f), "无效的十六进位值");
+			ImGui.TextColored(new Vector4(1f, 0.5f, 0.4f, 1f), L10n.Text("无效的十六进位值", "Invalid hexadecimal value"));
 		}
 	}
 

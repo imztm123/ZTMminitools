@@ -12,18 +12,18 @@ internal static class FsdMiniPresenter
 	{
 		if (snapshot.HasValidFloor && snapshot.Floor.HasValue)
 		{
-			return $"第 {snapshot.Floor.Value} 层";
+			return (L10n.English ? $"Floor {snapshot.Floor.Value}" : $"第 {snapshot.Floor.Value} 层");
 		}
 		if (snapshot.Kind == FsdActivityKind.Transitioning)
 		{
-			return "过图中";
+			return L10n.Text("过图中", "Loading");
 		}
-		return "城外";
+		return L10n.Text("城外", "Outside");
 	}
 
 	internal static string FormatStats(int? hoardsAcquired, int? hoardsSkipped)
 	{
-		return "宝藏 " + FormatCount(hoardsAcquired) + "  跳过 " + FormatCount(hoardsSkipped);
+		return L10n.Text("宝藏 ", "Found ") + FormatCount(hoardsAcquired) + L10n.Text("  跳过 ", "  Missed ") + FormatCount(hoardsSkipped);
 	}
 
 	internal static string FormatLine(in FsdActivitySnapshot snapshot, int? hoardsAcquired, int? hoardsSkipped)

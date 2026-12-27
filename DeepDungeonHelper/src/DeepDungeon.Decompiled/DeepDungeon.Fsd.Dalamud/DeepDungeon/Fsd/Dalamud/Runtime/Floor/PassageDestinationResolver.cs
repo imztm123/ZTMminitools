@@ -41,6 +41,12 @@ internal sealed class PassageDestinationResolver
 		_nextPassageProjectionAt = DateTime.UtcNow.AddSeconds(1.0);
 		try
 		{
+			if (PassageNavigationPolicy.TryProjectActor(actor, moveHelper.VNav.NearestGround(actor), out var projected))
+			{
+				_passageWalkPosition = projected;
+				_passageProjectionAccepted = true;
+				return projected;
+			}
 			if (_passageMeshPoint == null)
 			{
 				_passageMeshPoint = Service.PluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");

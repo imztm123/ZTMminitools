@@ -91,16 +91,16 @@ internal sealed partial class DesktopOverlay
 		Box(20, 16, 3, 4, metal);
 		if (!block && !wild) { Box(32, 5, 1, 7, metal); Box(29, 8, 7, 1, metal); }
 		Text(f.Area, 42, 2, 147, 30, 14, c.Text, 0, true);
-		Text(_stale ? "数据暂停刷新" : f.Status, 189, 2, 135, 30, 13, _stale || f.Error ? c.Error : c.Accent, 2, true);
+		Text(_stale ? L10n.Text("数据暂停刷新", "Refresh paused") : f.Status, 189, 2, 135, 30, 13, _stale || f.Error ? c.Error : c.Accent, 2, true);
 
 		void Metric(int x, string caption, int value)
 		{
 			Text(caption, x, 38, 104, 17, 12, c.Label, 1);
 			Text(value.ToString(), x, 53, 104, 25, 19, c.Accent, 1, true);
 		}
-		Metric(5, "获得宝藏", f.Found);
-		Metric(116, "跳过宝藏", f.Skipped);
-		Metric(227, "完成循环", f.Loops);
+		Metric(5, L10n.Text("获得宝藏", "Hoards"), f.Found);
+		Metric(116, L10n.Text("跳过宝藏", "Skipped"), f.Skipped);
+		Metric(227, L10n.Text("完成循环", "Loops"), f.Loops);
 		Box(112, 43, 1, 28, c.Divider);
 		Box(223, 43, 1, 28, c.Divider);
 		if (f.ShowTime || f.ShowRate)
@@ -108,8 +108,8 @@ internal sealed partial class DesktopOverlay
 			Box(4, 81, Width - 8, 1, c.Divider);
 			Box(4, 82, Width - 8, 26, c.Footer);
 			bool both = f.ShowTime && f.ShowRate;
-			if (f.ShowTime) Text("有效时长  " + f.Duration, 13, 82, both ? 155 : 310, 26, 13, c.Text, both ? 0 : 1);
-			if (f.ShowRate) Text("效率  " + f.Rate + " 个/小时", both ? 168 : 13, 82, both ? 155 : 310, 26, 13, c.Text, both ? 2 : 1);
+			if (f.ShowTime) Text(L10n.Text("有效时长  ", "Time  ") + f.Duration, 13, 82, both ? 155 : 310, 26, 13, c.Text, both ? 0 : 1);
+			if (f.ShowRate) Text(L10n.Text("效率  ", "Rate  ") + f.Rate + L10n.Text(" 个/小时", " / hour"), both ? 168 : 13, 82, both ? 155 : 310, 26, 13, c.Text, both ? 2 : 1);
 		}
 	}
 

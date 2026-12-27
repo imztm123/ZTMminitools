@@ -280,7 +280,7 @@ public sealed class EurekaOrthosBatch2Tests
 		for (int floor = 1; floor <= 100; floor++) Assert.False(DeepDungeonBossPolicy.UsesSpin(3u, floor));
 		Assert.Equal("正统优雷卡", GenericRecoveryPotionCatalog.GetOption(38956u).Hint);
 		Assert.Equal("殊级恢复药", GenericRecoveryPotionCatalog.GetOption(38956u).Name);
-		FieldInfo? labels = typeof(FsdEngine).GetField("FarmingDungeonLabels", BindingFlags.NonPublic | BindingFlags.Static);
+		PropertyInfo? labels = typeof(FsdEngine).GetProperty("FarmingDungeonLabels", BindingFlags.NonPublic | BindingFlags.Static);
 		Assert.NotNull(labels);
 		string[] values = Assert.IsType<string[]>(labels!.GetValue(null));
 		Assert.Equal("正统优雷卡", values[3]);

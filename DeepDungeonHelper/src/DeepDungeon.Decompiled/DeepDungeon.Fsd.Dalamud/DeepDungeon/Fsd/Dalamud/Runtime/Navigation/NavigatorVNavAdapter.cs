@@ -1,36 +1,18 @@
 using System;
 using System.Numerics;
-using Dalamud.Plugin.Ipc;
 using DeepDungeon.Fsd.Dalamud.moveHelper;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 
 public sealed class NavigatorVNavAdapter : INavigator, IDisposable
 {
-	private bool _cancelPending;
-
-	private ICallGateSubscriber<float, object>? _tolerance;
+	private long _requestId;
 
 	public bool PathfindAndMoveTo(Vector3 dest, bool alignCamera)
 	{
-		try
-		{
-			if (_tolerance == null)
-			{
-				_tolerance = Service.PluginInterface.GetIpcSubscriber<float, object>("vnavmesh.Path.SetTolerance");
-			}
-			if (_tolerance.HasAction)
-			{
-				_tolerance.InvokeAction(0.1f);
-			}
-			bool flag = VNav.SimpleMove.PathfindAndMoveTo(dest, alignCamera);
-			_cancelPending |= flag;
-			return flag;
-		}
-		catch
-		{
-			return false;
-		}
+		bool started = VNav.SimpleMove.PathfindAndMoveTo(dest, alignCamera);
+		if (started) _requestId = VNav.RequestId;
+		return started;
 	}
 
 	public bool RepathTo(Vector3 dest, bool alignCamera)
@@ -41,14 +23,15 @@ public sealed class NavigatorVNavAdapter : INavigator, IDisposable
 
 	public void CancelAll()
 	{
-		if (!_cancelPending)
+		if (_requestId == 0)
 		{
 			return;
 		}
-		_cancelPending = false;
+		long id = _requestId;
+		_requestId = 0;
 		try
 		{
-			VNav.Path.Stop();
+			VNav.Cancel(id);
 		}
 		catch
 		{

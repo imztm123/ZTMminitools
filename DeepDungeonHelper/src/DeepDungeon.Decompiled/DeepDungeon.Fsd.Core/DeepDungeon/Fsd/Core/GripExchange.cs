@@ -20,15 +20,32 @@ public readonly record struct GripVendor(uint NpcId, int MenuIndex, uint ItemId,
 	private static string Normalize(string text) => string.Concat(text.Where(c =>
 		!char.IsWhiteSpace(c) && c is not ('“' or '”' or '「' or '」' or '『' or '』' or '《' or '》' or '"')));
 
-	public bool MatchesMenu(IReadOnlyList<string> labels)
+	// The client language, not the DDH display language, determines the actual dialogue.
+	private string? EnglishAction => ItemId switch
 	{
-		string expected = "制作" + Name;
+		23165 => "Forge an aetherpool grip",
+		23166 => "Forge an empyrean aetherpool grip",
+		38943 => "Synthesize an Orthos aetherpool grip",
+		47098 => "Forge an illumed aetherpool grip",
+		_ => null
+	};
+
+	public bool MatchesMenu(IReadOnlyList<string> labels, bool english = false)
+	{
+		if (english && EnglishAction == null) return false;
+		string expected = english ? Normalize(EnglishAction + ".") : "制作" + Name;
 		return MenuIndex < labels.Count && Normalize(labels[MenuIndex]) == expected
 			&& labels.Count(label => Normalize(label) == expected) == 1;
 	}
 
-	public bool MatchesPrompt(string prompt)
+	public bool MatchesPrompt(string prompt, bool english = false)
 	{
+		if (english)
+		{
+			if (EnglishAction == null) return false;
+			string gear = ItemId switch { 23166 => "empyrean ", 47098 => "illumed ", _ => "" };
+			return Normalize(prompt) == Normalize($"{EnglishAction}?※The strength of your {gear}aetherpool arm and armor will be reduced by 10.");
+		}
 		// National client CtsDdd1..4Reward. Check the item AND the exact cost.
 		string text = Normalize(prompt).Replace("(", "（").Replace(")", "）").Replace("?", "？");
 		return text.TrimEnd('。') == $"确定要制作{Name}吗？※聚魔装备（武器·盾）和聚魔装备（防具）的强化值都会减少10";

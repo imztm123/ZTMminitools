@@ -20,7 +20,7 @@ internal static class FsdIncidentDirectory
 		}
 		catch (Exception ex)
 		{
-			error = "打开异常快照目录失败：" + ex.Message;
+			error = L10n.Text("打开异常快照目录失败：", "Could not open snapshot folder: ") + ex.Message;
 			return false;
 		}
 	}

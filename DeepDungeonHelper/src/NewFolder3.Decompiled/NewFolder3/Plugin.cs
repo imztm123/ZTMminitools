@@ -129,7 +129,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			_commandDispatcher = new FsdCommandDispatcher(() => _windowCoordinator.ToggleMain(), _application.HandleCommand, _application.PrintCommandMessage, _windowCoordinator.ToggleMini);
 			_primaryRegistered = _commandManager.AddHandler(ProductIdentity.Command, new CommandInfo(OnCommand)
 			{
-				HelpMessage = "深宫引路人：/ddh 打开窗口；/ddh help 查看命令。"
+				HelpMessage = L10n.Text("深宫引路人：/ddh 打开窗口；/ddh help 查看命令。", "Deep Dungeon Helper. Use /ddh to open or /ddh help for commands.")
 			});
 			if (!_primaryRegistered)
 				pluginLog.Warning("命令 /ddh 已被占用，可从插件列表打开深宫引路人。");
@@ -284,7 +284,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 		}
 		catch (Exception ex)
 		{
-			_application.PrintCommandMessage("命令执行失败：" + ex.Message);
+			_application.PrintCommandMessage(L10n.Text("命令执行失败：", "Command failed: ") + ex.Message);
 		}
 	}
 

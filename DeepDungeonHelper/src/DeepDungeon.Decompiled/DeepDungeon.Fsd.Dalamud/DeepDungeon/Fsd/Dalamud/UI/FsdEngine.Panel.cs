@@ -59,7 +59,7 @@ internal partial class FsdEngine
 			if (page != Page.Explore && page != Page.Combined) live?.UpdateExportStatus();
 			if (page is Page.Explore or Page.Map or Page.Combined)
 			{
-				Section(page == Page.Map ? "楼层地图与特殊道具" : "当前状态");
+				Section(page == Page.Map ? L10n.Text("楼层地图与特殊道具", "Deep dungeon map and items") : L10n.Text("当前状态", "Status"));
 				var origin = ImGui.GetCursorScreenPos();
 				float available = ImGui.GetContentRegionAvail().X;
 				var edge = origin + new Vector2(available - Em, ImGui.GetFrameHeight());
@@ -71,16 +71,16 @@ internal partial class FsdEngine
 				float left = ImGui.GetCursorPosX();
 				ImGui.SetCursorPosX(left + 1.85f * Em);
 				ImGui.AlignTextToFramePadding();
-				if (!flag) ImGui.TextDisabled("当前不在深宫或独立副本内");
-				else if (ptr == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .4f, .4f, 1), "游戏事件框架暂不可用");
-				else if (ptr2 == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .6f, .2f, 1), "未检测到深宫实例");
+				if (!flag) ImGui.TextDisabled(L10n.Text("当前不在深宫或独立副本内", "Outside a deep dungeon or instance"));
+				else if (ptr == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .4f, .4f, 1), L10n.Text("游戏事件框架暂不可用", "Game event framework unavailable"));
+				else if (ptr2 == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .6f, .2f, 1), L10n.Text("未检测到深宫实例", "No deep dungeon detected"));
 				else
 				{
-					ImGui.TextColored(Light ? Rgb(0x374327) : new Vector4(.58f, .95f, .7f, 1), "已进入深层迷宫");
+					ImGui.TextColored(Light ? Rgb(0x374327) : new Vector4(.58f, .95f, .7f, 1), L10n.Text("已进入深层迷宫", "In a deep dungeon"));
 					if (_dutyState?.Floor is > 0)
 					{
 						ImGui.SameLine();
-						ImGui.TextUnformatted($"　 第 {_dutyState.Floor} 层");
+						ImGui.TextUnformatted((L10n.English ? $"   Floor {_dutyState.Floor}" : $"　 第 {_dutyState.Floor} 层"));
 					}
 				}
 				float leftEnd = ImGui.GetItemRectMax().X;
@@ -106,8 +106,8 @@ internal partial class FsdEngine
 				}
 				if (page == Page.Map)
 				{
-					Section("操作提示");
-					ImGui.TextWrapped("左键点击房间前往该处，右键查看房间详情。悬停查看道具说明，点击可用道具或魔石即可使用。");
+					Section(L10n.Text("操作提示", "Controls"));
+					ImGui.TextWrapped(L10n.Text("左键点击房间前往该处，右键查看房间详情。悬停查看道具说明，点击可用道具或魔石即可使用。", "Left-click a room to move there. Right-click for details. Hover over items for descriptions and click to use items or magicite."));
 				}
 			}
 			if (page is Page.Explore or Page.Combined) DrawExplore(running, flag, live);
@@ -133,7 +133,7 @@ internal partial class FsdEngine
 		{
 			Vector4 col = ErrorText;
 			ImU8String text4 = new ImU8String(25, 1);
-			text4.AppendLiteral("深宫界面错误：");
+			text4.AppendLiteral(L10n.Text("深宫界面错误：", "Dungeon UI error: "));
 			text4.AppendFormatted(ex.Message);
 			ImGui.TextColored(in col, text4);
 		}
@@ -146,8 +146,8 @@ internal partial class FsdEngine
 		{
 			int currentItem = (_configuration.UseBuiltInFloorMaps ? 1 : 0);
 			ImGui.BeginDisabled(running || ProgressionPauseLocked);
-			Section("地图设置");
-			DrawField("底图来源", 7);
+			Section(L10n.Text("地图设置", "Map settings"));
+			DrawField(L10n.Text("底图来源", "Map source"), 7);
 			if (ImGui.Combo("##fsdFloorMapSource", ref currentItem, FloorMapSources, FloorMapSources.Length))
 			{
 				_configuration.UseBuiltInFloorMaps = currentItem == 1;
@@ -155,7 +155,7 @@ internal partial class FsdEngine
 				FloorMapSource.Select(_configuration.UseBuiltInFloorMaps);
 			}
 			ImGui.EndDisabled();
-			ImGui.TextDisabled("探索开始后，无法切换底图来源。");
+			ImGui.TextDisabled(L10n.Text("探索开始后，无法切换底图来源。", "Cannot switch maps during a run."));
 		}
 		DrawDetailedMapSettings(running);
 	}
@@ -177,7 +177,7 @@ internal partial class FsdEngine
 		DetailedMapCatalogStatusSnapshot? detailedMapCatalogStatusSnapshot = (((flag & hasOnlineCatalogService) && _configuration.UseDetailedMap) ? new DetailedMapCatalogStatusSnapshot?(_detailedMapCatalogManager.GetStatus(enabled: true, scenarioKey)) : ((DetailedMapCatalogStatusSnapshot?)null));
 		ImGui.Spacing();
 		ImGui.BeginDisabled(!flag || !hasOnlineCatalogService || ProgressionPauseLocked);
-		if (ImGui.Checkbox("使用详细地图##fsdDetailedMap", ref v))
+		if (ImGui.Checkbox(L10n.Text("使用详细地图##fsdDetailedMap", "Detailed maps##fsdDetailedMap"), ref v))
 		{
 			_configuration.UseDetailedMap = v;
 			_configuration.Save();
@@ -191,11 +191,11 @@ internal partial class FsdEngine
 			string text;
 			if (hasOnlineCatalogService)
 			{
-				text = (_detailedMapHostOptions.ContributesAnonymousEvidence ? "深宫宝藏存在某些规律，使用这些经验以加速探索。启用该项目会下载该层级的详细地图，并上传深宫信息以共建。上传内容不含个人标识。" : "深宫宝藏存在某些规律，使用这些经验以加速探索。");
+				text = (_detailedMapHostOptions.ContributesAnonymousEvidence ? L10n.Text("深宫宝藏存在某些规律，使用这些经验以加速探索。启用该项目会下载该层级的详细地图，并上传深宫信息以共建。上传内容不含个人标识。", "Use shared patterns to find hoards faster. Downloads detailed floor maps and uploads dungeon data without personal identifiers.") : L10n.Text("深宫宝藏存在某些规律，使用这些经验以加速探索。", "Use known patterns to locate hoards faster."));
 			}
 			else
 			{
-				text = "此构建未配置详细地图服务。";
+				text = L10n.Text("此构建未配置详细地图服务。", "No map service configured for this build.");
 			}
 			ImGui.BeginTooltip();
 			ImGui.PushTextWrapPos(ImGui.GetFontSize() * 32f);
@@ -203,7 +203,7 @@ internal partial class FsdEngine
 			if (!flag)
 			{
 				ImGui.Spacing();
-				ImGui.TextDisabled("所选场景尚未发布详细地图资料版本。");
+				ImGui.TextDisabled(L10n.Text("所选场景尚未发布详细地图资料版本。", "No detailed map available for this area."));
 			}
 			ImGui.PopTextWrapPos();
 			ImGui.EndTooltip();
@@ -211,24 +211,24 @@ internal partial class FsdEngine
 		if (v && detailedMapCatalogStatusSnapshot.HasValue && detailedMapCatalogStatusSnapshot.GetValueOrDefault().RetryAvailable)
 		{
 			ImGui.SameLine();
-			if (ImGui.SmallButton("重试下载##fsdDetailedMapRetry"))
+			if (ImGui.SmallButton(L10n.Text("重试下载##fsdDetailedMapRetry", "Retry##fsdDetailedMapRetry")))
 			{
 				_detailedMapCatalogManager.RetryUpdate(enabled: true, scenarioKey, runActive);
 			}
 		}
 		if (!hasOnlineCatalogService)
 		{
-			ImGui.TextWrapped("此构建未配置详细地图服务。");
+			ImGui.TextWrapped(L10n.Text("此构建未配置详细地图服务。", "No map service configured for this build."));
 		}
 		else if (flag && _configuration.UseDetailedMap)
 		{
 			DetailedMapCatalogStatusSnapshot value = detailedMapCatalogStatusSnapshot.Value;
-			ImGui.TextDisabled((value.ReleaseId == null) ? "资料版本: 不可用" : ("数据版本: " + value.ReleaseId));
+			ImGui.TextDisabled((value.ReleaseId == null) ? L10n.Text("资料版本: 不可用", "Version unavailable") : (L10n.Text("数据版本: ", "Data version: ") + value.ReleaseId));
 			if (value.CandidateCount > 0)
 			{
 				double value2 = (double)value.KnownSuccessorCount / (double)value.CandidateCount * 100.0;
 				ImU8String text2 = new ImU8String(13, 3);
-				text2.AppendLiteral("详细宝藏数据: ");
+				text2.AppendLiteral(L10n.Text("详细宝藏数据: ", "Hoard data: "));
 				text2.AppendFormatted(value.KnownSuccessorCount);
 				text2.AppendLiteral("/");
 				text2.AppendFormatted(value.CandidateCount);

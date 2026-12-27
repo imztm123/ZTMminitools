@@ -18,12 +18,12 @@ internal partial class FsdEngine
 		{
 			if (deepDungeon == null)
 			{
-				ImGui.TextDisabled("尚未读取深层迷宫数据。");
+				ImGui.TextDisabled(L10n.Text("尚未读取深层迷宫数据。", "Waiting for deep dungeon data."));
 				return;
 			}
 			if (DutyTransitionUtil.IsBetweenAreas())
 			{
-				ImGui.TextColored(GuideTheme.WarningText, "楼层切换中，等待资料更新…");
+				ImGui.TextColored(GuideTheme.WarningText, L10n.Text("楼层切换中，等待资料更新…", "Changing floors, waiting for data…"));
 				return;
 			}
 			float globalScale = scale;
@@ -39,7 +39,7 @@ internal partial class FsdEngine
 		{
 			Vector4 col = GuideTheme.ErrorText;
 			ImU8String text = new ImU8String(8, 1);
-			text.AppendLiteral("道具面板错误: ");
+			text.AppendLiteral(L10n.Text("道具面板错误: ", "Item panel error: "));
 			text.AppendFormatted(ex.Message);
 			ImGui.TextColored(in col, text);
 		}
@@ -164,29 +164,29 @@ internal partial class FsdEngine
 				if (flag)
 				{
 					ImU8String text3 = new ImU8String(4, 1);
-					text3.AppendLiteral("数量: ");
+					text3.AppendLiteral(L10n.Text("数量: ", "Count: "));
 					text3.AppendFormatted(b);
 					ImGui.Text(text3);
 					ImU8String text4 = new ImU8String(4, 1);
-					text4.AppendLiteral("可用: ");
-					text4.AppendFormatted(deepDungeonItemInfo.IsUsable ? "是" : "否");
+					text4.AppendLiteral(L10n.Text("可用: ", "Available: "));
+					text4.AppendFormatted(deepDungeonItemInfo.IsUsable ? L10n.Text("是", "Yes") : L10n.Text("否", "No"));
 					ImGui.Text(text4);
 					ImU8String text5 = new ImU8String(4, 1);
-					text5.AppendLiteral("启用: ");
-					text5.AppendFormatted(deepDungeonItemInfo.IsActive ? "是" : "否");
+					text5.AppendLiteral(L10n.Text("启用: ", "Active: "));
+					text5.AppendFormatted(deepDungeonItemInfo.IsActive ? L10n.Text("是", "Yes") : L10n.Text("否", "No"));
 					ImGui.Text(text5);
 					if (flag5)
 					{
-						ImGui.TextColored(GuideTheme.SuccessText, "点击以使用");
+						ImGui.TextColored(GuideTheme.SuccessText, L10n.Text("点击以使用", "Click to use"));
 					}
 					else if (flag2 && !flag4)
 					{
-						ImGui.TextColored(GuideTheme.WarningText, "目前不可使用");
+						ImGui.TextColored(GuideTheme.WarningText, L10n.Text("目前不可使用", "Unavailable"));
 					}
 				}
 				else
 				{
-					ImGui.Text("未启用");
+					ImGui.Text(L10n.Text("未启用", "Disabled"));
 				}
 				ImGui.EndTooltip();
 			}
@@ -262,7 +262,7 @@ internal partial class FsdEngine
 			}
 			ImGui.BeginTooltip();
 			ImU8String text2 = new ImU8String(3, 1);
-			text2.AppendLiteral("槽位 ");
+			text2.AppendLiteral(L10n.Text("槽位 ", "Slot "));
 			text2.AppendFormatted(i + 1);
 			ImGui.Text(text2);
 			if (flag)
@@ -273,7 +273,7 @@ internal partial class FsdEngine
 					if (!flag2)
 					{
 						ImU8String text3 = new ImU8String(16, 1);
-						text3.AppendLiteral("原生图标无法加载（编号 ");
+						text3.AppendLiteral(L10n.Text("原生图标无法加载（编号 ", "Cannot load game icon (ID "));
 						text3.AppendFormatted(magiciteVisual.IconId);
 						text3.AppendLiteral("）");
 						ImGui.TextDisabled(text3);
@@ -281,24 +281,24 @@ internal partial class FsdEngine
 				}
 				else
 				{
-					ImGui.TextColored(GuideTheme.ErrorText, "官方魔石资料无法解析");
+					ImGui.TextColored(GuideTheme.ErrorText, L10n.Text("官方魔石资料无法解析", "Cannot read magicite data"));
 					ImGui.TextDisabled(magiciteVisual.ResolutionError);
 				}
 				ImU8String text4 = new ImU8String(7, 1);
-				text4.AppendLiteral("类型编号：");
+				text4.AppendLiteral(L10n.Text("类型编号：", "Type ID: "));
 				text4.AppendFormatted(b);
 				ImGui.Text(text4);
 				if (magiciteVisual.RowId != 0)
 				{
 					ImU8String text5 = new ImU8String(5, 1);
-					text5.AppendLiteral("资料列: ");
+					text5.AppendLiteral(L10n.Text("资料列: ", "Row: "));
 					text5.AppendFormatted(magiciteVisual.RowId);
 					ImGui.Text(text5);
 				}
 			}
 			else
 			{
-				ImGui.Text("无持有");
+				ImGui.Text(L10n.Text("无持有", "None"));
 			}
 			ImGui.EndTooltip();
 		}

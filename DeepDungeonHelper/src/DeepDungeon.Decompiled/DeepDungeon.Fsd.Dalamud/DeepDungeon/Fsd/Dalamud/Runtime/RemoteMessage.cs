@@ -8,47 +8,47 @@ internal enum RemoteEvent { Error, Complete, Death, Loop, Report }
 
 internal sealed record RemoteMessage(string Subject, string Text)
 {
-	internal static readonly RemoteMessage Test = new("测试消息", "远程通知测试成功。此消息由你在插件内手动触发。");
+	internal static RemoteMessage Test => new(L10n.Text("测试消息", "Test message"), L10n.Text("远程通知测试成功。此消息由你在插件内手动触发。", "Notification test successful. Sent manually from your plugin."));
 
 	// Never send raw status lines, arbitrary exception text, targets, names or log fragments.
 	private static string StopReason(string reason, string status)
 	{
 		if (status.Contains("连续 60 秒无目标") || status.Contains("floor-no-progress"))
-			return "连续 60 秒未取得有效进展";
-		if (status.Contains("灯笼") || status.Contains("传送点等待超时")) return "传送点未就绪或未找到可用出口";
-		if (status.Contains("恢复药")) return "恢复药库存不足";
-		if (status.Contains("背包")) return "背包状态异常";
-		if (status.Contains("死亡") || status.Contains("全灭") || status.Contains("player died") || status.Contains("player was dead")) return "角色死亡或队伍全灭";
-		if (status.Contains("超时")) return "等待操作超时";
+			return L10n.Text("连续 60 秒未取得有效进展", "No progress in 60 seconds");
+		if (status.Contains("灯笼") || status.Contains("传送点等待超时")) return L10n.Text("传送点未就绪或未找到可用出口", "Passage unavailable or no exit found");
+		if (status.Contains("恢复药")) return L10n.Text("恢复药库存不足", "Low potion supply");
+		if (status.Contains("背包")) return L10n.Text("背包状态异常", "Inventory error");
+		if (status.Contains("死亡") || status.Contains("全灭") || status.Contains("player died") || status.Contains("player was dead")) return L10n.Text("角色死亡或队伍全灭", "KO or party wipe");
+		if (status.Contains("超时")) return L10n.Text("等待操作超时", "Operation timed out");
 		return reason switch
 		{
-			"rotation-control-failure" => "自动输出控制失败",
-			"duty-observation-incompatible" => "副本状态读取异常",
-			"start-exception" => "启动探索时发生异常",
-			"update-exception" => "探索运行时发生异常",
-			_ => "探索流程异常，请查看游戏内提示"
+			"rotation-control-failure" => L10n.Text("自动输出控制失败", "Rotation control failed"),
+			"duty-observation-incompatible" => L10n.Text("副本状态读取异常", "Duty data unavailable"),
+			"start-exception" => L10n.Text("启动探索时发生异常", "Run could not start"),
+			"update-exception" => L10n.Text("探索运行时发生异常", "Run failed"),
+			_ => L10n.Text("探索流程异常，请查看游戏内提示", "Check the game for details")
 		};
 	}
 
 	internal static RemoteMessage Create(RemoteEvent kind, HarvestRecord? record, FsdActivitySnapshot activity,
 		uint dungeon, string reason = "", string status = "")
 	{
-		string area = record?.Area ?? FsdEngine.ResolveActivityDungeonName(dungeon) ?? "深层迷宫";
-		string place = $"探索区域：{area}\n";
+		string area = record?.Area ?? FsdEngine.ResolveActivityDungeonName(dungeon) ?? L10n.Text("深层迷宫", "Deep dungeon");
+		string place = (L10n.English ? $"Dungeon: {area}\n" : $"探索区域：{area}\n");
 		if (kind is RemoteEvent.Complete or RemoteEvent.Loop && record != null)
-			place += $"探索层段：{record.Segment}\n";
+			place += (L10n.English ? $"Floors: {record.Segment}\n" : $"探索层段：{record.Segment}\n");
 		else if (activity.HasValidFloor && activity.Floor is > 0)
-			place += $"当前楼层：第 {activity.Floor} 层\n";
+			place += (L10n.English ? $"Floor: {activity.Floor}\n" : $"当前楼层：第 {activity.Floor} 层\n");
 		string stats = record == null ? "" :
-			$"完成循环：{record.Loops} 轮\n有效时长：{record.Clock}\n获得宝藏：{record.Found} 个\n跳过宝藏：{record.Skipped} 个\n" +
-			(record.Rate == "--" ? "" : $"平均效率：{record.Rate} 个/小时\n");
+			(L10n.English ? $"Loops: {record.Loops}\nActive time: {record.Clock}\nHoards: {record.Found}\nSkipped: {record.Skipped}\n" : $"完成循环：{record.Loops} 轮\n有效时长：{record.Clock}\n获得宝藏：{record.Found} 个\n跳过宝藏：{record.Skipped} 个\n") +
+			(record.Rate == "--" ? "" : (L10n.English ? $"Rate: {record.Rate}/h\n" : $"平均效率：{record.Rate} 个/小时\n"));
 		return kind switch
 		{
-			RemoteEvent.Error => new("需要你的帮助", place + $"停止原因：{StopReason(reason, status)}\n" + stats + "探索已停止，请及时检查。"),
-			RemoteEvent.Complete => new("探索完成", place + stats + "愿你此行满载而归。"),
-			RemoteEvent.Death => new("角色死亡", place + stats + "请检查角色状态。"),
-			RemoteEvent.Loop => new("本轮探索完成", (place + stats).TrimEnd()),
-			_ => new("探索简报", (place + $"当前动作：{FsdActivityPresenter.Label(activity)}\n" + stats).TrimEnd())
+			RemoteEvent.Error => new(L10n.Text("需要你的帮助", "Help needed"), place + (L10n.English ? $"Reason: {StopReason(reason, status)}\n" : $"停止原因：{StopReason(reason, status)}\n") + stats + L10n.Text("探索已停止，请及时检查。", "Run stopped. Check the game.")),
+			RemoteEvent.Complete => new(L10n.Text("探索完成", "Run complete"), place + stats + L10n.Text("愿你此行满载而归。", "May you return laden with treasure.")),
+			RemoteEvent.Death => new(L10n.Text("角色死亡", "KO"), place + stats + L10n.Text("请检查角色状态。", "Check your character.")),
+			RemoteEvent.Loop => new(L10n.Text("本轮探索完成", "Loop complete"), (place + stats).TrimEnd()),
+			_ => new(L10n.Text("探索简报", "Run report"), (place + (L10n.English ? $"Action: {FsdActivityPresenter.Label(activity)}\n" : $"当前动作：{FsdActivityPresenter.Label(activity)}\n") + stats).TrimEnd())
 		};
 	}
 }

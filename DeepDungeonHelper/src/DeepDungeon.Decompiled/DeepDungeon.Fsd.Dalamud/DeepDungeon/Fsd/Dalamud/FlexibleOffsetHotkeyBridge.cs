@@ -15,8 +15,8 @@ public static class FlexibleOffsetHotkeyBridge
 			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
 		}
 		string statusText = enabled
-			? "[深宫引路人] 灵活动态偏移：已开启"
-			: "[深宫引路人] 灵活动态偏移：已关闭（锁定当前偏移）";
+			? L10n.Text("[深宫引路人] 灵活动态偏移：已开启", "[DDH] Dynamic offset on")
+			: L10n.Text("[深宫引路人] 灵活动态偏移：已关闭（锁定当前偏移）", "[DDH] Dynamic offset off (height locked)");
 		Service.Log?.Info(statusText);
 		try
 		{

@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using DeepDungeon.Fsd.Dalamud.Actions;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Runtime;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -63,20 +63,64 @@ internal sealed class AutoFoodHelper
 
 	internal void Dispatched(long now) => _retryAt = now + 15000;
 
-	internal bool Update(FsdSettings settings, in DeepDungeonStateSnapshot state)
+	internal string Status { get; private set; } = "";
+	private bool Wait(string reason)
+	{
+		Status = reason;
+		return false;
+	}
+
+	internal static bool Matches(uint selectedId, bool selectedHq, uint slotId, bool slotHq, int count)
+		=> selectedId != 0 && selectedId == slotId && selectedHq == slotHq && count > 0;
+
+	// Food is an inventory interaction. Resolve the exact bag and slot again on the game thread.
+	// Never use the cached menu choice as a slot reference or infer success from the native return.
+	private unsafe bool UseFromBag(uint id, bool hq, long now)
+	{
+		var inventory = InventoryManager.Instance();
+		var agent = AgentInventoryContext.Instance();
+		var actions = ActionManager.Instance();
+		if (inventory == null || agent == null || actions == null)
+			return Wait(L10n.Text("等待背包就绪", "Waiting for inventory"));
+		if (actions->AnimationLock > 0.05f)
+			return Wait(L10n.Text("等待动作后摇结束", "Waiting for animation lock"));
+		for (int i = 0; i < 4; i++)
+		{
+			var type = (InventoryType)((int)InventoryType.Inventory1 + i);
+			var bag = inventory->GetInventoryContainer(type);
+			if (bag == null || !bag->IsLoaded)
+				return Wait(L10n.Text("等待背包加载", "Loading inventory"));
+			for (int j = 0; j < bag->Size; ++j)
+			{
+				var slot = bag->GetInventorySlot(j);
+				if (slot == null || slot->IsSymbolic || slot->ItemId != id || slot->IsCollectable()
+					|| !Matches(id, hq, slot->ItemId, slot->IsHighQuality(), slot->Quantity)) continue;
+
+				Dispatched(now);
+				agent->UseItem(slot->GetItemId(), type, (uint)j, 0);
+				Status = L10n.Text("已请求使用食物，等待进食效果", "Food requested. Waiting for Well Fed");
+				return true;
+			}
+		}
+		return Wait(L10n.Text("未找到所选品质的食物", "Selected quality out of stock"));
+	}
+
+	internal bool Update(FsdSettings settings, in DeepDungeonStateSnapshot state, bool priorityAction = false)
 	{
 		long now = Environment.TickCount64;
 		uint id = settings.FoodItemId;
 		if (!settings.AutoUseFood || id == 0 || now < _checkAt) return false;
-		_checkAt = now + 1000;
+		_checkAt = now + 500;
 		if (!state.IsValid || !state.IsInDuty || state.IsTransitioning || !DeepDungeonHelper.IsInDeepDungeon() ||
-			MechanicExecutionState.ActionsBlocked || GenericRecoveryPotionHelper.IsBlockedState() ||
-			Service.LocalPlayer is not { IsDead: false, MaxHp: > 0, IsCasting: false } player) return false;
-		bool hq = settings.FoodIsHq;
-		if (!CanEat(now, player.StatusList.Any(s => s.StatusId == WellFed)) || Name(id) == null ||
-			!DeepDungeonLootTracker.TryGetItemCount(id, hq, out int count, out _) || count <= 0 ||
-			!FsdItemExecutor.IsItemReady(id, hq) || !FsdItemExecutor.UseItem(id, hq)) return false;
-		Dispatched(now);
-		return true;
+			Service.LocalPlayer is not { IsDead: false, MaxHp: > 0 } player)
+			return Wait(L10n.Text("等待进入深宫", "Waiting for dungeon entry"));
+		bool fed = player.StatusList.Any(s => s.StatusId == WellFed);
+		if (!CanEat(now, fed)) return Wait(fed ? L10n.Text("已有进食效果", "Well Fed active") : L10n.Text("等待进食效果生效", "Waiting for Well Fed"));
+		if (priorityAction) return Wait(L10n.Text("等待恢复药或副本道具交互结束", "Waiting for potion or duty interaction"));
+		if (MechanicExecutionState.ActionsBlocked) return Wait(L10n.Text("等待机制操作结束", "Waiting for mechanics"));
+		if (GenericRecoveryPotionHelper.IsBlockedState() || player.IsCasting)
+			return Wait(L10n.Text("等待施法或过场结束", "Waiting for cast or cutscene"));
+		if (Name(id) == null) return Wait(L10n.Text("请选择有效食物", "Choose valid food"));
+		return UseFromBag(id, settings.FoodIsHq, now);
 	}
 }
