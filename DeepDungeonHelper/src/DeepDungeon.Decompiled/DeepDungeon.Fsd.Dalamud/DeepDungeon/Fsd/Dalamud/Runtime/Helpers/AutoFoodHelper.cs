@@ -105,7 +105,16 @@ internal sealed class AutoFoodHelper
 		return Wait(L10n.Text("未找到所选品质的食物", "Selected quality out of stock"));
 	}
 
-	internal bool Update(FsdSettings settings, in DeepDungeonStateSnapshot state, bool priorityAction = false)
+	// Sprint yields for the entire chest objective. Food only needs the short commit window.
+	internal static string DelayReason(bool dutyBusy, bool recoveryDispatched, bool interactionProtected)
+	{
+		if (dutyBusy) return L10n.Text("等待副本切换结束", "Waiting for duty transition");
+		if (recoveryDispatched) return L10n.Text("等待恢复药使用结束", "Waiting for potion use");
+		if (interactionProtected) return L10n.Text("等待开箱或副本道具交互结束", "Waiting for coffer or duty item interaction");
+		return "";
+	}
+
+	internal bool Update(FsdSettings settings, in DeepDungeonStateSnapshot state, string delayReason)
 	{
 		long now = Environment.TickCount64;
 		uint id = settings.FoodItemId;
@@ -116,7 +125,7 @@ internal sealed class AutoFoodHelper
 			return Wait(L10n.Text("等待进入深宫", "Waiting for dungeon entry"));
 		bool fed = player.StatusList.Any(s => s.StatusId == WellFed);
 		if (!CanEat(now, fed)) return Wait(fed ? L10n.Text("已有进食效果", "Well Fed active") : L10n.Text("等待进食效果生效", "Waiting for Well Fed"));
-		if (priorityAction) return Wait(L10n.Text("等待恢复药或副本道具交互结束", "Waiting for potion or duty interaction"));
+		if (delayReason.Length != 0) return Wait(delayReason);
 		if (MechanicExecutionState.ActionsBlocked) return Wait(L10n.Text("等待机制操作结束", "Waiting for mechanics"));
 		if (GenericRecoveryPotionHelper.IsBlockedState() || player.IsCasting)
 			return Wait(L10n.Text("等待施法或过场结束", "Waiting for cast or cutscene"));

@@ -15,7 +15,15 @@ public static class VNav
 	internal static void Cancel(long id) => Router.Cancel(id);
 	internal static void Tick() => Router.Tick();
 	internal static void Reset() => Router.Reset();
-	internal static string Preferred => Router.Preferred;
+	internal static (string Name, bool External, string Reason) Inspect()
+	{
+		var provider = Router.PreferredDriver;
+		if (provider == Navex) return (provider.Name, true, "");
+		string reason = Router.RetryingNavex
+			? L10n.Text("Navex 上次寻路失败，稍后自动重试。", "Navex failed to route. Retrying shortly.")
+			: Navex.Probe().Message;
+		return (provider.Name, provider is MeshDriver, reason);
+	}
 	internal static Vector3? NearestGround(Vector3 point)
 	{
 		try { return Navex.Nearest(point); } catch { return null; }

@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
@@ -10,29 +9,60 @@ using PlanInfo = (int State, int PathStatus, int Step, int Total, int Action, Sy
 
 namespace DeepDungeon.Fsd.Dalamud.moveHelper;
 
+internal enum NavexState { Absent, GroundLoading, MissingIpc, IpcError, Ready }
+
+internal readonly record struct NavexProbe(NavexState State, string Detail = "")
+{
+	internal bool Ready => State == NavexState.Ready;
+
+	// The installed-plugin list can lag a reload. A vnavmesh-only installation may
+	// also provide the Navex namespace, so leave that case to the mesh driver.
+	internal static NavexProbe Evaluate(bool listed, bool meshOnly, bool? ground, bool move,
+		bool current, bool info, bool release, bool cancel)
+	{
+		if (meshOnly || (!listed && ground == null)) return new(NavexState.Absent);
+		if (ground == null) return new(NavexState.MissingIpc, "Nav.IsGroundReady");
+		if (!move) return new(NavexState.MissingIpc, "Move.To");
+		if (!current) return new(NavexState.MissingIpc, "Move.CurrentPlanID");
+		if (!info) return new(NavexState.MissingIpc, "Plan.GetInfo");
+		if (!release && !cancel) return new(NavexState.MissingIpc, "Plan.Release / Plan.Cancel");
+		return new(ground.Value ? NavexState.Ready : NavexState.GroundLoading);
+	}
+
+	internal string Message => State switch
+	{
+		NavexState.MissingIpc => L10n.Text(
+			$"Navex 已加载，但缺少接口 {Detail}。若刚切换导航插件，请只启用 Navex 并重启游戏。",
+			$"Navex loaded but {Detail} is missing. After switching providers, enable only Navex and restart the game."),
+		NavexState.GroundLoading => L10n.Text("Navex 地面网格尚未就绪。", "Navex ground mesh is not ready."),
+		NavexState.IpcError => L10n.Text($"Navex 接口调用失败（{Detail}）。", $"Navex IPC failed ({Detail})."),
+		_ => ""
+	};
+}
+
 // Navex 1.0.5.0 PluginIPC: Move.To returns a plan handle, not a success flag.
 internal sealed class NavexDriver : IRouteDriver
 {
 	private ulong _plan;
 	private long _checkAt;
-	private bool _loaded;
+	private bool _listed, _meshOnly;
 	public string Name => "Navex";
 	private static global::Dalamud.Plugin.IDalamudPluginInterface Api => Service.PluginInterface;
 
-	// Some vnavmesh forks advertise a Navex compatibility namespace. Do not try them twice.
-	private bool Loaded
+	private void RefreshProviders()
 	{
-		get
+		long now = Environment.TickCount64;
+		if (now < _checkAt) return;
+		_checkAt = now + 1000;
+		bool mesh = false, navex = false;
+		foreach (var plugin in Api.InstalledPlugins)
 		{
-			long now = Environment.TickCount64;
-			if (now >= _checkAt)
-			{
-				_checkAt = now + 1000;
-				_loaded = Api.InstalledPlugins.Any(p => p.IsLoaded &&
-					string.Equals(p.InternalName, "Navex", StringComparison.OrdinalIgnoreCase));
-			}
-			return _loaded;
+			if (!plugin.IsLoaded) continue;
+			if (string.Equals(plugin.InternalName, "Navex", StringComparison.OrdinalIgnoreCase)) navex = true;
+			if (string.Equals(plugin.InternalName, "vnavmesh", StringComparison.OrdinalIgnoreCase)) mesh = true;
 		}
+		_listed = navex;
+		_meshOnly = mesh && !navex;
 	}
 
 	private static ulong Current()
@@ -41,15 +71,35 @@ internal sealed class NavexDriver : IRouteDriver
 		return channel.HasFunction ? channel.InvokeFunc() : 0;
 	}
 
-	public bool Ready => Loaded && Api.GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady").InvokeFunc()
-		&& Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To").HasFunction
-		&& Api.GetIpcSubscriber<ulong>("Navex.Move.CurrentPlanID").HasFunction
-		&& Api.GetIpcSubscriber<ulong, PlanInfo>("Navex.Plan.GetInfo").HasFunction
-		&& Api.GetIpcSubscriber<ulong, object>("Navex.Plan.Release").HasAction;
+	internal NavexProbe Probe()
+	{
+		try
+		{
+			RefreshProviders();
+			if (_meshOnly) return new(NavexState.Absent);
+			var ground = Api.GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady");
+			bool? ready = ground.HasFunction ? ground.InvokeFunc() : null;
+			if (ready == null)
+			{
+				var all = Api.GetIpcSubscriber<bool>("Navex.Nav.IsReady");
+				if (all.HasFunction && all.InvokeFunc()) ready = true;
+			}
+			if (!_listed && ready == null) return new(NavexState.Absent);
+			return NavexProbe.Evaluate(_listed, _meshOnly, ready,
+				Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To").HasFunction,
+				Api.GetIpcSubscriber<ulong>("Navex.Move.CurrentPlanID").HasFunction,
+				Api.GetIpcSubscriber<ulong, PlanInfo>("Navex.Plan.GetInfo").HasFunction,
+				Api.GetIpcSubscriber<ulong, object>("Navex.Plan.Release").HasAction,
+				Api.GetIpcSubscriber<ulong, bool>("Navex.Plan.Cancel").HasFunction);
+		}
+		catch (Exception ex) { return new(NavexState.IpcError, ex.GetType().Name); }
+	}
+
+	public bool Ready => Probe().Ready;
 
 	public bool Busy
 	{
-		get { try { return Loaded && Current() != 0; } catch { return false; } }
+		get { try { RefreshProviders(); return !_meshOnly && Current() != 0; } catch { return false; } }
 	}
 
 	public bool Start(Vector3 destination, bool fly)
@@ -84,7 +134,9 @@ internal sealed class NavexDriver : IRouteDriver
 		// Release only our plan. Unlike a global stop this cannot interrupt another plugin's route.
 		if (_plan != 0 && Current() == _plan)
 		{
-			Api.GetIpcSubscriber<ulong, object>("Navex.Plan.Release").InvokeAction(_plan);
+			var release = Api.GetIpcSubscriber<ulong, object>("Navex.Plan.Release");
+			if (release.HasAction) release.InvokeAction(_plan);
+			else Api.GetIpcSubscriber<ulong, bool>("Navex.Plan.Cancel").InvokeFunc(_plan);
 			if (Current() == _plan) return false;
 		}
 		_plan = 0;
@@ -93,7 +145,7 @@ internal sealed class NavexDriver : IRouteDriver
 
 	internal Vector3? Nearest(Vector3 point)
 	{
-		if (!Loaded || !Api.GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady").InvokeFunc()) return null;
+		if (!Ready) return null;
 		return Api.GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint")
 			.InvokeFunc(point, new Vector3(0.25f, 4f, 0.25f));
 	}

@@ -35,8 +35,10 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 	internal int Remaining { get; private set; }
 	internal RouteState State { get; private set; }
 	internal bool Active => _owner != null;
-	internal string Preferred => _owner?.Name ?? (Available(navex) ? navex.Name : Available(mesh) ? mesh.Name : direct.Name);
-	internal bool ExternalReady => Active || Available(navex) || Available(mesh);
+	internal IRouteDriver PreferredDriver => _owner ?? (Available(navex) ? navex : Available(mesh) ? mesh : direct);
+	internal string Preferred => PreferredDriver.Name;
+	internal bool RetryingNavex => _owner == null && clock() < _retryNavex;
+	internal bool ExternalReady => PreferredDriver != direct;
 
 	private bool Available(IRouteDriver driver)
 	{

@@ -3,7 +3,7 @@
   "Name": "DeepDungeonHelper（深宫引路人国际服版）",
   "Punchline": "Deep dungeon exploration assistant. Experimental global build.",
   "InternalName": "DeepDungeonHelper",
-  "AssemblyVersion": "1.0.3.1",
+  "AssemblyVersion": "1.0.3.2",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
   "LoadRequiredState": 0,

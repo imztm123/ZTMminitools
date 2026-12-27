@@ -1,3 +1,8 @@
+using System.Numerics;
+using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Dalamud;
+using DeepDungeon.Fsd.Dalamud.Coord;
+using DeepDungeon.Fsd.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using Xunit;
 
@@ -25,6 +30,20 @@ public class AutoFoodTests
 		Assert.False(food.CanEat(14999, false));
 		Assert.True(food.CanEat(15000, false));
 		Assert.False(food.CanEat(15000, true));
+	}
+
+	[Fact]
+	public void ChestRouteBlocksSprintButFoodWaitsOnlyForInteraction()
+	{
+		var op = new OpenChestOp(new ChestInteractionTarget(new Vector3(54.7f, 0, 0), FloorChestKind.Banded));
+		Assert.NotNull(op.ActiveChestAttempt);
+		Assert.True(SprintPriorityEvaluator.HasFloorPriority(new FloorItemUseSession(), new PendingIntuitionState(),
+			null, op.ActiveChestAttempt, false, 1, false, DateTime.UtcNow));
+		Assert.Empty(AutoFoodHelper.DelayReason(false, false, op.ProtectsCommit));
+		op.ActiveChestAttempt!.InteractionStartedAtUtc = DateTime.UtcNow;
+		Assert.NotEmpty(AutoFoodHelper.DelayReason(false, false, op.ProtectsCommit));
+		Assert.NotEmpty(AutoFoodHelper.DelayReason(false, true, false));
+		Assert.NotEmpty(AutoFoodHelper.DelayReason(true, false, false));
 	}
 
 	[Fact]

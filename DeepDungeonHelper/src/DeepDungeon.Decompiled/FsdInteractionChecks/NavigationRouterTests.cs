@@ -30,6 +30,38 @@ public class NavigationRouterTests
 	private readonly NavigationRouter router;
 	public NavigationRouterTests() => router = new(navex, mesh, direct, () => now, _ => { });
 
+	[Fact]
+	public void LoadedPluginAndMissingIpcAreDistinctFromGroundLoading()
+	{
+		var missing = NavexProbe.Evaluate(true, false, null, false, false, false, false, false);
+		Assert.Equal(NavexState.MissingIpc, missing.State);
+		Assert.Contains("Nav.IsGroundReady", missing.Message);
+		Assert.Equal(NavexState.GroundLoading, NavexProbe.Evaluate(true, false, false, true, true, true, true, true).State);
+		Assert.Equal(NavexState.Absent, NavexProbe.Evaluate(false, false, null, false, false, false, false, false).State);
+	}
+
+	[Fact]
+	public void LiveIpcCanRecoverBeforePluginListButDoesNotDoubleCountVnavCompatibility()
+	{
+		Assert.True(NavexProbe.Evaluate(false, false, true, true, true, true, true, true).Ready);
+		Assert.False(NavexProbe.Evaluate(false, true, true, true, true, true, true, true).Ready);
+		Assert.True(NavexProbe.Evaluate(true, false, true, true, true, true, false, true).Ready);
+		Assert.False(NavexProbe.Evaluate(true, false, true, true, true, true, false, false).Ready);
+		Assert.False(NavexProbe.Evaluate(true, false, true, false, true, true, true, true).Ready);
+	}
+
+	[Fact]
+	public void DirectRouteDoesNotReportAnExternalMeshAsReady()
+	{
+		navex.Ready = mesh.Ready = false;
+		Assert.True(router.Start(Vector3.One, false));
+		Assert.False(router.ExternalReady);
+		router.Stop();
+		navex.Ready = true;
+		Assert.True(router.ExternalReady);
+		Assert.Equal("Navex", router.Preferred);
+	}
+
 	[Theory]
 	[InlineData(true, true, "Navex")]
 	[InlineData(true, false, "Navex")]

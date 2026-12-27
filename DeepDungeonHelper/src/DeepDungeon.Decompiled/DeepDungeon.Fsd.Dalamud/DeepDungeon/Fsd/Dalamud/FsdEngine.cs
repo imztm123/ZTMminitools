@@ -1715,16 +1715,19 @@ internal partial class FsdEngine : IDisposable
 		}
 		UpdateBridgeLeaveDuty(framework);
 		UpdateBridgeDeleteSaveSlot(framework);
-		bool priorityOperationActive = recoveryDispatched
-			|| (_ddHost?.HasPriorityOperation ?? false)
-			|| _bridgeLeaveDutyFlow != null
-			|| _bridgeDeleteSaveFlow != null;
+		bool bridgeBusy = _bridgeLeaveDutyFlow != null || _bridgeDeleteSaveFlow != null;
+		bool priorityOperationActive = recoveryDispatched || (_ddHost?.HasPriorityOperation ?? false) || bridgeBusy;
 		try
 		{
 			if (_currentInDeepDungeon && _configuration.AutoUseFood)
 			{
 				string before = _food.Status;
-				bool requested = _food.Update(_configuration, in _currentDeepDungeonState, priorityOperationActive || !flag);
+				// A selected chest can be many rooms away. Protect only an actual interaction,
+				// an in-flight dungeon item, a potion or a duty transition, not the whole route.
+				string delay = AutoFoodHelper.DelayReason(
+					!flag || bridgeBusy || _ddHost?.IsLeavingDuty == true,
+					recoveryDispatched, _ddHost?.FloorController.ForceMovementInteractionProtected == true);
+				bool requested = _food.Update(_configuration, in _currentDeepDungeonState, delay);
 				priorityOperationActive |= requested;
 				if (requested || before != _food.Status)
 				{

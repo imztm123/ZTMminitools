@@ -31,6 +31,7 @@ internal partial class FsdEngine
 		DrawCompanions(true);
 	}
 
+	private string _navigationReason = "";
 	private string _navigationLabel = L10n.Text("原生直线", "Direct");
 
 	private void DrawCompanions(bool includeStock)
@@ -75,6 +76,7 @@ internal partial class FsdEngine
 			ImGui.TextUnformatted(_vnavReady ? L10n.Text("就绪", "Ready") : L10n.Text("备用", "Backup"));
 			ImGui.EndTable();
 		}
+		if (_navigationReason.Length != 0) ImGui.TextWrapped(_navigationReason);
 		ImGui.Spacing();
 		ImGui.Separator();
 		ImGui.Spacing();
@@ -144,12 +146,15 @@ internal partial class FsdEngine
 		}
 		try
 		{
-			_vnavReady = VNav.NavmeshReady();
-			_navigationLabel = VNav.Preferred;
+			string previous = _navigationReason;
+			(_navigationLabel, _vnavReady, _navigationReason) = VNav.Inspect();
+			if (previous != _navigationReason)
+				Service.Log.Debug($"[DDH/Nav] provider={_navigationLabel} reason={_navigationReason}");
 		}
 		catch
 		{
 			_vnavReady = false;
+			_navigationReason = L10n.Text("无法读取导航插件状态。", "Could not read navigation status.");
 		}
 		try
 		{

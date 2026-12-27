@@ -419,7 +419,13 @@ internal partial class FsdEngine
 		}
 		if (!_vnavReady)
 		{
-			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.78f, 0.35f, 1f), FsdStartupPolicy.VNavReminder);
+			ImGui.PushTextWrapPos(0);
+			try
+			{
+				ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.78f, 0.35f, 1f),
+					_navigationReason.Length == 0 ? FsdStartupPolicy.VNavReminder : _navigationReason + L10n.Text(" 副本外尝试直线移动。", " Direct movement outside duties."));
+			}
+			finally { ImGui.PopTextWrapPos(); }
 		}
 		if (!string.IsNullOrEmpty(_runLogExportNotice))
 		{

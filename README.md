@@ -24,9 +24,12 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 当前版本：v1.0.3.0
-- 发布包：[DeepDungeonHelper/DeepDungeonHelper-v1.0.3.0.zip](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.0.zip)
+- 国服当前版本为 v1.0.3.1
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.1.zip)
+- [国际服英文客户端测试版 v1.0.3.2](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- 两版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-27
+- **1.0.3.1 国服更新** 支持 Navex 优先导航、中英文切换和 Discord Webhook 通知。修复开箱寻路期间长时间不进食的问题。[更新说明](DeepDungeonHelper/README.md#1031-更新)
 - **1.0.3.0 更新** 新增组队登顶、组队挖宝、登顶速刷、四宫强化／陶片、自动兑换聚魔柄、自动进食及恢复药库存提醒。新增探索结算与历史记录、桌面悬浮窗、微信远程通知。优化组队同步、传送点、战斗选怪、偏移与主题显示。 [完整公告](DeepDungeonHelper/README.md#1030-更新)
 - 1.0.2.9 更新：四宫新增仇恨目标优先级。已进入自身仇恨列表的怪物中，优先处理秒杀及条件即死怪，其次处理远程怪，同类优先剩余血量最低的目标。没有符合条件的目标时按原流程清怪。保留原有主动拉怪限制与首领机制。
 - 1.0.2.8 更新：修复开箱清怪后角色远离宝箱、长时间停在“确认开箱条件”的问题。脱战后重新接近宝箱，连续回箱失败或长时间无进展时结束本次开箱，战斗和机制接管期间暂停计时。
