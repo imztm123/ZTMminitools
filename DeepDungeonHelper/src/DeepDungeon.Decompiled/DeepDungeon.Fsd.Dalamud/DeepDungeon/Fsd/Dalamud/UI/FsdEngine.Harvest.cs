@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Dalamud.Runtime;
@@ -23,7 +24,7 @@ internal partial class FsdEngine
 		_historyPage = 0;
 		_confirmClear = false;
 		if (!_history.Save(record)) Service.Log.Warning("[DDH] " + _history.Error);
-		if (record.Result == "已完成" && _configuration.ShowRunSummary && _configuration.AutoShowRunSummary &&
+		if ((record.Result == "已完成" || record.Climb != null) && _configuration.ShowRunSummary && _configuration.AutoShowRunSummary &&
 			(!_configuration.SuppressBackgroundSummary || Win32WindowFlasher.GameInForeground()))
 			OpenHarvest(record);
 	}
@@ -49,12 +50,12 @@ internal partial class FsdEngine
 		bool automatic = s.AutoShowRunSummary;
 		if (ImGui.RadioButton(L10n.Text("完成后自动显示", "Show on completion"), automatic)) { s.AutoShowRunSummary = true; s.Save(); }
 		ImGui.SameLine();
-		if (ImGui.RadioButton(L10n.Text("仅点击收获统计时显示", "Only when clicking Run stats"), !automatic)) { s.AutoShowRunSummary = false; s.Save(); }
+		if (ImGui.RadioButton(L10n.Text("仅手动查看结算", "Only when clicking Run stats"), !automatic)) { s.AutoShowRunSummary = false; s.Save(); }
 		ImGui.BeginDisabled(!s.AutoShowRunSummary);
 		bool quiet = s.SuppressBackgroundSummary;
 		if (ImGui.Checkbox(L10n.Text("后台运行时不自动弹出", "Keep hidden in the background"), ref quiet)) { s.SuppressBackgroundSummary = quiet; s.Save(); }
 		ImGui.EndDisabled();
-		ImGui.TextWrapped(L10n.Text("在「探索」页点击「收获统计」可查看本次或最近一次结算。探索记录独立保存在本地。", "Click Run stats on the Run tab for your current or latest summary. History is stored locally."));
+		ImGui.TextWrapped(L10n.Text("挖宝显示收获统计，其他模式显示探索战绩。可在「探索」页手动查看。探索记录独立保存在本地。", "Click Run stats on the Run tab for your current or latest summary. History is stored locally."));
 	}
 
 	private void DrawHarvestHistory()
@@ -93,7 +94,11 @@ internal partial class FsdEngine
 					ImGui.TextUnformatted(r.Area + " " + r.Segment);
 					if (ImGui.IsItemHovered()) ImGui.SetTooltip((L10n.English ? $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} loops · {r.Incidents} errors" : $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} 轮 · 异常 {r.Incidents} 次"));
 					ImGui.TableSetColumnIndex(2);
-					ImGui.TextUnformatted(r.ModeLabel);
+					if (r.Climb != null && _configuration.ShowRunSummary)
+                {
+                    if (ImGui.Selectable(r.ModeLabel + "##battle" + i)) OpenHarvest(r);
+                }
+                else ImGui.TextUnformatted(r.ModeLabel);
 					if (ImGui.IsItemHovered()) ImGui.SetTooltip(r.ModeLabel);
 					ImGui.TableSetColumnIndex(3);
 					ImGui.TextUnformatted(r.Clock);
@@ -200,20 +205,21 @@ internal partial class FsdEngine
 
 	internal void DrawRunSummary()
 	{
+		DrawPartyMonitor();
 		if (_summary is not { } r || !_configuration.ShowRunSummary) return;
 		if (r.Result == "探索中" && _ddHost?.HarvestSnapshot("探索中") is { } live) r = live;
 		using var colors = new GuideTheme.ColorScope();
 		using var theme = new GuideTheme.Scope();
 		var viewport = ImGui.GetMainViewport();
 		ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * .5f, ImGuiCond.Appearing, new Vector2(.5f));
-		ImGui.SetNextWindowSize(new Vector2(Em * 26, 0), ImGuiCond.Always);
+		ImGui.SetNextWindowSize(new Vector2(Em * (r.Climb == null ? 26 : 30), 0), ImGuiCond.Always);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(1.3f, .85f) * Em);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, Light ? 0f : Em * .55f);
 		try
 		{
 			if (!ImGui.Begin(L10n.Text("探索结算###DDHHarvest", "Run summary###DDHHarvest"), ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize |
 				ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.AlwaysAutoResize)) return;
-			DrawHarvestEmblem();
+			if (r.Climb == null) DrawHarvestEmblem();
 			Ornament(r.Result == "已完成" ? L10n.Text("探 索 完 成", "Run complete") : r.Result == "探索中" ? L10n.Text("探 索 进 度", "In progress") : L10n.Text("探 索 结 算", "Run summary"), true);
 			ImGui.Spacing();
 			void Row(string key, string value, bool highlight = false)
@@ -228,9 +234,27 @@ internal partial class FsdEngine
 			Row(L10n.Text("有效时长", "Active time"), r.Clock);
 			Row(L10n.Text("完成循环", "Loops"), (L10n.English ? $"{r.Loops}" : $"{r.Loops} 次"));
 			ImGui.Separator();
-			Row(L10n.Text("获得宝藏", "Hoards"), (L10n.English ? $"{r.Found}" : $"{r.Found} 个"), true);
+			if (r.Climb is { } climb)
+        {
+            var job = climb.Attempts.LastOrDefault()?.Job ?? 0;
+            Row(L10n.Text("职业 · 楼层","Job · Floor"), $"{JobLabel(job)}   {climb.Floor} / {climb.Target}",true);
+            Row(L10n.Text("平均每层","Per floor"),Elapsed(climb.Average(r.Ticks)));
+            if (r.Result == "探索中") Row(climb.Mode is 4 or 6 or 8 && climb.Target == (r.Dungeon == 1 ? 200 : 100)
+                        ? L10n.Text("预计登顶还需","Time to summit") : L10n.Text("预计剩余时间","Remaining"),Elapsed(climb.Estimate(r.Ticks)));
+            Row(L10n.Text("击杀 · 开箱","Kills · Coffers"),$"{climb.Kills}  /  {climb.Chests}");
+            Row(L10n.Text("魔陶器 · 恢复药","Items · Potions"),$"{climb.Items}  /  {climb.Potions}");
+            Row(L10n.Text("触发陷阱 · 重生","Traps · Raises"),$"{climb.Traps}  /  {climb.Raises}");
+            ImGui.Separator();
+            var attempts = PastAttempts(r.Dungeon, climb.Mode).Where(a => a.Job == job).ToArray();
+            Row(L10n.Text("个人最佳楼层","Personal best"),Math.Max(attempts.Select(a=>a.Best).DefaultIfEmpty().Max(),climb.Floor).ToString(),true);
+            Row(L10n.Text("最快登顶","Fastest summit"),Fastest(attempts));
+        }
+        else
+        {
+        Row(L10n.Text("获得宝藏", "Hoards"), (L10n.English ? $"{r.Found}" : $"{r.Found} 个"), true);
 			Row(L10n.Text("跳过宝藏", "Skipped"), (L10n.English ? $"{r.Skipped}" : $"{r.Skipped} 个"));
 			Row(L10n.Text("平均效率", "Rate"), r.Rate == "--" ? L10n.Text("不足 2 分钟", "Under 2 min") : r.Rate + L10n.Text(" 个/小时", " / hour"), true);
+			}
 			if (r.Incidents > 0) Row(L10n.Text("异常记录", "Errors"), (L10n.English ? $"{r.Incidents}" : $"{r.Incidents} 次"));
 			if (r.Result is not ("已完成" or "探索中")) Row(L10n.Text("结束状态", "Outcome"), r.Outcome);
 			ImGui.Spacing();

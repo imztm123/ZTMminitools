@@ -11,7 +11,8 @@ public enum EurekaOrthosStonePurpose
 	None,
 	BossDemiclone,
 	SilverChestOvercap,
-	SpeedLevelingDemiclone
+	SpeedLevelingDemiclone,
+    ConfiguredDemiclone
 }
 
 public static class EurekaOrthosPolicy
@@ -97,7 +98,7 @@ public static class EurekaOrthosPolicy
 			// regular use and silver-chest overcap relief are both disabled.
 			return purpose == EurekaOrthosStonePurpose.BossDemiclone && IsDemicloneTypeId(stoneId);
 		}
-		return IsDemicloneTypeId(stoneId) && (purpose == EurekaOrthosStonePurpose.BossDemiclone || purpose == EurekaOrthosStonePurpose.SilverChestOvercap || (purpose == EurekaOrthosStonePurpose.SpeedLevelingDemiclone && mode == FarmingMode.SpeedLeveling));
+		return IsDemicloneTypeId(stoneId) && (purpose == EurekaOrthosStonePurpose.BossDemiclone || purpose == EurekaOrthosStonePurpose.SilverChestOvercap || purpose == EurekaOrthosStonePurpose.ConfiguredDemiclone || (purpose == EurekaOrthosStonePurpose.SpeedLevelingDemiclone && mode == FarmingMode.SpeedLeveling));
 	}
 
 	public static byte SelectSpeedLevelingDemiclone(uint dungeonId, ReadOnlySpan<byte> magicite, byte banId, bool anyDemicloneConfirmed, bool hasPending, bool friendlyDemiclonePresent, Func<byte, bool> isBlockedForFloor)

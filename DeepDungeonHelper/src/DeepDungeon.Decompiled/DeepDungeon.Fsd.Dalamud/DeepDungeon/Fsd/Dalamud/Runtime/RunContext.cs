@@ -44,6 +44,7 @@ public sealed class RunContext : IDisposable
 
 	internal readonly FsdChestInteraction ChestInteraction;
 
+	internal ExpeditionMetrics? Metrics;
 	internal FarmingPlan? FarmingPlan;
 
 	internal Action<string, object>? RecordDiagnostic;
@@ -86,7 +87,35 @@ public sealed class RunContext : IDisposable
 
 	internal RunKnowledge Knowledge { get; } = new RunKnowledge();
 
-	internal ulong? ClearingTargetId { get; set; }
+	private ulong? _clearingTargetId;
+    private int _hoardBlockerFloor;
+    internal ulong? ClearingTargetId
+    {
+        get => _clearingTargetId;
+        set { _clearingTargetId = value; _hoardBlockerFloor = 0; }
+    }
+
+    internal bool HasHoardBlocker => _hoardBlockerFloor > 0 && _hoardBlockerFloor == Duty.Floor &&
+        ClearingTargetId.HasValue && FarmingPlan is { Mode: FarmingMode.Hoard, TeamMember: false } &&
+        !Duty.IsBossFloor && !Duty.IsTransitioning && Knowledge.Floor?.HoardAcquired != true;
+
+    internal bool CanClearHoardBlocker(IBattleChara target) =>
+        FarmingPlan is { Mode: FarmingMode.Hoard, TeamMember: false } && !Duty.IsBossFloor &&
+        !Duty.IsTransitioning && Knowledge.Floor?.HoardAcquired != true &&
+        target.GameObjectId != 0 && target.SubKind == 5 && !target.IsDead && target.IsTargetable &&
+        target.CurrentHp > 0 && !CombatTargetingHelpers.IsFighting(target) &&
+        !IsCombatTargetSuppressed(target.GameObjectId) && !IsPullExcluded(target) &&
+        PriorityAggroTargeting.PullRisk(this, target.NameId) == AggroThreat.Normal;
+
+    // Only a winning chest attack claim grants permission. The normal frame
+    // reset or any other assignment of ClearingTargetId revokes it.
+    internal bool ArmHoardBlocker(IBattleChara target)
+    {
+        if (!CanClearHoardBlocker(target)) return false;
+        ClearingTargetId = target.GameObjectId;
+        _hoardBlockerFloor = Duty.Floor;
+        return true;
+    }
 
 	internal long CombatPreparationSequence { get; private set; }
 
@@ -145,9 +174,15 @@ public sealed class RunContext : IDisposable
 
 	internal bool TeamTreasureLeader => FarmingPlan is { IsTeam: true, TeamMember: false, Mode: FarmingMode.Hoard };
 
-	internal bool IsPullExcluded(IBattleChara target)
+	// While searching, the leader may shoot nearby enemies but must not leave the hoard route.
+    internal bool ProtectHoardRoute => TeamTreasureLeader && Knowledge.Floor?.HoardAcquired != true;
+
+    internal bool IsPullExcluded(IBattleChara target)
 	{
-		return !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, target.Name?.TextValue);
+		var name = target.Name?.TextValue;
+		bool builtIn = !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, name);
+		return Duty.IsBossFloor || Configuration == null ? builtIn :
+			Configuration.Strategies.Excluded(name, target.NameId, builtIn);
 	}
 
 	internal ulong LastResortTargetId { get; set; }
@@ -157,14 +192,16 @@ public sealed class RunContext : IDisposable
 		if (target.IsDead || target.CurrentHp == 0 || !target.IsTargetable || IsCombatTargetSuppressed(target.GameObjectId))
 			return false;
 		if (Duty.IsBossFloor) return IsNewCombatTargetAllowed(target);
-		if (inCombat || passageOpen) return CombatTargetingHelpers.IsEngaged(target);
+		if (inCombat) return CombatTargetingHelpers.IsEngaged(target);
+        if (HasHoardBlocker) return ClearingTargetId == target.GameObjectId && CanClearHoardBlocker(target);
+        if (passageOpen) return CombatTargetingHelpers.IsEngaged(target);
 		return IsNewCombatTargetAllowed(target) || (target.GameObjectId != 0 && target.GameObjectId == LastResortTargetId
-			&& ClearingTargetId == target.GameObjectId && !TeamTreasureLeader);
+			&& ClearingTargetId == target.GameObjectId && !ProtectHoardRoute);
 	}
 
 	internal bool IsNewCombatTargetAllowed(IBattleChara target)
 	{
-		if ((TeamTreasureLeader && !Duty.IsBossFloor) || IsPullExcluded(target))
+		if ((ProtectHoardRoute && !Duty.IsBossFloor) || IsPullExcluded(target))
 		{
 			return CombatTargetingHelpers.IsEngaged(target);
 		}

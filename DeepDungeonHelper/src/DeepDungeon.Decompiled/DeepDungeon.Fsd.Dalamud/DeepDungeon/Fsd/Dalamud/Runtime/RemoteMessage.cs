@@ -4,7 +4,7 @@ using DeepDungeon.Fsd.Runtime;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
-internal enum RemoteEvent { Error, Complete, Death, Loop, Report }
+internal enum RemoteEvent { Error, Complete, Death, Loop, Report, FloorSoon, Raised }
 
 internal sealed record RemoteMessage(string Subject, string Text)
 {
@@ -33,6 +33,7 @@ internal sealed record RemoteMessage(string Subject, string Text)
 	internal static RemoteMessage Create(RemoteEvent kind, HarvestRecord? record, FsdActivitySnapshot activity,
 		uint dungeon, string reason = "", string status = "")
 	{
+		int.TryParse(reason, out int targetFloor);
 		string area = record?.Area ?? FsdEngine.ResolveActivityDungeonName(dungeon) ?? L10n.Text("深层迷宫", "Deep dungeon");
 		string place = (L10n.English ? $"Dungeon: {area}\n" : $"探索区域：{area}\n");
 		if (kind is RemoteEvent.Complete or RemoteEvent.Loop && record != null)
@@ -46,7 +47,9 @@ internal sealed record RemoteMessage(string Subject, string Text)
 		{
 			RemoteEvent.Error => new(L10n.Text("需要你的帮助", "Help needed"), place + (L10n.English ? $"Reason: {StopReason(reason, status)}\n" : $"停止原因：{StopReason(reason, status)}\n") + stats + L10n.Text("探索已停止，请及时检查。", "Run stopped. Check the game.")),
 			RemoteEvent.Complete => new(L10n.Text("探索完成", "Run complete"), place + stats + L10n.Text("愿你此行满载而归。", "May you return laden with treasure.")),
-			RemoteEvent.Death => new(L10n.Text("角色死亡", "KO"), place + stats + L10n.Text("请检查角色状态。", "Check your character.")),
+			RemoteEvent.FloorSoon => new(L10n.Text("即将进入指定楼层", "Approaching floor"), place + stats + (targetFloor is >= 1 and <= 200 ? (L10n.English ? $"Next floor: {targetFloor}" : $"即将进入第 {targetFloor} 层") : "")),
+            RemoteEvent.Raised => new(L10n.Text("触发重生", "Raising activated"), place + stats + L10n.Text("角色已重生，请留意后续探索。", "Your character has revived.")),
+            RemoteEvent.Death => new(L10n.Text("角色死亡", "KO"), place + stats + L10n.Text("请检查角色状态。", "Check your character.")),
 			RemoteEvent.Loop => new(L10n.Text("本轮探索完成", "Loop complete"), (place + stats).TrimEnd()),
 			_ => new(L10n.Text("探索简报", "Run report"), (place + (L10n.English ? $"Action: {FsdActivityPresenter.Label(activity)}\n" : $"当前动作：{FsdActivityPresenter.Label(activity)}\n") + stats).TrimEnd())
 		};

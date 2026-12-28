@@ -62,6 +62,12 @@ internal sealed class OpenChestOp : FloorOperation
 	private readonly Action<string, object>? _record;
 
 	private bool _clearingBlockingHostile;
+    private ulong _hoardBlockerId;
+    private int _hoardStandAttempts;
+    private Vector3? _lastHoardStand;
+
+    private bool IsRevealedHoard => _waypoint.Kind == FloorChestKind.Banded &&
+        _hoardMode?.Invoke() == true && _hoardTarget?.Invoke() == true;
 
 	private DateTime _clearingBlockingHostileStartedAtUtc;
 
@@ -264,7 +270,10 @@ internal sealed class OpenChestOp : FloorOperation
 		_lastInteractionGateKey = string.Empty;
 		_lastFallbackStateKey = string.Empty;
 		_lastObservedChestPosition = null;
-		_clearingBlockingHostile = false;
+        _hoardStandAttempts = 0;
+        _lastHoardStand = null;
+        _hoardBlockerId = 0;
+        _clearingBlockingHostile = false;
 		_clearingBlockingHostileStartedAtUtc = default(DateTime);
 		EndTemporaryZeroOffset();
 		_hoardChest?.MarkInactive();
@@ -287,8 +296,22 @@ internal sealed class OpenChestOp : FloorOperation
 		GetChestPosition(out Vector3 chestPosition, out Vector3 playerPosition);
 		if (_recoveryPhase == RecoveryPhase.Normal)
 		{
-			bool ordinaryChest = IsOrdinaryChest();
-			bool temporaryZeroStarted = false;
+			// A confirmed hoard can already be in reach when the offset region fails.
+            // Probe at the original offset before raising or pulling a blocker.
+            if (!inCombat && !playerDead && !_temporaryZeroOffsetRequested && IsRevealedHoard &&
+                _lastChestObservation is { Available: true, InRange: true, HasYOffset: true, WaitingForReply: false,
+                    NormalSight: CombatSight.Clear, OffsetSight: CombatSight.Blocked } &&
+                EvaluateChestOffsetGate(playerPosition,chestPosition) is ChestOffsetRaiseGateResult.Allowed or ChestOffsetRaiseGateResult.BlockedByHostile)
+            {
+                _recoveryPhase = RecoveryPhase.PostFallbackVerify;
+                _postFallbackVerifyStartedAtUtc = now;
+                Claim = MoveClaim.None;
+                native?.ResetChestRegion();
+                RecordFallbackState("hoard-in-range-verify",playerPosition,chestPosition);
+                return true;
+            }
+            bool ordinaryChest = IsOrdinaryChest();
+            bool temporaryZeroStarted = false;
 			if (!ordinaryChest || !_ordinaryTempZeroRetried || _chestRaiseLeaseRequested)
 			{
 				temporaryZeroStarted = TryBeginTemporaryZeroOffset(native, inCombat, playerDead, requireClearNormalSight: !ordinaryChest);
@@ -880,7 +903,8 @@ internal sealed class OpenChestOp : FloorOperation
 			(_combatDuringVerify || (_clearingBlockingHostile && verifyGate == ChestOffsetRaiseGateResult.Allowed)))
 		{
 			_combatDuringVerify = false;
-			bool outside = chestPositionObservation.Available
+            _hoardBlockerId = 0;
+            bool outside = chestPositionObservation.Available
 				? !chestPositionObservation.InRange
 				: Vector3.Distance(facts.PlayerPosition, target) > _lastObservedChestRange;
 			if (outside)
@@ -1213,7 +1237,24 @@ internal sealed class OpenChestOp : FloorOperation
 			RecordFallbackState("post-fallback-direct-interact", facts.PlayerPosition, chestPosition);
 			return null;
 		}
-		if (!_temporaryZeroOffsetRequested && !_postFallbackTemporaryZeroAttempted
+		if (!_temporaryZeroOffsetRequested && !_clearingBlockingHostile && inRange &&
+            observation is { HasYOffset: true, WaitingForReply: false, OffsetSight: CombatSight.Blocked } &&
+            gate is ChestOffsetRaiseGateResult.BlockedByHostile or ChestOffsetRaiseGateResult.Allowed &&
+            IsRevealedHoard && _hoardStandAttempts < 2)
+        {
+            if (native.TryHoardStand(facts.PlayerPosition,chestPosition,observation.Range.Radius,_lastHoardStand,out var point))
+            {
+                _hoardStandAttempts++;
+                _lastHoardStand = point;
+                _postVerifyMicroStepNav = new NavigateOp(point, OpPriority, 1, 0.1f);
+                _postVerifyMicroStepStartedAtUtc = now;
+                _postFallbackVerifyStartedAtUtc = now;
+                RecordFallbackState("hoard-offset-stand-" + _hoardStandAttempts,facts.PlayerPosition,chestPosition);
+                return OpStatus.Running;
+            }
+            _hoardStandAttempts = 2;
+        }
+        if (!_temporaryZeroOffsetRequested && !_postFallbackTemporaryZeroAttempted
 			&& TryBeginTemporaryZeroOffset(native, facts.InCombat, facts.PlayerDead, knownGate: gate))
 		{
 			_postFallbackTemporaryZeroAttempted = true;
@@ -1281,10 +1322,18 @@ internal sealed class OpenChestOp : FloorOperation
 			_clearingBlockingHostileStartedAtUtc = default(DateTime);
 			return false;
 		}
-		EnemyChaseTarget? blockingTarget = native.ChaseTarget(facts.PlayerPosition, allowNewTargets: true);
+		bool hoard = IsRevealedHoard;
+        if (hoard && (!_lastChestObservation.Available || _lastChestObservation.WaitingForReply ||
+            (!_clearingBlockingHostile && !_lastChestObservation.InRange) ||
+            !_lastChestObservation.HasYOffset || _lastChestObservation.NormalSight != CombatSight.Clear ||
+            _lastChestObservation.OffsetSight != CombatSight.Blocked)) return false;
+        EnemyChaseTarget? blockingTarget = hoard
+            ? native.HoardBlocker(facts.PlayerPosition,chestPosition,_hoardBlockerId)
+            : native.ChaseTarget(facts.PlayerPosition, allowNewTargets: true);
 		if (!blockingTarget.HasValue)
-		{
-			_clearingBlockingHostile = false;
+        {
+            if (hoard) RecordFallbackState("hoard-no-safe-blocker",facts.PlayerPosition,chestPosition);
+            _clearingBlockingHostile = false;
 			_clearingBlockingHostileStartedAtUtc = default(DateTime);
 			return false;
 		}
@@ -1294,14 +1343,21 @@ internal sealed class OpenChestOp : FloorOperation
 		float pdz = mobPos.Z - facts.PlayerPosition.Z;
 		float cdx = mobPos.X - chestPosition.X;
 		float cdz = mobPos.Z - chestPosition.Z;
-		if (pdx * pdx + pdz * pdz > clearRadiusSq && cdx * cdx + cdz * cdz > clearRadiusSq)
+		if (cdx * cdx + cdz * cdz > clearRadiusSq && (hoard || pdx * pdx + pdz * pdz > clearRadiusSq))
 		{
 			_clearingBlockingHostile = false;
 			_clearingBlockingHostileStartedAtUtc = default(DateTime);
 			return false;
 		}
 		_clearingBlockingHostile = true;
-		Claim = new MoveClaim(OpPriority, new AttackTargetVerb(blockingTarget.Value.GameObjectId, mobPos, AllowUnaggroedRaise: true), -1L);
+		if (hoard && _hoardBlockerId != blockingTarget.Value.GameObjectId)
+        {
+            _hoardBlockerId = blockingTarget.Value.GameObjectId;
+            _record?.Invoke("hoard-clear-blocker", new { chestId = _lastChestObservation.GameObjectId,
+                targetId = _hoardBlockerId, facts.PassageOpen, distance = MathF.Sqrt(cdx*cdx + cdz*cdz) });
+        }
+        Claim = new MoveClaim(OpPriority, new AttackTargetVerb(blockingTarget.Value.GameObjectId, mobPos,
+            AllowUnaggroedRaise: !hoard) { IsHoardBlocker = hoard }, -1L);
 		RecordFallbackState("clear-hostile-before-chest-raise", facts.PlayerPosition, chestPosition);
 		return true;
 	}

@@ -52,6 +52,7 @@ internal partial class FsdEngine
 				DrawPotionStock();
 				DrawPotionWarnings();
 			}
+			DrawStrategySettings();
 			DrawFoodOptions();
 			DrawMovementOptions();
 			if (includeIntuition) DrawIntuition();

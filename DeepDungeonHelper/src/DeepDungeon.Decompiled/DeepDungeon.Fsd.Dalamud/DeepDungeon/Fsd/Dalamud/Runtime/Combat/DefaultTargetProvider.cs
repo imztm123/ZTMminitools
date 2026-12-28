@@ -50,7 +50,7 @@ internal sealed class DefaultTargetProvider : ICombatTargetProvider
 			}
 		}
 		else if (request.AllowTreasureSupport && !request.PassageOpen && !request.BossFloor
-			&& request.Context is { TeamTreasureLeader: true } leader && Service.LocalPlayer is { IsDead: false } player)
+			&& request.Context is { ProtectHoardRoute: true } leader && Service.LocalPlayer is { IsDead: false } player)
 		{
 			// Combat only: do not grant chase permission or change the hoard route.
 			// PickNearestHostile can return a distant mob, so filter before selecting.

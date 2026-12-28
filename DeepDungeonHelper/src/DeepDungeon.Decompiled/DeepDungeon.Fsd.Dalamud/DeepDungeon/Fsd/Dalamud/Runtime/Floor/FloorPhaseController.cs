@@ -113,7 +113,7 @@ public sealed class FloorPhaseController
 
 	private bool _intuitionScopeDuringTransition;
 
-	private bool _waitingForRevival;
+	private bool _waitingForRevival, _raisingWhenDead;
 
 	public FloorPhase CurrentPhase => _phase;
 
@@ -165,7 +165,11 @@ public sealed class FloorPhaseController
 		}
 	}
 
-	internal object? BossMovementSnapshot
+	internal bool UsesOrbitOn(uint dungeon, int floor) =>
+        _floorRuntime is { IsDisposed: false, Kind: FloorRuntimeKind.Boss, Boss.UsesSpinStrategy: true } active
+        && active.DungeonId == dungeon && active.Floor == floor;
+
+    internal object? BossMovementSnapshot
 	{
 		get
 		{
@@ -199,7 +203,8 @@ public sealed class FloorPhaseController
 			{
 				if (!Service.Condition[ConditionFlag.InCombat])
 				{
-					if (_floorRuntime.Objectives.HasObjectiveDecision)
+					if (floorRuntime.ActiveHoardBlocker) return true;
+                    if (_floorRuntime.Objectives.HasObjectiveDecision)
 					{
 						return _floorRuntime.Objectives.ObjectiveDecision.Channels.Combat != CommandChannelPermission.Blocked;
 					}
@@ -674,12 +679,14 @@ public sealed class FloorPhaseController
 		if (ctx != null)
 		{
 			FarmingPlan? farmingPlan = ctx.FarmingPlan;
-			bool helpClear = CanHelpTreasureClear(farmingPlan, ctx.Duty.PassageOpen, ctx.Duty.IsBossFloor)
+			bool helpClear = ctx.ProtectHoardRoute && CanHelpTreasureClear(farmingPlan, ctx.Duty.PassageOpen, ctx.Duty.IsBossFloor)
 				&& _phase == FloorPhase.FloorActive && floorRuntime is { Kind: FloorRuntimeKind.Normal, IsDisposed: false }
 				&& !floorRuntime.ForceMovementInteractionProtected && !floorRuntime.CameraChestPosition.HasValue;
 			// The combat channel closes when the gate opens, so release our own
 			// opportunistic target here, even if CombatAssist.Tick will not run.
-			if (!helpClear && ctx.CombatAssist.TargetSource == "treasure-support" && !Service.Condition[ConditionFlag.InCombat])
+			if (ctx.CombatAssist.TargetingHoardBlocker && floorRuntime?.ActiveHoardBlocker != true &&
+                !CombatTargetingHelpers.CombatActive()) ctx.CombatAssist.Suspend();
+            if (!helpClear && ctx.CombatAssist.TargetSource == "treasure-support" && !Service.Condition[ConditionFlag.InCombat])
 				ctx.CombatAssist.Suspend();
 			if (((object)farmingPlan == null || !farmingPlan.ReusesSave) && AllowsCombatChannel)
 			{
@@ -1492,6 +1499,7 @@ public sealed class FloorPhaseController
 			ResetDeathObservation();
 			if (wasWaitingForRevival)
 			{
+				_ctx?.Metrics?.Revived(_raisingWhenDead);
 				RecordReplayEvent("player-revived", new
 				{
 					floor = dd->Floor,
@@ -1507,6 +1515,8 @@ public sealed class FloorPhaseController
 			if (!_waitingForRevival)
 			{
 				_waitingForRevival = true;
+				_raisingWhenDead = raisingActive;
+				_ctx.Metrics?.Death();
 				RecordReplayEvent("player-dead-waiting-duty-outcome", new
 				{
 					floor = dd->Floor,

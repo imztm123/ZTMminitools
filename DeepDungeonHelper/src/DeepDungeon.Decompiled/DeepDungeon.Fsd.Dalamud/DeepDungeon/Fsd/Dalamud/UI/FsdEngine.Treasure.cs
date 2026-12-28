@@ -96,6 +96,14 @@ internal partial class FsdEngine
 		ImGui.TextWrapped(L10n.Text("仅在开箱经常卡住或失败时开启。若未遇到此问题，请保持关闭。", "Leave off unless coffer interactions often stall or fail."));
 		ImGui.EndDisabled();
 		DrawSummarySettings();
+        Section(L10n.Text("固定队协作", "Fixed party"));
+        bool party = _configuration.PartyMonitor;
+        if (ImGui.Checkbox(L10n.Text("固定队实时状态面板", "Live fixed party panel"),ref party))
+        {
+            _configuration.PartyMonitor = party;
+            _configuration.Save();
+        }
+        if (party) ImGui.TextWrapped(L10n.Text("固定队探索时独立显示。集合人数按传送点附近可见、存活且已脱战的成员估算。","Appears during party runs. Gathering counts visible, living members out of combat near the passage."));
 		DrawGripExchange();
 	}
 

@@ -1,4 +1,5 @@
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Runtime;
 
 namespace DeepDungeon.Fsd.Dalamud;
 
@@ -9,7 +10,11 @@ namespace DeepDungeon.Fsd.Dalamud;
 /// </summary>
 internal static class BossKiteSpeedPauseBridge
 {
-	public const string KiteLease = "boss-kite:orbit";
+	internal static bool SuppressOrbitSpeed(in DeepDungeonStateSnapshot state, bool inCombat, bool orbitSelected) =>
+        orbitSelected && inCombat && state is { IsValid: true, IsInDeepDungeonTerritory: true, IsInDuty: true,
+            IsTransitioning: false, FloorKind: DeepDungeonFloorKind.Boss };
+
+    public const string KiteLease = "boss-kite:orbit";
 	public const string OffsetSyncSpeedLease = "offset:sync-pulse";
 	private static readonly SpeedPauseLeaseSet Leases = new();
 	public static bool IsPaused { get { lock (Leases) return Leases.IsPaused; } }

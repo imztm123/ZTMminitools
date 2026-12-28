@@ -11,6 +11,9 @@ public sealed class RemoteNotificationSettings
 	public bool Completed { get; set; } = true;
 	public bool Death { get; set; }
 	public bool EachLoop { get; set; }
+	public bool RaiseTriggered { get; set; }
+	public bool ApproachingFloor { get; set; }
+	public int AlertFloor { get; set; } = 80;
 	public bool Periodic { get; set; }
 	public int Minutes { get; set; } = 60;
 }

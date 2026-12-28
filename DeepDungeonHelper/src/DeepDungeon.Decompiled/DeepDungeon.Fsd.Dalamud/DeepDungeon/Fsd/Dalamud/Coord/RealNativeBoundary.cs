@@ -31,6 +31,12 @@ internal sealed class RealNativeBoundary : INativeBoundary
 	private readonly Action? _endTemporaryZeroOffset;
 
 	private readonly Func<AttackTargetVerb, NavOutcome> _attack;
+    private readonly Func<Vector3,Vector3,ulong,EnemyChaseTarget?> _hoardBlocker;
+    public EnemyChaseTarget? HoardBlocker(Vector3 player, Vector3 chest, ulong previous) =>
+        _hoardBlocker(player, chest, previous);
+
+    public bool TryHoardStand(Vector3 player, Vector3 chest, float radius, Vector3? previous, out Vector3 stand) =>
+        _surface().TryHoardStand(player,chest,radius,previous,out stand);
 
 	public float EncounterAttackRange => CombatPositionPolicy.DefaultAttackRange(Service.LocalPlayer?.ClassJob.RowId ?? 0);
 
@@ -38,7 +44,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	public string? LastNavFailure => _surface().Failure;
 
-	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, (Vector3 Position, float Radius)?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
+	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<Vector3,Vector3,ulong,EnemyChaseTarget?> hoardBlocker, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, (Vector3 Position, float Radius)?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
 	{
 		_surface = surface;
 		_playerPos = playerPos;
@@ -50,6 +56,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
 		_attack = attack;
+        _hoardBlocker = hoardBlocker;
 	}
 
 	public (Vector3 Position, float Radius)? SelectEncounterTarget(EncounterPlanningSnapshot snapshot)

@@ -223,7 +223,30 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	internal NavBitmap? CurrentBitmap => _mapProvider();
 
-	internal bool TryFindNearbyFallbackPoint(Vector3 playerPosition, Vector3 chestPosition, float minDistance, float maxDistance, out Vector3 point)
+	// Bounded local search after region navigation failed. Both sight rays must
+    // clear at the current offset. Arrival is verified again before interacting.
+    internal bool TryHoardStand(Vector3 player, Vector3 chest, float radius, Vector3? previous, out Vector3 stand)
+    {
+        stand = default;
+        var map = _mapProvider();
+        if (map == null || !float.IsFinite(radius) || radius < 0.6f) return false;
+        var range = new NavigationRange(Math.Min(radius, 2f));
+        for (int i = 0; i < 24; ++i)
+        {
+            float r = range.StandingRadius * (i < 12 ? 0.48f : 0.92f);
+            float angle = (i % 12 + (i < 12 ? 0f : 0.5f)) * (MathF.PI / 6f);
+            var seed = chest + new Vector3(MathF.Cos(angle)*r,0,MathF.Sin(angle)*r);
+            if (CombatPositionNavigation.BitmapGroundPoint(map,seed) is not { } candidate ||
+                !range.CanStandAt(candidate,chest) || range.DistanceSquared(candidate,player) < 0.09f ||
+                (previous is Vector3 last && range.DistanceSquared(candidate,last) < 0.36f) ||
+                !map.CanTraverse(player,candidate) || !CombatPositionNavigation.SampleSight(candidate,chest).Clear) continue;
+            stand = candidate;
+            return true;
+        }
+        return false;
+    }
+
+    internal bool TryFindNearbyFallbackPoint(Vector3 playerPosition, Vector3 chestPosition, float minDistance, float maxDistance, out Vector3 point)
 	{
 		point = default;
 		NavBitmap? map = _mapProvider();

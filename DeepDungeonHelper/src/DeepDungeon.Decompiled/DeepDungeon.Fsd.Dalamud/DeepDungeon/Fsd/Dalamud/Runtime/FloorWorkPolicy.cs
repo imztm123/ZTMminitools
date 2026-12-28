@@ -5,6 +5,9 @@ internal readonly record struct FloorWorkPolicy(bool SearchHoard, bool Discovery
 	internal bool ScoutForHoard(bool passageOpen, bool blindSearch, bool hasPoints) =>
 		TreasureLeader && !passageOpen && blindSearch && !hasPoints;
 
-	internal bool ClearFirst(bool passageOpen, bool quotaFailed) =>
+	internal bool LeaderCanClear(bool acquired, bool passageOpen) =>
+        TreasureLeader && acquired && !passageOpen;
+
+    internal bool ClearFirst(bool passageOpen, bool quotaFailed) =>
 		MemberCount > 1 && MemberIndex == 0 && !passageOpen && !quotaFailed;
 }

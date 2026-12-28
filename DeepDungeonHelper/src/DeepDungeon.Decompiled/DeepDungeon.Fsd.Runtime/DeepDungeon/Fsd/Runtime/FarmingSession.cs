@@ -31,7 +31,20 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public int Discoveries { get; private set; }
 
-	public Func<SaveSlotSnapshot, string?>? PersistPause { get; set; }
+	// Hoard sets finish and delete their owned save before a new cycle starts.
+    public Action<int, int, bool>? PauseHoard { get; set; }
+
+    public bool TryPauseHoard(bool cycle, bool retry, int completed, int target, bool infinite)
+    {
+        if (Plan.Mode != FarmingMode.Hoard || PauseHoard == null || (!cycle && !retry)
+            || (!infinite && completed >= target)) return false;
+        var callback = PauseHoard;
+        PauseHoard = null;
+        callback(completed, target, infinite);
+        return true;
+    }
+
+    public Func<SaveSlotSnapshot, string?>? PersistPause { get; set; }
 
 	public Func<string?>? ConfirmResume { get; private set; }
 

@@ -30,6 +30,10 @@ public sealed class FsdSettings
 	[JsonIgnore]
 	private IFsdSettingsStore? _store;
 
+	public StrategyBook Strategies { get; set; } = new();
+
+	public bool PartyMonitor { get; set; }
+
 	public FarmingSettings Farming { get; set; } = new FarmingSettings();
 
 	public FsdRotationSettings Rotation { get; set; } = new FsdRotationSettings();

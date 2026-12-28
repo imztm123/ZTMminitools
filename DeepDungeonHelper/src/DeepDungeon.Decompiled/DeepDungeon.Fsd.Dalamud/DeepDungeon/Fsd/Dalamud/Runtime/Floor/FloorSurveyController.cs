@@ -555,7 +555,7 @@ internal sealed class FloorSurveyController : IDisposable
 		return _items.TryDispatchFloorStone(2, dd, reason, FloorItemUsePurpose.NaturalReveal);
 	}
 
-	private unsafe bool CanDispatchNaturalPassageOpeningStoneSafely(InstanceContentDeepDungeon* dd)
+	internal unsafe bool CanDispatchNaturalPassageOpeningStoneSafely(InstanceContentDeepDungeon* dd)
 	{
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		if (localPlayer == null)

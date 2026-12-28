@@ -17,6 +17,10 @@ internal sealed class AutoSprintController : IDisposable
 	private const uint SprintActionId = 3u;
 
 	private const uint SprintStatusId = 50u;
+    private long _nextOrbitCancel;
+
+    internal static bool ShouldCancelSprint(bool orbit, bool alive, bool active, long now, long next) =>
+        orbit && alive && active && now >= next;
 
 	private static readonly object OwnershipLock = new object();
 
@@ -132,7 +136,7 @@ internal sealed class AutoSprintController : IDisposable
 		ObserveSessionGeneration(timestamp);
 	}
 
-	public unsafe void Update(in DeepDungeonStateSnapshot state, bool priorityOperationActive)
+	public unsafe void Update(in DeepDungeonStateSnapshot state, bool priorityOperationActive, bool suppressAutomatic = false)
 	{
 		if (_disposed || _permanentlyDisabled || !EnsureOwnership())
 		{
@@ -144,7 +148,23 @@ internal sealed class AutoSprintController : IDisposable
 		}
 		long timestamp = Stopwatch.GetTimestamp();
 		ObserveSessionGeneration(timestamp);
-		if (!_configuration.AutoSprint)
+		// Orbit may start with manual Sprint or while the last auto-cast is in flight.
+        if (suppressAutomatic)
+        {
+            // An intentional removal must not become a confirmation timeout.
+            _confirmation.Reset();
+            ResetContext(timestamp);
+            if (Service.LocalPlayer is { Address: not 0 } player &&
+                ShouldCancelSprint(suppressAutomatic, !player.IsDead && player.CurrentHp > 0,
+                    HasSprintStatus(player), timestamp, _nextOrbitCancel))
+            {
+                _nextOrbitCancel = timestamp + Stopwatch.Frequency;
+                StatusManager.ExecuteStatusOff(SprintStatusId);
+            }
+            return;
+        }
+        _nextOrbitCancel = 0;
+        if (!_configuration.AutoSprint)
 		{
 			ResetContext(timestamp);
 			return;

@@ -32,10 +32,18 @@ internal partial class FsdEngine
 		_remoteReveal = _remoteConfirmDelete = false;
 	}
 
-	private void UpdateRemoteReports()
+	private int _sentRaises;
+    private void UpdateRemoteReports()
 	{
 		if (_ddHost?.FsdActive != true) return;
-		var time = _ddHost.FloorController.SessionStats.CurrentRun?.EffectiveTime ?? TimeSpan.Zero;
+		if (_ddHost.Context?.Metrics is { } m)
+        {
+            if (m.Raises > _sentRaises && Remote.Enabled && Remote.RaiseTriggered) QueueRemote(RemoteEvent.Raised);
+            _sentRaises = m.Raises;
+            if (Remote.Enabled && Remote.ApproachingFloor && m.AboutToEnter(Remote.AlertFloor))
+                QueueRemote(RemoteEvent.FloorSoon, Remote.AlertFloor.ToString());
+        }
+        var time = _ddHost.FloorController.SessionStats.CurrentRun?.EffectiveTime ?? TimeSpan.Zero;
 		if (_remoteRun.Tick(Remote, _ddHost.CompletedLoops, time) is { } kind) QueueRemote(kind);
 	}
 
@@ -139,7 +147,21 @@ internal partial class FsdEngine
 		Toggle(L10n.Text("角色死亡时通知", "Death"), s.Death, v => s.Death = v);
 		ImGui.SameLine();
 		Toggle(L10n.Text("每完成一轮探索时通知", "Each loop"), s.EachLoop, v => s.EachLoop = v);
-		Toggle(L10n.Text("定时发送探索报告", "Periodic reports"), s.Periodic, v => s.Periodic = v);
+		Toggle(L10n.Text("触发重生时通知", "Raising activated"), s.RaiseTriggered, v => s.RaiseTriggered = v);
+        Toggle(L10n.Text("即将进入指定楼层", "Approaching floor"), s.ApproachingFloor, v => s.ApproachingFloor = v);
+        if (s.ApproachingFloor)
+        {
+            ImGui.SameLine();
+            int target = s.AlertFloor;
+            ImGui.SetNextItemWidth(Em * 8);
+            if (ImGui.InputInt(L10n.Text("目标层", "Target floor"), ref target))
+            {
+                s.AlertFloor = Math.Clamp(target, 1, 200);
+                SaveNotificationSettings();
+            }
+            ImGui.TextDisabled(L10n.Text("上一层传送点开启或准备进入对应层段时通知。", "When the passage opens or entry to the selected set begins."));
+        }
+        Toggle(L10n.Text("定时发送探索报告", "Periodic reports"), s.Periodic, v => s.Periodic = v);
 		if (s.Periodic)
 		{
 			ImGui.SameLine();

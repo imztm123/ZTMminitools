@@ -515,12 +515,14 @@ internal sealed class FloorBossController : IDisposable
 		IBossMovementStrategy? movementStrategy = _movementStrategy;
 		if (movementStrategy != null && movementStrategy.SuppressCombatItems && Service.Condition[ConditionFlag.InCombat])
 		{
-			return false;
+            // Only a user-selected HoH magicite may run during orbit, never the buff rotation.
+            return dd->DeepDungeonId == 2 && _items.TryConfigured(dd, stonesOnly: true);
 		}
 		if (!_items.CanAttemptPomanderUse())
 		{
 			return false;
 		}
+		if (_items.TryConfigured(dd)) return true;
 		if (CombatBuffUsable(3u) && FarmingItemPolicy.NeedsBossRefresh(LocalStatusRemaining(1100u)) && _items.TryUsePomander(3u, dd, "boss steel refresh"))
 		{
 			return true;
@@ -567,7 +569,7 @@ internal sealed class FloorBossController : IDisposable
 		bool anyDemicloneBlocked = _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneUno) || _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneDoga) || _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneOnion);
 		bool friendly = FloorItemExecutor.IsFriendlyDemiclonePresent();
 		bool forbiddenStatus = LocalStatusRemaining(3489u, zeroMeansPermanent: true) > 0f;
-		byte selected = (forbiddenStatus || anyDemicloneBlocked) ? (byte)0 : EurekaOrthosPolicy.SelectBossDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending, friendly, _items.IsStoneBlockedForFloor);
+		byte selected = (forbiddenStatus || anyDemicloneBlocked) ? (byte)0 : EurekaOrthosPolicy.SelectBossDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending, friendly, _items.IsStoneUnavailable);
 		if (selected == 0)
 		{
 			string reason = forbiddenStatus ? "skip-forbidden-status" : (anyDemicloneBlocked ? "skip-blocked" : (dd->DeepDungeonBanId == 6 ? "skip-ban6" : (anyConfirmed ? "skip-confirmed" : (hasPending ? "skip-pending" : (friendly ? "skip-friendly" : "skip-no-stock")))));

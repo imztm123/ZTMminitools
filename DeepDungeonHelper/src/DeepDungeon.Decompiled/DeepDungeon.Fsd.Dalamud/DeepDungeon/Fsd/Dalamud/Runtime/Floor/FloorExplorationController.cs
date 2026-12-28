@@ -494,7 +494,7 @@ internal sealed class FloorExplorationController : IDisposable
 		IL_02e5:
 		if (_coordReal == null)
 		{
-			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke());
+			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, SelectHoardBlocker, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke());
 		}
 		return;
 		IL_00c2:
@@ -541,9 +541,39 @@ internal sealed class FloorExplorationController : IDisposable
 		goto IL_02e5;
 	}
 
-	private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew, bool quotaSearchExhausted)
+	internal bool ActiveHoardBlocker => _ctx.HasHoardBlocker && _coordPipeline?.ActiveChestOp?.Claim.Verb
+        is AttackTargetVerb { IsHoardBlocker: true } attack && attack.TargetId == _ctx.ClearingTargetId;
+
+    private unsafe EnemyChaseTarget? SelectHoardBlocker(Vector3 player, Vector3 chest, ulong previous)
+    {
+        var dd = _scopeDd;
+        if (dd == null || _normalActivity.InCombat || CombatTargetingHelpers.CombatActive() ||
+            PriorityAggroTargeting.MimicNearby(player,chest)) return null;
+        int playerRoom = RoomIndexOf(dd,player) ?? -1;
+        int chestRoom = RoomIndexOf(dd,chest) ?? -1;
+        const float limit = FlexibleDynamicOffsetPolicy.ChestBlockingHostileClearRadiusMeters;
+        float best = limit * limit;
+        EnemyChaseTarget? result = null;
+        foreach (var obj in Service.GameObjects)
+        {
+            if (obj is not IBattleNpc mob || mob.SubKind != 5 ||
+                (previous != 0 && previous != mob.GameObjectId)) continue;
+            Vector3 pos = mob.Position;
+            float distance = Vector3.DistanceSquared(pos,chest);
+            if (!float.IsFinite(distance) || distance >= best ||
+                !FlexibleDynamicOffsetPolicy.ThreatensChest(player,playerRoom,chest,chestRoom,
+                    new HostilePresence(pos,RoomIndexOf(dd,pos) ?? -1)) ||
+                !_ctx.CanClearHoardBlocker(mob) ||
+                _coordRecoveryController?.IsPullTargetUnavailable(mob.GameObjectId,pos,DateTime.UtcNow) == true) continue;
+            result = new EnemyChaseTarget(mob.GameObjectId,pos);
+            best = distance;
+        }
+        return result;
+    }
+
+    private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew, bool quotaSearchExhausted)
 	{
-		if (!_ctx.Duty.IsBossFloor && (_ctx.TeamTreasureLeader || _ctx.Duty.PassageOpen
+		if (!_ctx.Duty.IsBossFloor && (_ctx.ProtectHoardRoute || _ctx.Duty.PassageOpen
 			|| _normalActivity.PassageOpen || _normalActivity.InCombat || CombatTargetingHelpers.CombatActive())) allowNew = false;
 		float range = _ctx.CombatAssist.GetEngageRange();
 		DateTime utcNow = DateTime.UtcNow;
@@ -674,8 +704,13 @@ internal sealed class FloorExplorationController : IDisposable
 				IBattleChara battleCharaByGameObjectId = CombatTargetingHelpers.GetBattleCharaByGameObjectId(goal.TargetId);
 				if (battleCharaByGameObjectId != null && !battleCharaByGameObjectId.IsDead && battleCharaByGameObjectId.CurrentHp != 0)
 				{
-					if (_coordRecoveryController == null)
-					{
+					if (goal.IsHoardBlocker && (CombatTargetingHelpers.CombatActive() || !_ctx.ArmHoardBlocker(battleCharaByGameObjectId)))
+                    {
+                        _navigation.Cancel();
+                        return NavOutcome.Pending;
+                    }
+                    if (_coordRecoveryController == null)
+                    {
 						_coordRecoveryController = new CombatPositionRecoveryController(_ctx, _chaseHelper, RunTelemetry, _combatActionEvidence ?? (_combatActionEvidence = new CombatActionEvidence(_ctx.Encounters as EncounterMechanicHost)), (string status) =>
 						{
 							_status = status;
@@ -923,7 +958,15 @@ internal sealed class FloorExplorationController : IDisposable
 			_ctx.ClearingTargetId = null;
 		}
 		INativeBoundary coordReal = _coordReal;
-		_coordPipeline.Tick(Floor, RoomGraph.GetLocalPlayerRoomIndex(dd), DateTime.UtcNow, localPlayer.Position, _normalActivity.InCombat, localPlayer.IsDead, _normalActivity.PassageOpen, _navigation.NeedsSafetyPlan, passageDestination, passageRoomCenter, num, current, coordReal, passageActorPosition);
+		if (_ctx?.Metrics is { } metrics)
+        {
+            metrics.Passage = passageActorPosition ?? metrics.Passage;
+            if (current is { Available: true })
+                foreach (var chest in current.Chests)
+                    if (chest.NativeStateAvailable)
+                        metrics.Chest(chest.Object.GameObjectId, NativeTreasureCompletionPlanner.IsOpenedState((byte)chest.State, (byte)chest.Flags));
+        }
+        _coordPipeline.Tick(Floor, RoomGraph.GetLocalPlayerRoomIndex(dd), DateTime.UtcNow, localPlayer.Position, _normalActivity.InCombat, localPlayer.IsDead, _normalActivity.PassageOpen, _navigation.NeedsSafetyPlan, passageDestination, passageRoomCenter, num, current, coordReal, passageActorPosition);
 		if (_ctx != null && _coordPipeline.PassageProblem is string problem)
 		{
 			_ctx.StatusLine = problem;
@@ -1302,7 +1345,7 @@ internal sealed class FloorExplorationController : IDisposable
 				_status = "Preparing entry incense before exploration";
 				return;
 			}
-			if (Survey.TryUseNaturalPassageAcceleration(dd))
+			if (Items.TryConfigured(dd, stonesOnly: true, survey: Survey) || Survey.TryUseNaturalPassageAcceleration(dd))
 			{
 				return;
 			}
@@ -1628,6 +1671,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
+		if (Items.TryConfigured(dd, survey: Survey)) return;
 		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
 		{
 			TryUseHoardDiscoveryPomander(dd);
@@ -1720,6 +1764,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
+		if (Items.TryConfigured(dd, survey: Survey)) return;
 		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
 		{
 			TryUseHoardDiscoveryPomander(dd);
@@ -2471,7 +2516,12 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return false;
 		}
-		if (_ctx?.FarmingPlan?.Mode != FarmingMode.SpeedLeveling && dd->Floor <= 90)
+		if (Items.TryConfigured(dd, stonesOnly: true))
+        {
+            _magiciteAwaitingRelease = true;
+            return true;
+        }
+        if (_ctx?.FarmingPlan?.Mode != FarmingMode.SpeedLeveling && dd->Floor <= 90)
 		{
 			return false;
 		}
@@ -2525,7 +2575,7 @@ internal sealed class FloorExplorationController : IDisposable
 		FloorKnowledge? floor = _ctx?.Knowledge?.Floor;
 		bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed(1u) || floor.WasStoneUseConfirmed(2u) || floor.WasStoneUseConfirmed(3u));
 		bool friendly = FloorItemExecutor.IsFriendlyDemiclonePresent();
-		byte selected = EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending: false, friendly, id => Items.IsStoneBlockedForFloor(id));
+		byte selected = EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending: false, friendly, id => Items.IsStoneUnavailable(id));
 		if (selected == 0)
 		{
 			return false;
@@ -2548,7 +2598,7 @@ internal sealed class FloorExplorationController : IDisposable
 		for (int i = 0; i < magicite.Length; i++)
 		{
 			byte b = magicite[i];
-			if (b >= 1 && b <= 4 && !Items.IsStoneBlockedForFloor(b))
+			if (b >= 1 && b <= 4 && !Items.IsStoneUnavailable(b))
 			{
 				return b;
 			}
@@ -2563,7 +2613,7 @@ internal sealed class FloorExplorationController : IDisposable
 			FloorKnowledge? floor = _ctx?.Knowledge.Floor;
 			bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneUno) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneDoga) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneOnion));
 			FloorItemExecutor? items = Items;
-			return EurekaOrthosPolicy.SelectSilverOvercapDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, SiteSearchBoundary.ReadStoneCount(dd), anyConfirmed, FloorItemExecutor.IsFriendlyDemiclonePresent(), HasLocalPlayerStatus(3489u), id => items != null && items.IsStoneBlockedForFloor(id));
+			return EurekaOrthosPolicy.SelectSilverOvercapDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, SiteSearchBoundary.ReadStoneCount(dd), anyConfirmed, FloorItemExecutor.IsFriendlyDemiclonePresent(), HasLocalPlayerStatus(3489u), id => items != null && items.IsStoneUnavailable(id));
 		}
 		if (dd->DeepDungeonId == 2)
 		{

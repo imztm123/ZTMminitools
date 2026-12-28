@@ -43,6 +43,7 @@ internal sealed class CombatAssistPolicy
 	internal string? TargetSource => _decision.Source;
 
 	internal ulong SelectedId { get; private set; }
+    internal bool TargetingHoardBlocker { get; private set; }
 
 	internal void Suspend()
 	{
@@ -51,7 +52,8 @@ internal sealed class CombatAssistPolicy
 			Service.TargetManager.Target = null;
 		}
 		SelectedId = 0uL;
-		_decision = default;
+        TargetingHoardBlocker = false;
+        _decision = default;
 		_decisionFrame = default;
 	}
 
@@ -108,10 +110,12 @@ internal sealed class CombatAssistPolicy
 					if (request.Context.MayAttackClearingTarget(battleChara, request.InCombat, request.PassageOpen)
 						&& CombatPositionNavigation.CheckAttack(position, battleChara.Position, request.Range).Allowed)
 					{
-						return new CombatTargetChoice(battleChara, "clearing-target");
+						return new CombatTargetChoice(battleChara, request.Context.HasHoardBlocker && !request.InCombat ? "hoard-blocker" : "clearing-target");
 					}
 				}
-				CombatTargetChoice combatTargetChoice = Choose(request with
+				if (request.Context.HasHoardBlocker && !request.InCombat)
+                    return new CombatTargetChoice(null, "hoard-blocker-out-of-range", HoldFire: true);
+                CombatTargetChoice combatTargetChoice = Choose(request with
 				{
 					SightOrigin = position
 				});
@@ -198,7 +202,8 @@ internal sealed class CombatAssistPolicy
 			}, localPlayer.Position);
 			IBattleChara target = decision.Target;
 			SelectedId = target?.GameObjectId ?? 0;
-			Apply(in decision);
+            TargetingHoardBlocker = decision.Source == "hoard-blocker";
+            Apply(in decision);
 			if (target == null)
 			{
 				// Drop only our own stale target when a teammate's attacker disengages.

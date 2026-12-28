@@ -402,13 +402,17 @@ internal partial class FsdEngine : IDisposable
 		}
 	}
 
-	private bool ProgressionPauseLocked
+	private (ulong Character, FsdFarmingRequest Request, int Completed)? _pausedHoard;
+    private int _resumingHoardLoops;
+    private bool HoardPausePending => _ddHost?.ActiveFarming?.Session.PauseHoard != null;
+
+    private bool ProgressionPauseLocked
 	{
 		get
 		{
 			if (!(_checkpoint != null))
 			{
-				return _ddHost?.ActiveFarming?.Session.PersistPause != null;
+				return _pausedHoard != null || HoardPausePending || _ddHost?.ActiveFarming?.Session.PersistPause != null;
 			}
 			return true;
 		}
@@ -1433,6 +1437,7 @@ internal partial class FsdEngine : IDisposable
 		_spinBossMovementFactory = spinBossMovementFactory;
 		_stateObserver = stateObserver;
 		_logMessageSource = new NativeDeepDungeonLogMessageSource(Service.GameInteropProvider);
+		Service.Chat.ChatMessage += ObserveTrap;
 	}
 
 	private void EnsureGeneralAssists()
@@ -1655,6 +1660,9 @@ internal partial class FsdEngine : IDisposable
 		_recoveryDispatchedThisFrame = recoveryDispatched;
 		RefreshDeepDungeonStateSnapshot();
 		_scopeService?.Update(in _currentDeepDungeonState);
+        bool orbitCombat = BossKiteSpeedPauseBridge.SuppressOrbitSpeed(in _currentDeepDungeonState,
+            Service.Condition[ConditionFlag.InCombat], _ddHost is { FsdActive: true } &&
+            _ddHost.FloorController.UsesOrbitOn(_currentDeepDungeonState.DungeonId, _currentDeepDungeonState.Floor));
 		try
 		{
 			_antiKnockback?.Update(in _currentDeepDungeonState);
@@ -1665,7 +1673,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		try
 		{
-			_movementSpeed?.Update(in _currentDeepDungeonState);
+			_movementSpeed?.Update(in _currentDeepDungeonState, orbitCombat);
 		}
 		catch (Exception ex)
 		{
@@ -1745,7 +1753,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		try
 		{
-			_autoSprint?.Update(in _currentDeepDungeonState, priorityOperationActive);
+			_autoSprint?.Update(in _currentDeepDungeonState, priorityOperationActive, orbitCombat);
 		}
 		catch (Exception ex)
 		{
@@ -1948,6 +1956,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
+		Service.Chat.ChatMessage -= ObserveTrap;
 		VNav.Reset();
 		Utilities.DirectMovementController.StopOffsetSyncPulse();
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
@@ -2376,7 +2385,7 @@ internal partial class FsdEngine : IDisposable
 			() => plan.Mode == FarmingMode.SpeedLeveling && plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Member
 				? (IScenario)new FixedPartyMemberScenario(session)
 				: new FarmingScenario(session),
-			num5, infinite, detailedMapScenarioKey, out error);
+			num5, infinite, detailedMapScenarioKey, out error, completedLoops: _resumingHoardLoops);
 		if (flag10)
 		{
 			ClearStalePauseFeedback();
@@ -2454,6 +2463,7 @@ internal partial class FsdEngine : IDisposable
 			}
 			_activitySessionGeneration++;
 			_remoteRun = new RemoteRun(completedLoops);
+			_sentRaises = 0;
 			_ddHost.OnHarvestEnded = FinishHarvest;
 			_potionWatch.Reset();
 			_summary = null;
@@ -2804,6 +2814,19 @@ internal partial class FsdEngine : IDisposable
 			return;
 		}
 		FarmingSession session = activeFarming.Session;
+        if (session.Plan.Mode == FarmingMode.Hoard)
+        {
+            session.PauseHoard = (completed, target, infinite) =>
+            {
+                var p = session.Plan;
+                var targets = new FarmingTargets(session.BandedEnabled,session.OpenGold,session.OpenSilver,session.OpenBronze);
+                var request = new FsdFarmingRequest(p.Mode,SaveUse.Create,p.StartFloor,target,infinite,targets,
+                    DungeonId:p.DungeonId) { FixedParty=p.FixedParty };
+                _pausedHoard = (character,request,completed);
+            };
+            _farmingError = null;
+            return;
+        }
 		FarmingPlan plan = session.Plan with
 		{
 			TargetCycles = ddHost.TargetLoops,
@@ -2844,7 +2867,25 @@ internal partial class FsdEngine : IDisposable
 	}
 
 	private FsdControlResult ResumeProgression()
-	{
+    {
+        if (_pausedHoard is { } pause)
+        {
+            if (Service.PlayerState.ContentId != pause.Character)
+                return new(false,L10n.Text("请切回暂停挖宝的角色。","Resume on the original character."));
+            _pausedHoard = null;
+            _resumingHoardLoops = pause.Completed;
+            bool ok = false;
+            try
+            {
+                ok = TryStartFarming(pause.Request, out string error);
+                return new(ok,error);
+            }
+            finally
+            {
+                _resumingHoardLoops = 0;
+                if (!ok) _pausedHoard = pause;
+            }
+        }
 		ProgressionCheckpoint checkpoint = _checkpoint;
 		if ((object)checkpoint == null)
 		{
@@ -2955,7 +2996,9 @@ internal partial class FsdEngine : IDisposable
 	}
 
 	internal FsdControlResult DiscardProgressionPauseCheckpoint()
-	{
+    {
+        if (_pausedHoard != null) { _pausedHoard = null; return new(true); }
+        if (HoardPausePending) { _ddHost.ActiveFarming.Session.PauseHoard = null; return new(true); }
 		if (_ddHost?.ActiveFarming?.Session is { } activeSession && activeSession.PersistPause != null)
 		{
 			activeSession.PersistPause = null;
@@ -4371,8 +4414,9 @@ internal partial class FsdEngine : IDisposable
 	{
 		try
 		{
-			if (_ddHost?.ActiveFarming?.Session is { } stoppingSession && stoppingSession.PersistPause != null)
+			if (_ddHost?.ActiveFarming?.Session is { } stoppingSession && (stoppingSession.PauseHoard != null || stoppingSession.PersistPause != null))
 			{
+				stoppingSession.PauseHoard = null;
 				stoppingSession.PersistPause = null;
 			}
 			VNav.Path.Stop();

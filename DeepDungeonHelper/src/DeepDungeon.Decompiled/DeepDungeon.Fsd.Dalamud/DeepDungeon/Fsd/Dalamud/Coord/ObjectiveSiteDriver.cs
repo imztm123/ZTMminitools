@@ -1073,7 +1073,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		bool flag9 = !awaitingMarkers && ((flag2 | flag7) || (hoardEvidenceState == HoardEvidenceState.BlindSearch && num15 == 0));
 		int num16 = list3.Count + list6.Count + num13;
-		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, _filter.HuntMobs || inCombat, _failedWorkKeys.ContainsKey("quota")))
+		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, _filter.HuntMobs || inCombat || floorWorkPolicy.LeaderCanClear(fk.HoardAcquired, passageOpen), _failedWorkKeys.ContainsKey("quota")))
 		{
 			list2.Add(new ObjectiveSite(-1, ObjectiveSiteKind.Quota, -1, (ChasePositionProvider?.Invoke()).GetValueOrDefault(playerPos), ObjectiveSiteSource.RewardOf(ObjectiveSiteKind.Quota, FloorChestKind.Bronze), 10f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, "quota", 0uL));
 		}

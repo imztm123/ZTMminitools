@@ -69,7 +69,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			if (_entered && !_complete)
 			{
 				FarmingPlan plan = session.Plan;
-				if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && !plan.EmergencyTakeover && EurekaOrthosPolicy.AllowsProgressionPause(plan.DungeonId) && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
+				if ((object)plan != null && plan.Mode is (FarmingMode.DeepProgression or FarmingMode.Hoard) && !plan.EmergencyTakeover && EurekaOrthosPolicy.AllowsProgressionPause(plan.DungeonId) && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
 				{
 					RunContext context = _context;
 					if (context != null)
@@ -661,6 +661,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			if (!ctx.Duty.IsInDuty)
 			{
+				ctx.Metrics?.PreparingEntry(session.NextFloor);
 				_memberConfirm ??= new MemberDutyConfirmController(_dungeon.DutyDungeonId, session.NextFloor);
 				_memberConfirm.Update(ctx, DateTime.UtcNow);
 				return false;
@@ -723,6 +724,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				_entry = new DungeonEntryController(_dungeon, session.NextFloor);
 			}
 			_entry.Prepare(ctx);
+			ctx.Metrics?.PreparingEntry(_entry.SourceFloor);
 		}
 		EntryResult entryResult = _entry.Update();
 		if (entryResult.Outcome == EntryOutcome.SourceConflict)

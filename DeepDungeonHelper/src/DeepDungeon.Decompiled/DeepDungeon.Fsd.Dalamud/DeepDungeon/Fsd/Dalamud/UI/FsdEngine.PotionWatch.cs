@@ -64,8 +64,7 @@ internal partial class FsdEngine
 	private void CheckPotionStock()
 	{
 		var s = _configuration;
-		if (_ddHost?.FsdActive != true || (!s.AutoUseGenericRecoveryPotion && !s.AutoUseRecoveryPotion)
-			|| !(s.WarnDedicatedPotion || s.WarnGenericPotion || s.StopWhenPotionsEmpty))
+		if (_ddHost?.FsdActive != true)
 		{
 			_potionWatch.Reset();
 			return;
@@ -88,7 +87,10 @@ internal partial class FsdEngine
 				_potionWatch.Unavailable();
 				return;
 			}
-			var alerts = _potionWatch.Read(s, id, dedicated, common);
+			_ddHost.Context?.Metrics?.Potions(id, generic.ItemId, dedicated, common);
+            if ((!s.AutoUseGenericRecoveryPotion && !s.AutoUseRecoveryPotion) ||
+                !(s.WarnDedicatedPotion || s.WarnGenericPotion || s.StopWhenPotionsEmpty)) { _potionWatch.Reset(); return; }
+            var alerts = _potionWatch.Read(s, id, dedicated, common);
 			if (alerts.Stop)
 			{
 				StopFullSelfDelving();

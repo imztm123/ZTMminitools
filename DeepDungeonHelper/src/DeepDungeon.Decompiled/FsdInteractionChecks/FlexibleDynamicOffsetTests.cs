@@ -397,12 +397,115 @@ public sealed class FlexibleDynamicOffsetTests
 		return (NavigationRegionExhaustion)constructor.Invoke(new object?[] { null, target, 0f, new BitArray(1) });
 	}
 
-	private sealed class FakeBoundary : INativeBoundary
+	[Theory]
+    [InlineData(0.23574407f)]
+    [InlineData(0.6015021f)]
+    [InlineData(0.09981598f)]
+    [InlineData(0.1677513f)]
+    public void Orthos27_open_passage_hoard_clears_only_the_blocker_then_rechecks_and_opens(float distance)
+    {
+        var chest = new Vector3(-230.73209f,0.01f,297.2853f);
+        var player = chest + Vector3.UnitX * distance;
+        var facts = MakeFacts(player) with { Floor=27, PassageOpen=true,
+            Evidence=new FloorObjectEvidenceSnapshot(true,1,1,Start,player,1,[],[],[],[]) };
+        var gate = ChestOffsetRaiseGateResult.BlockedByHostile;
+        var boundary = new FakeBoundary {
+            Obs = new(true,false,true,true,1073776065,chest,new NavigationRange(2),CombatSight.Clear,CombatSight.Blocked,true),
+            NearbyChase = new EnemyChaseTarget(777, chest + Vector3.UnitX),
+            Blocker = new EnemyChaseTarget(9001,chest + Vector3.UnitX*4)
+        };
+        var op = new OpenChestOp(new ChestInteractionTarget(chest,FloorChestKind.Banded),
+            hoardMode:()=>true, hoardTarget:()=>true, evaluateChestOffsetRaise:(_,_)=>gate);
+        Assert.Equal(OpStatus.Running,op.Tick(facts,boundary,Start,MakeAuth()));
+        Assert.True(op.OnNavUnreachable(CreateExhaustion(chest),Start.AddSeconds(.1),boundary,false,false));
+        Assert.Equal(OpStatus.Running,op.Tick(facts,boundary,Start.AddSeconds(.2),MakeAuth()));
+        var attack=Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+        Assert.True(attack.IsHoardBlocker);
+        Assert.False(attack.AllowUnaggroedRaise);
+        Assert.Equal(9001UL,attack.TargetId);
+        Assert.Equal(0,boundary.BeginTempZeroCalls);
+        Assert.Equal(0,boundary.Interactions);
+        Assert.Equal(OpStatus.Running,op.Tick(facts with {InCombat=true},boundary,Start.AddSeconds(.3),MakeAuth()));
+        Assert.Equal(1,boundary.BlockerQueries);
+        gate = ChestOffsetRaiseGateResult.Allowed;
+        boundary.Blocker = null;
+        Assert.Equal(OpStatus.Running,op.Tick(facts,boundary,Start.AddSeconds(1),MakeAuth()));
+        Assert.Equal(1,boundary.BeginTempZeroCalls);
+        boundary.Obs=boundary.Obs with {SightBlocked=false,OffsetSight=CombatSight.Clear};
+        op.Tick(facts,boundary,Start.AddSeconds(1.1),MakeAuth());
+        Assert.Equal(1,boundary.Interactions);
+        op.OnRetired();
+        Assert.Equal(1,boundary.EndTempZeroCalls);
+    }
+
+    [Fact]
+    public void Open_passage_hoard_uses_clear_offset_stand_before_any_pull()
+    {
+        var facts=MakeFacts(new(.2f,0,0)) with {PassageOpen=true};
+        var point = new Vector3(0,0,1);
+        var boundary = new FakeBoundary {
+            Obs = new(true,false,true,true,1073776065,Vector3.Zero,new NavigationRange(2),CombatSight.Clear,CombatSight.Blocked,true),
+            Stand=point, Blocker=new EnemyChaseTarget(9001, Vector3.UnitX*5)
+        };
+        var op=new OpenChestOp(new ChestInteractionTarget(Vector3.Zero,FloorChestKind.Banded),
+            hoardMode:()=>true, hoardTarget:()=>true,evaluateChestOffsetRaise:(_,_)=>ChestOffsetRaiseGateResult.BlockedByHostile);
+        op.Tick(facts,boundary,Start,MakeAuth());
+        Assert.True(op.OnNavUnreachable(CreateExhaustion(Vector3.Zero),Start.AddSeconds(.1),boundary,false,false));
+        op.Tick(facts,boundary,Start.AddSeconds(.2),MakeAuth());
+        op.Tick(facts,boundary,Start.AddSeconds(.3),MakeAuth());
+        Assert.Equal(point, Assert.IsType<GoToVerb>(op.Claim.Verb).Dest);
+        boundary.Obs=boundary.Obs with {SightBlocked=false,OffsetSight=CombatSight.Clear};
+        op.Tick(facts with {PlayerPosition=point,Evidence=new(true,1,1,Start,point,1,[],[],[],[])},
+            boundary,Start.AddSeconds(.6),MakeAuth());
+        Assert.Equal(1,boundary.Interactions);
+        Assert.Equal(0,boundary.BlockerQueries);
+        Assert.Equal(0,boundary.BeginTempZeroCalls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Hoard_cannot_fall_back_to_generic_chase_or_follow_a_distant_blocker(bool distant)
+    {
+        var facts=MakeFacts(new(31,0,0)) with {PassageOpen=true};
+        var boundary=new FakeBoundary {
+            Obs=new(true,false,false,true,1073776065,Vector3.Zero,new NavigationRange(2),CombatSight.Clear,CombatSight.Blocked,true),
+            NearbyChase=new EnemyChaseTarget(888,Vector3.UnitX),
+            Blocker=distant ? new EnemyChaseTarget(111,new Vector3(18.1f,0,0)) : null
+        };
+        var op=new OpenChestOp(new ChestInteractionTarget(Vector3.Zero,FloorChestKind.Banded),
+            hoardMode:()=>true,hoardTarget:()=>true,evaluateChestOffsetRaise:(_,_)=>ChestOffsetRaiseGateResult.BlockedByHostile);
+        op.Tick(facts,boundary,Start,MakeAuth());
+        Assert.True(op.OnNavUnreachable(CreateExhaustion(Vector3.Zero),Start.AddSeconds(.1),boundary,false,false));
+        boundary.Obs=boundary.Obs with {InRange=true};
+        var near=facts with {PlayerPosition=new(.23f,0,0)};
+        Assert.Equal(OpStatus.Running,op.Tick(near,boundary,Start.AddSeconds(2),MakeAuth()));
+        Assert.Equal(OpStatus.Failed,op.Tick(near,boundary,Start.AddSeconds(2.1),MakeAuth()));
+        Assert.Equal(1,boundary.BlockerQueries);
+        Assert.Equal(0,boundary.Interactions);
+        Assert.Equal(0,boundary.BeginTempZeroCalls);
+        Assert.Null(op.Claim.Verb);
+    }
+
+    private sealed class FakeBoundary : INativeBoundary
 	{
 		public ChestPositionObservation Obs;
 		public int BeginTempZeroCalls;
 		public int EndTempZeroCalls;
 		public EnemyChaseTarget? NearbyChase;
+        public int Interactions, BlockerQueries;
+        public Vector3? Stand;
+        public EnemyChaseTarget? Blocker;
+        public bool TryHoardStand(Vector3 player, Vector3 chest, float radius, Vector3? previous, out Vector3 stand)
+        {
+            stand=Stand.GetValueOrDefault();
+            return Stand.HasValue && previous==null;
+        }
+        public EnemyChaseTarget? HoardBlocker(Vector3 player, Vector3 chest, ulong previous)
+        {
+            BlockerQueries++;
+            return Blocker;
+        }
 		public SiteSearchBoundary? Search => null;
 		public NavResult Execute(IClaimVerb? verb) => new NavResult(NavOutcome.Pending);
 		public NavOutcome Navigate(Vector3 dest, float arrivalRadius) => NavOutcome.Pending;
@@ -413,7 +516,7 @@ public sealed class FlexibleDynamicOffsetTests
 		public ChestPositionObservation ObserveChestPosition(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence) => Obs;
 		public bool CanStartChest(ChestInteractionAttempt attempt) => true;
 		public ChestOvercapProgress ResolveChestOvercap(ChestInteractionAttempt attempt) => ChestOvercapProgress.Ready;
-		public bool TryChestInteract(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot evidence, out ChestLifecycleSnapshot snapshot, out bool retry) { snapshot = default; retry = false; return true; }
+		public bool TryChestInteract(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot evidence, out ChestLifecycleSnapshot snapshot, out bool retry) { Interactions++; snapshot = default; retry = false; return true; }
 		public float ChestOpenTimeoutSeconds(ChestInteractionTarget waypoint) => 30f;
 		public void ResetChestRegion() { }
 		public bool TryFindNearbyStandPoint(Vector3 player, Vector3 target, float minDistance, float maxDistance, out Vector3 point) { point = default; return false; }

@@ -78,7 +78,7 @@ internal sealed class MovementSpeedController : IDisposable
 		LogState("config-read", $"enabled={_configuration.MovementSpeedEnabled} increase={FsdSettings.NormalizeMovementSpeedIncrease(_configuration.MovementSpeedIncrease):F2}");
 	}
 
-	public void Update(in DeepDungeonStateSnapshot state)
+	public void Update(in DeepDungeonStateSnapshot state, bool suppressBonus = false)
 	{
 		if (_disposed || !EnsureOwnership())
 		{
@@ -117,7 +117,7 @@ internal sealed class MovementSpeedController : IDisposable
 			LogState("initialized");
 			LogState("hook-ready", _hook.IsAvailable.ToString());
 		}
-		float speedIncrease = FsdSettings.NormalizeMovementSpeedIncrease(_configuration.MovementSpeedIncrease);
+		float speedIncrease = suppressBonus ? 0f : FsdSettings.NormalizeMovementSpeedIncrease(_configuration.MovementSpeedIncrease);
 		if (!speedIncrease.Equals(_lastSpeedIncrease))
 		{
 			_lastSpeedIncrease = speedIncrease;
@@ -125,7 +125,7 @@ internal sealed class MovementSpeedController : IDisposable
 			LogState("value-changed", speedIncrease.ToString("F2"));
 		}
 		bool allowed = _scopeConsumer.TryEvaluate(in state, out _, out string scopeReason);
-		if (allowed)
+		if (allowed && !suppressBonus)
 		{
 			_hook.SetPermission(_canApply);
 			if (!_scopeAllowed)

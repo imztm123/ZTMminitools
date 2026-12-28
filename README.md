@@ -24,11 +24,12 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.3.3
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.3.zip)
-- [国际服英文客户端测试版 v1.0.3.4](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- 国服当前版本为 v1.0.3.4
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.4.zip)
+- [国际服英文客户端测试版 v1.0.3.5](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
 - 两版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-28
+- **1.0.3.4 国服更新** 新增非挖宝战绩、智能魔陶器与自定义规则、怪物名单、预设分享、固定队状态和两项远程提醒。支持挖宝出本后暂停，优化隐藏宝藏开箱、队长清怪、受控偏移、正统优雷卡 50 层及绕圈首领走位。 [更新说明](DeepDungeonHelper/README.md#1034-更新)
 - **1.0.3.3 国服更新** 修复战斗中误拉新怪、开箱与上浮冲突和亚灵体溢出后漏拾。加强正统优雷卡 80 层中心禁区、磁力及 99 层电网与冰火剑走位保护。[更新说明](DeepDungeonHelper/README.md#1033-更新)
 - **1.0.3.1 国服更新** 修复战斗中误拉新怪、开箱与上浮冲突和亚灵体溢出后漏拾。加强正统优雷卡 80 层中心禁区、磁力及 99 层电网与冰火剑走位保护。[更新说明](DeepDungeonHelper/README.md#1031-更新)
 - **1.0.3.0 更新** 新增组队登顶、组队挖宝、登顶速刷、四宫强化／陶片、自动兑换聚魔柄、自动进食及恢复药库存提醒。新增探索结算与历史记录、桌面悬浮窗、微信远程通知。优化组队同步、传送点、战斗选怪、偏移与主题显示。 [完整公告](DeepDungeonHelper/README.md#1030-更新)

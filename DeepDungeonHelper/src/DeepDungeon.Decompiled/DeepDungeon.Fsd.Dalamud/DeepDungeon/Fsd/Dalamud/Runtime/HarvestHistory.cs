@@ -13,6 +13,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 internal sealed record HarvestRecord(DateTime StartedUtc, string Version, uint Dungeon, string Mode,
 	int First, int Last, int Loops, long Ticks, int Found, int Skipped, int Incidents, string Result)
 {
+	public ClimbRecord? Climb { get; init; }
 	[JsonIgnore] public TimeSpan Duration => TimeSpan.FromTicks(Ticks);
 	[JsonIgnore] public string Rate => SessionStatsTracker.Rate(Found, Duration);
 	[JsonIgnore] public string Area => Dungeon switch
@@ -60,7 +61,9 @@ internal sealed class HarvestHistory(string directory)
 	{
 		if (!File.Exists(_file)) return new();
 		var rows = JsonSerializer.Deserialize<List<HarvestRecord>>(File.ReadAllBytes(_file));
-		if (rows == null || rows.Any(x => x == null || x.Version == null || x.Mode == null || x.Result == null || x.Ticks < 0 || x.Found < 0 || x.Skipped < 0))
+		if (rows == null || rows.Any(x => x == null || x.Version == null || x.Mode == null || x.Result == null || x.Ticks < 0 || x.Found < 0 || x.Skipped < 0 ||
+            (x.Climb is { } climb && (climb.Attempts == null || climb.Attempts.Any(a =>
+                a == null || a.Segments == null || a.FatalSegments == null || a.Ticks < 0)))))
 			throw new InvalidDataException(L10n.Text("记录文件格式错误", "Invalid history format"));
 		return rows;
 	}

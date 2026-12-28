@@ -135,6 +135,7 @@ public sealed class RunHost : IDisposable
 
 	internal Action<HarvestRecord>? OnHarvestEnded;
 	private DateTime _startedUtc;
+	private ExpeditionMetrics _metrics = new();
 	private int _resumedLoops, _firstFloor, _highestFloor;
 
 	internal HarvestRecord? HarvestSnapshot(string result, string reason = "")
@@ -145,7 +146,7 @@ public sealed class RunHost : IDisposable
 		int last = (_highestFloor - 1) / 10 * 10 + 10;
 		return new(_startedUtc, _hostVersion ?? "未知", plan.DungeonId, plan.DisplayName, first, last,
 			HarvestRecord.FinishedLoops(CompletedLoops, _resumedLoops, reason), stats.EffectiveTime.Ticks,
-			stats.HoardsAcquired, stats.HoardsSkipped, stats.Incidents, result);
+			stats.HoardsAcquired, stats.HoardsSkipped, stats.Incidents, result) { Climb = _metrics.Snapshot(stats.EffectiveTime.Ticks, result == "已完成") };
 	}
 
 	internal void StartFsd(Func<IScenario> scenarioFactory, int targetLoops, bool infinite, DetailedMapRunSnapshot detailedMapRunSnapshot, int completedLoops = 0)
@@ -162,6 +163,7 @@ public sealed class RunHost : IDisposable
 			_startedUtc = DateTime.UtcNow;
 			_resumedLoops = completedLoops;
 			_firstFloor = _highestFloor = 0;
+			_metrics = new();
 			_floorController.SessionStats.BeginRun();
 			_isFsdMode = true;
 			_scenarioFactory = scenarioFactory;
@@ -408,10 +410,16 @@ public sealed class RunHost : IDisposable
 			if (_context.Duty.IsInDuty && _context.EntryReadyForDuty && !_context.StatusIsError)
 			{
 				int floor = _context.Duty.Floor;
-				if (floor > 0 && !_context.Duty.IsTransitioning && _context.Duty.DungeonId == _context.FarmingPlan?.DungeonId)
+				if (floor > 0 && !_context.Duty.IsTransitioning && !_context.Duty.StateReadFailed && _context.Duty.DungeonId == _context.FarmingPlan?.DungeonId)
 				{
 					if (_firstFloor == 0) _firstFloor = floor;
 					_highestFloor = Math.Max(_highestFloor, floor);
+                    _metrics.Observe(_context.FarmingPlan, floor, Service.LocalPlayer?.ClassJob.RowId ?? 0,
+                        _floorController.SessionStats.CurrentRun?.EffectiveTime.Ticks ?? 0, _context.Duty.PassageOpen);
+                    if (_context.FarmingPlan.Mode != FarmingMode.Hoard)
+                    {
+                        try { _metrics.ObserveEnemies(); } catch { /* object table may change during zoning */ }
+                    }
 				}
 				UpdateControllers(framework);
 			}
@@ -505,7 +513,17 @@ public sealed class RunHost : IDisposable
 					{
 						reason = (_attachedScenario.RecoversDutyFailure ? "fsd-restart-after-failure" : "fsd-floorset-continued");
 					}
-					floorController.CloseRunRecording(reason, new
+					if (_attachedScenario.CountsAsCycle || _attachedScenario.RecoversDutyFailure)
+                        _metrics.EndAttempt(_attachedScenario.CountsAsCycle, _floorController.SessionStats.CurrentRun?.EffectiveTime.Ticks ?? 0);
+                    if (_attachedScenario is FarmingScenario farming &&
+                        farming.Session.TryPauseHoard(_attachedScenario.CountsAsCycle, _attachedScenario.RecoversDutyFailure,
+                            _multiLoopDriver.CompletedLoops, _multiLoopDriver.TargetLoops, _multiLoopDriver.InfiniteLoop))
+                    {
+                        _lastStatus = L10n.Text("挖宝已暂停，继续后开始下一组。", "Hoard run paused before the next set.");
+                        StopFsd("hoard-set-paused", null, "UpdateFsdMode");
+                        return;
+                    }
+                    floorController.CloseRunRecording(reason, new
 					{
 						scenario = _attachedScenario.Name,
 						completedLoops = _multiLoopDriver.CompletedLoops,
@@ -823,6 +841,7 @@ public sealed class RunHost : IDisposable
 
 	private void BindDutyAttemptEvents(RunContext context)
 	{
+		context.Metrics = _metrics;
 		ReleaseDutyAttemptEvents();
 		lock (_dutyAttemptEventLock)
 		{

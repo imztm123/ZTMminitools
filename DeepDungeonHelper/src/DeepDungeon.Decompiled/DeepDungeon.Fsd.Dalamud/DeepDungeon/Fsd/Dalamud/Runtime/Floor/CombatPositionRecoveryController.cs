@@ -205,7 +205,17 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	// CN Status marks 1092 and 1060 as permanent floor effects.
 	internal static bool IsTemporaryActionLock(uint id, float remaining) =>
 		remaining is > 0 and <= 120 &&
-		id is 5 or 4210 or 6 or 620 or 5188 or 7 or 1347 or 4470 or 439 or 1546 or 3502 or 4586;
+		id is 5 or 4210 or 6 or 213 or 620 or 5188 or 7 or 1347 or 4470 or 439 or 441 or 1101 or 2671 or 1546 or 3502 or 4586
+            // Petrification / Stone Curse. Gradual Petrification still allows attacks.
+            or 1 or 610 or 1511 or 3007 or 4445 or 4891 or 437 or 1417 or 4537 or 5058
+            // Action-locking Stun, Daze, Sleep, Terror and involuntary movement.
+            or 2 or 142 or 149 or 1343 or 1513 or 1522 or 2656 or 2953 or 3408 or 3465 or 4163 or 4374 or 4378 or 4433 or 5043 or 5411 or 5803
+            or 4 or 3 or 926 or 1348 or 1510 or 1596 or 2983 or 3466 or 4894 or 66 or 3942
+            or 11 or 1047 or 1283 or 296 or 4167 or 227 or 823 or 991 or 1389 or 3024 or 3363 or 3624
+            // Deep Freeze, Down for the Count and action-locking Fetters.
+            or 487 or 1254 or 1731 or 1758 or 2252 or 2658 or 3219 or 3287 or 3479 or 3480 or 3481 or 3519 or 4150
+            or 625 or 774 or 783 or 1963 or 2408 or 2910 or 2961 or 3165 or 3908 or 4132 or 4350
+            or 504 or 510 or 667 or 668 or 770 or 800 or 822 or 901 or 1399 or 1460 or 1477 or 1497 or 1614 or 1757 or 1849 or 2286 or 2407 or 3324 or 3421 or 3552 or 4578 or 5349;
 
 	private bool _trapLocked;
 	private bool HoldForTrap(NavigationSurface surface, DateTime now)
@@ -1109,6 +1119,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		if (!IsFlexibleDynamicOffsetEnabled || _id == 0 || Service.LocalPlayer is not { IsDead: false } player
 			|| Service.GameObjects.SearchById(_id) is not IBattleChara mob || mob.EntityId != _entityId) return false;
 		if (!context.MayAttackClearingTarget(mob, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen)) return false;
+        if (context.HasHoardBlocker && !CombatTargetingHelpers.IsEngaged(mob)) return false;
 		// Last-resort authorization permits a deep pull only, never a blind raise into an elite.
 		if (context.IsPullExcluded(mob) && !CombatTargetingHelpers.IsEngaged(mob)) return false;
 		return !PriorityAggroTargeting.IsMimic(mob.NameId)

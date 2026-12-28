@@ -295,7 +295,31 @@ public sealed class Batch5MovementSpeedTests
 		}
 	}
 
-	private sealed class FakeLiveSource : IDeepDungeonLiveSnapshotSource
+	[Fact]
+    public void Onra_suppresses_bonus_without_losing_current_setting()
+    {
+        var settings = new FsdSettings { MovementSpeedEnabled=true, MovementSpeedIncrease=1.4f };
+        var state = State();
+        using var service = new DeepDungeonScopeService(bindEvents:false,liveSource:new FakeLiveSource(state));
+        service.Update(in state);
+        var hook = new FakeMovementSpeedHook();
+        using var controller = new MovementSpeedController(settings,service,()=>hook);
+        controller.Update(in state);
+        Assert.Equal(1.4f,hook.SpeedIncrease);
+        controller.Update(in state,true);
+        Assert.Equal(0f,hook.SpeedIncrease);
+        Assert.Null(hook.Permission);
+        Assert.Equal(1.4f,settings.MovementSpeedIncrease);
+        settings.MovementSpeedIncrease=1.2f;
+        controller.Update(in state,true);
+        Assert.Equal(0f,hook.SpeedIncrease);
+        controller.Update(in state,false);
+        Assert.NotNull(hook.Permission);
+        Assert.Equal(1.2f,hook.SpeedIncrease);
+        Assert.Equal(1,hook.InitializeCalls);
+    }
+
+    private sealed class FakeLiveSource : IDeepDungeonLiveSnapshotSource
 	{
 		private DeepDungeonStateSnapshot _snapshot;
 

@@ -476,7 +476,17 @@ internal partial class FsdEngine
 			text3.AppendLiteral(L10n.Text(" 层", " "));
 			ImGui.TextWrapped(text3);
 		}
-		else if (_ddHost?.ActiveFarming?.Session.PersistPause != null)
+		else if (_pausedHoard is { } paused)
+        {
+            ImGui.TextWrapped(L10n.Text($"挖宝已暂停 · 已完成 {paused.Completed} 组，继续后从第 {paused.Request.StartFloor} 层开始。仅本次插件运行期间保留。",
+                $"Hoard paused after {paused.Completed} sets. Resume at floor {paused.Request.StartFloor}. Kept until plugin unload."));
+            if (ImGui.Button(L10n.Text("清除暂停状态##hoardPause","Clear pause##hoardPause"))) _pausedHoard = null;
+        }
+        else if (HoardPausePending)
+        {
+            ImGui.TextWrapped(L10n.Text("本组出本并完成存档收尾后暂停。组队时请全员分别设置。","Pause after exit and save cleanup. Each party member must select pause."));
+        }
+        else if (_ddHost?.ActiveFarming?.Session.PersistPause != null)
 		{
 			ImGui.TextWrapped(L10n.Text("本组通关并回到入口后暂停。", "Pause after clearing this set and returning to the entrance."));
 		}
@@ -502,10 +512,11 @@ internal partial class FsdEngine
 			ImGui.SameLine();
 			ImGui.TextDisabled(L10n.Text("仅清除本地暂停记录，不删游戏存档", "Keep the in-game save"));
 		}
-		else if (active && _ddHost?.ActiveFarming?.Session.PersistPause != null)
+		else if (active && (HoardPausePending || _ddHost?.ActiveFarming?.Session.PersistPause != null))
 		{
 			if (ImGui.Button(L10n.Text("取消本组暂停##fsf_cancel_pending_pause", "Cancel pause##fsf_cancel_pending_pause")))
 			{
+				_ddHost.ActiveFarming.Session.PauseHoard = null;
 				_ddHost.ActiveFarming.Session.PersistPause = null;
 				_farmingError = null;
 			}
@@ -559,8 +570,8 @@ internal partial class FsdEngine
 			ImGui.TextWrapped(text4);
 			ImGui.PopStyleColor();
 		}
-		if (farmingMode != FarmingMode.DeepProgression || _configuration.Farming.TeamEnabled || _configuration.Farming.IsRush(farmingMode))
-			DrawSessionStats();
+		if (farmingMode == FarmingMode.Hoard) DrawSessionStats();
+		else DrawClimbStats(farmingMode);
 		DrawHarvestHistory();
 	}
 
@@ -579,7 +590,7 @@ internal partial class FsdEngine
 			{
 				ImGui.TextColored(Rgb(0xff9773), L10n.Text("警告！停止探索会立即结束自动化", "Warning! Stop ends automation immediately"));
 				ImGui.TextColored(Rgb(0xfff6ef), L10n.Text("停止后，插件将无法从当前位置继续自动探索。", "The plugin cannot resume this run from your current position."));
-				if (_ddHost?.ActiveFarming?.Session.PersistPause != null)
+				if (HoardPausePending || _ddHost?.ActiveFarming?.Session.PersistPause != null)
 					ImGui.TextColored(Rgb(0xffdc73), L10n.Text("已申请出本后暂停。现在停止会取消暂停申请。", "Pause already requested. Stopping now will cancel it."));
 				else if (CanRequestProgressionPause)
 					ImGui.TextColored(Rgb(0xffdc73), mini

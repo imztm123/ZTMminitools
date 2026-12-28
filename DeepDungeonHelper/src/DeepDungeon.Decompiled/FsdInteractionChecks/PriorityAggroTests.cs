@@ -334,7 +334,43 @@ public sealed unsafe class PriorityAggroTests
 		return table;
 	}
 
-	public class Fake : DispatchProxy
+	[Fact]
+    public void Hoard_permission_is_scoped_to_one_ordinary_target_and_revoked_on_reset()
+    {
+        var duty = new DutyState();
+        typeof(DutyState).GetProperty(nameof(DutyState.DungeonId))!.SetValue(duty, 4u);
+        typeof(DutyState).GetProperty(nameof(DutyState.Floor))!.SetValue(duty, (byte)74);
+        var settings=new FsdSettings();
+        using var ctx=new RunContext(DispatchProxy.Create<IEncounterSource,Fake>(),settings,duty,
+            new DetailedMapRunSnapshot(DetailedMapRuntimePolicy.PalantirOnly,null,null));
+        var plan=new FarmingPlan(FarmingMode.Hoard,SaveUse.Create,71,4,false,true,false,false,false) { DungeonId=4 };
+        IBattleNpc Idle(uint id) { var mob=Mob(id); ((Fake)mob).InCombat=false; return mob; }
+        var first=Idle(1);
+        var other=Idle(2);
+        Assert.False(ctx.ArmHoardBlocker(first));
+        ctx.FarmingPlan=plan;
+        Assert.False(ctx.ArmHoardBlocker(Idle(14200)));
+        Assert.False(ctx.ArmHoardBlocker(Idle(2566)));
+        Assert.False(ctx.ArmHoardBlocker(Mob(3)));
+        settings.Strategies.Avoid="2";
+        Assert.False(ctx.ArmHoardBlocker(other));
+        settings.Strategies.Avoid="";
+        Assert.True(ctx.ArmHoardBlocker(first));
+        Assert.True(ctx.MayAttackClearingTarget(first,false,true));
+        Assert.False(ctx.MayAttackClearingTarget(other,false,true));
+        Assert.False(ctx.MayAttackClearingTarget(first,true,true));
+        ctx.ClearingTargetId=null;
+        Assert.False(ctx.MayAttackClearingTarget(first,false,true));
+        ctx.FarmingPlan=plan with {FixedParty=new(true,FixedPartyRole.Member)};
+        Assert.False(ctx.ArmHoardBlocker(first));
+        ctx.FarmingPlan=plan with {FixedParty=new(true,FixedPartyRole.Leader)};
+        Assert.True(ctx.ArmHoardBlocker(first));
+        Assert.True(ctx.MayAttackClearingTarget(first,false,true));
+        ctx.SuppressCombatTarget(first.GameObjectId);
+        Assert.False(ctx.MayAttackClearingTarget(first,false,true));
+    }
+
+    public class Fake : DispatchProxy
 	{
 		public readonly Dictionary<uint, IBattleNpc> Actors = new();
 		public Vector3 Position;

@@ -29,7 +29,9 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 
 	private AIHintsBuilder? _hintsBuilder;
 
-	private readonly AIHints _aiHints = new AIHints();
+	private readonly ChimeraChargeHints _chargeHints = new();
+    private IDisposable? _chargeEvents;
+    private readonly AIHints _aiHints = new AIHints();
 
 	private DateTime _nextHintsRebuildUtc = DateTime.MinValue;
 
@@ -221,6 +223,9 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			BossModuleManager.Config.MinMaturity = BossModuleInfo.Maturity.WIP;
 			ZoneModuleManager.Config.MinMaturity = BossModuleInfo.Maturity.WIP;
 			_session = new MechanicSession(ResolveGameVersion());
+            var world = _session.World;
+            _chargeEvents = world.Actors.CastEvent.Subscribe((actor, ev) =>
+                _chargeHints.Effect(actor.InstanceID,actor.OID,ev.Action.ID,world.CurrentTime));
 			_feed = new MechanicWorldFeed(_session);
 			_castLocations = new MechanicCastLocationCache();
 			_hintsBuilder = new AIHintsBuilder(_session.World, _session.BossModules, _session.ZoneModules, null);
@@ -654,7 +659,9 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		_hintsBuilder = null;
 		try
 		{
-			_session?.Dispose();
+			_chargeEvents?.Dispose();
+            _chargeEvents = null;
+            _session?.Dispose();
 		}
 		catch (Exception ex4)
 		{
@@ -922,7 +929,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 	{
 		if (_session == null)
 		{
-			_planningBuilder?.Reset();
+			_chargeHints.Reset();
+		_planningBuilder?.Reset();
 			_encounterSnapshot = null;
 			return;
 		}
@@ -937,7 +945,13 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_planningBuilder = new EncounterHintSnapshotBuilder();
 		}
 		_encounterSnapshot = _planningBuilder.Capture(_session, _aiHints);
-		if (_encounterSnapshot is { Territory: 1106, BossOID: 15640 } snapshot)
+		if (_encounterSnapshot is { Territory: 1103, BossOID: 15772 } special &&
+            _session.BossModules.ActiveModule?.PrimaryActor is { } primary && primary.InstanceID == special.EncounterId &&
+            _session.World.Party.Player() is { } player)
+        {
+            _encounterSnapshot = _chargeHints.Adapt(special,primary,player,_aiHints,Service.PartyList.Length <= 1);
+        }
+        else if (_encounterSnapshot is { Territory: 1106, BossOID: 15640 } snapshot)
 		{
 			var boss = _session.BossModules.ActiveModule?.PrimaryActor;
 			bool active = boss != null && boss.InstanceID == snapshot.EncounterId && boss.FindStatus(3420u).HasValue;

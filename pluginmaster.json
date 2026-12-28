@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.3.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.3.zip",
-        "LastUpdate": "1798405216",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.4.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.4.zip",
+        "LastUpdate": "1798440291",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.3.3",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.3.zip",
-        "Changelog": "修复战斗中误拉新怪、开箱与上浮冲突和亚灵体溢出后漏拾。加强正统优雷卡 80 层中心禁区、磁力及 99 层电网与冰火剑走位保护。",
+        "AssemblyVersion": "1.0.3.4",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.4.zip",
+        "Changelog": "新增非挖宝战绩、智能魔陶器与自定义规则、怪物名单、预设分享、固定队状态和两项远程提醒。支持挖宝出本后暂停，优化隐藏宝藏开箱、队长清怪、受控偏移、正统优雷卡 50 层及绕圈首领走位。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [
