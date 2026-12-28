@@ -2,10 +2,11 @@
   <PropertyGroup>
     <DefineConstants Condition="'$(DDHGlobal)' == 'true'">$(DefineConstants);DDH_GLOBAL</DefineConstants>
     <AssemblyName>DeepDungeonHelper</AssemblyName>
-    <Version>1.0.3.4</Version>
-    <Version Condition="'$(DDHGlobal)' == 'true'">1.0.3.5</Version>
+    <Version>1.0.3.5</Version>
+    <Version Condition="'$(DDHRegion)' == 'TW'">1.0.3.6</Version>
+    <Version Condition="'$(DDHGlobal)' == 'true'">1.0.3.6</Version>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
-    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <TargetFramework>$(DDHNet)-windows7.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <PropertyGroup>
@@ -16,13 +17,17 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DeepDungeon.Decompiled\DeepDungeon.Fsd.Core\DeepDungeon.Fsd.Core.csproj" />
+    <Reference Include="Lumina">
+      <HintPath>$(DalamudLibPath)\Lumina.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Dalamud">
       <HintPath>$(DalamudLibPath)\Dalamud.dll</HintPath>
     </Reference>
     <ProjectReference Include="..\DeepDungeon.Decompiled\DeepDungeon.Fsd.Dalamud\DeepDungeon.Fsd.Dalamud.csproj" />
     <ProjectReference Include="..\DeepDungeon.Decompiled\DeepDungeon.Fsd.Runtime\DeepDungeon.Fsd.Runtime.csproj" />
     <Reference Include="OmenTools">
-      <HintPath>..\libs\OmenTools.dll</HintPath>
+      <HintPath>$(DDHLib)\OmenTools.dll</HintPath>
     </Reference>
     <Reference Include="FFXIVClientStructs">
       <HintPath>$(DalamudLibPath)\FFXIVClientStructs.dll</HintPath>
@@ -31,28 +36,29 @@
       <HintPath>$(DalamudLibPath)\Dalamud.Bindings.ImGui.dll</HintPath>
     </Reference>
     <Reference Include="FFXIVClientStructs.Expansion">
-      <HintPath>..\libs\FFXIVClientStructs.Expansion.dll</HintPath>
+      <HintPath>$(DDHLib)\FFXIVClientStructs.Expansion.dll</HintPath>
     </Reference>
     <Reference Include="InteropGenerator.Runtime">
       <HintPath>$(DalamudLibPath)\InteropGenerator.Runtime.dll</HintPath>
     </Reference>
     <Reference Include="DeepDungeon.MechanicRuntime">
-      <HintPath>..\libs\DeepDungeon.MechanicRuntime.dll</HintPath>
+      <HintPath>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</HintPath>
     </Reference>
     <Reference Include="GuerrillaNtp">
-      <HintPath>..\libs\GuerrillaNtp.dll</HintPath>
+      <HintPath>$(DDHLib)\GuerrillaNtp.dll</HintPath>
     </Reference>
     <Reference Include="TerraFX.Interop.Windows">
-      <HintPath>..\libs\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath>$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
     </Reference>
     <Reference Include="TinyPinyin">
-      <HintPath>..\libs\TinyPinyin.dll</HintPath>
+      <HintPath>$(DDHLib)\TinyPinyin.dll</HintPath>
     </Reference>
   </ItemGroup>
   <ItemGroup>
     <None Update="images\icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="DeepDungeonHelper.Global.json" Condition="'$(DDHGlobal)' == 'true'" TargetPath="DeepDungeonHelper.json" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
-    <None Update="DeepDungeonHelper.json" Condition="'$(DDHGlobal)' != 'true'" CopyToOutputDirectory="Always" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="DeepDungeonHelper.TW.json" Condition="'$(DDHRegion)' == 'TW'" TargetPath="DeepDungeonHelper.json" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+    <None Update="DeepDungeonHelper.json" Condition="'$(DDHRegion)' == 'CN'" CopyToOutputDirectory="Always" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup><DirectoryBuildTargetsPath>$(MSBuildProjectDirectory)\..\DeepDungeon.Decompiled\Directory.Build.targets</DirectoryBuildTargetsPath></PropertyGroup>
 </Project>

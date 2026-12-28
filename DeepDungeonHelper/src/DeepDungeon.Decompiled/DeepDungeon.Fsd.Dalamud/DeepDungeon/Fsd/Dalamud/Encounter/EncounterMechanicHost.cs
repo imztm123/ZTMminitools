@@ -23,7 +23,8 @@ namespace DeepDungeon.Fsd.Dalamud.Encounter;
 
 public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 {
-	private MechanicSession? _session;
+	private bool _wideLocalArena;
+    private MechanicSession? _session;
 
 	private MechanicWorldFeed? _feed;
 
@@ -363,7 +364,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			Actor actor = _session?.World.Party.Player();
 			if (actor != null)
 			{
-				return _localHazards = EncounterPlanningSnapshot.CaptureLocalHazards(_hintTerritory, _hintsCapturedAt, actor.Position, _aiHints);
+				return _localHazards = EoHighFloorHints.Capture(_hintTerritory, _hintsCapturedAt, actor.Position, _aiHints, _wideLocalArena);
 			}
 		}
 		return null;
@@ -474,6 +475,13 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 				_nextHintsRebuildUtc = currentTime + HintsRebuildInterval;
 				Potd180EncounterAdapter.BeforeHints(activeModule);
 				_session.UpdateHints(_hintsBuilder, _aiHints, 0, moveImminent: false);
+                _wideLocalArena = false;
+                if (currentZone == 1108 && !flag)
+                {
+                    var current = ReadStableDeepDungeonFloor();
+                    if (EoHighFloorHints.Applies(currentZone,current.Dungeon,current.Floor,flag))
+                        _wideLocalArena = EoHighFloorHints.Inject(_aiHints,_session.World);
+                }
 				_localHazards = null;
 				_hintsCapturedAt = currentTime;
 				int count = _aiHints.ForbiddenZones.Count;

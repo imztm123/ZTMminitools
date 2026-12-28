@@ -16,7 +16,60 @@ using OmenTools.OmenService;
 
 namespace NewFolder3;
 
+#if DDH_GLOBAL
+public sealed class GlobalEntry(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework,
+    IPluginLog log, IObjectTable objects, IPartyList party, ISigScanner scanner, IDataManager data) : IAsyncDalamudPlugin
+{
+    private Plugin? host;
+    private bool initialized;
+
+    public async System.Threading.Tasks.Task LoadAsync(System.Threading.CancellationToken token)
+    {
+        Plugin.LogDependencies(log, data);
+        token.ThrowIfCancellationRequested();
+        // DR 2.3.3.1 schedules service work on the game thread and owns Expansion's lifetime.
+        log.Information("[DDH startup] DService.InitAsync begin (includes ExpansionInterop.Init)");
+        await DService.InitAsync(pi, new Type[] { typeof(ItemSourceManager), typeof(LogMessageManager),
+            typeof(TargetManager), typeof(UseActionManager) }, token).ConfigureAwait(false);
+        initialized = true;
+        try
+        {
+            if (!DService.IsInitialized) throw new InvalidOperationException("OmenTools did not initialize.");
+            log.Information("[DDH startup] DService.InitAsync returned. Check OmenTools for unresolved methods.");
+            token.ThrowIfCancellationRequested();
+            await framework.RunOnFrameworkThread(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                host = new Plugin(pi, commands, framework, log, objects, party, scanner, data);
+            }).ConfigureAwait(false);
+            log.Information("[DDH startup] Global DR candidate ready");
+        }
+        catch
+        {
+            await DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async System.Threading.Tasks.ValueTask DisposeAsync()
+    {
+        if (!initialized) return;
+        initialized = false;
+        try
+        {
+            if (host != null) await framework.RunOnFrameworkThread(host.Dispose).ConfigureAwait(false);
+        }
+        finally
+        {
+            await DService.UninitAsync().ConfigureAwait(false);
+        }
+    }
+}
+
+public sealed class Plugin : IDisposable
+#else
 public sealed class Plugin : IDalamudPlugin, IDisposable
+#endif
 {
 	private readonly IDalamudPluginInterface _pluginInterface;
 
@@ -53,7 +106,36 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	public string Name => ProductIdentity.DisplayName;
 
-	public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IFramework framework, IPluginLog pluginLog, IObjectTable objectTable, IPartyList partyList, ISigScanner sigScanner)
+    internal static void LogDependencies(IPluginLog pluginLog, IDataManager gameData)
+    {
+            var runtime = typeof(IDalamudPluginInterface).Assembly.GetName().Version;
+            var game = gameData.GameData.Repositories.TryGetValue("ffxiv",out var repo) ? repo.Version : "unknown";
+#if DDH_TW
+            const string region = "TW";
+#elif DDH_GLOBAL
+            const string region = "Global";
+#else
+            const string region = "CN";
+#endif
+            pluginLog.Information($"[DDH startup] region={region} api={runtime?.Major} Dalamud={runtime} game={game}");
+            foreach (var lib in new[] { typeof(DService).Assembly, typeof(ExpansionInterop).Assembly })
+            {
+                string hash = "unavailable";
+                try
+                {
+                    if (File.Exists(lib.Location))
+                    {
+                        using var stream = File.OpenRead(lib.Location);
+                        hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    }
+                }
+                catch (IOException ex) { pluginLog.Warning($"[DDH startup] hashing {lib.GetName().Name}: {ex.Message}"); }
+                catch (UnauthorizedAccessException ex) { pluginLog.Warning($"[DDH startup] hashing {lib.GetName().Name}: {ex.Message}"); }
+                pluginLog.Information($"[DDH startup] {lib.GetName()} SHA256={hash}");
+            }
+    }
+
+	public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commandManager, IFramework framework, IPluginLog pluginLog, IObjectTable objectTable, IPartyList partyList, ISigScanner sigScanner, IDataManager gameData)
 	{
 		_pluginInterface = pluginInterface ?? throw new ArgumentNullException("pluginInterface");
 		_commandManager = commandManager ?? throw new ArgumentNullException("commandManager");
@@ -63,18 +145,26 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 		CommunityEvidenceCollector communityEvidenceCollector = null;
 		CommunityUsageTelemetryCollector usageTelemetryCollector = null;
 		CommunityLongRunLogCollector longRunLogCollector = null;
+#if !DDH_GLOBAL
 		bool omenInitialized = false;
 		bool nativeInteropInitialized = false;
+#endif
 		bool drawSubscribed = false;
 		bool configSubscribed = false;
 		bool frameworkSubscribed = false;
 		try
 		{
+#if !DDH_GLOBAL
+            LogDependencies(pluginLog, gameData);
+            pluginLog.Information("[DDH startup] DService.Init begin");
 			DService.Init(pluginInterface, () => new DServiceInitOptions().Disable<ItemSourceManager>().Disable<LogMessageManager>().Disable<TargetManager>()
 				.Disable<UseActionManager>());
+            pluginLog.Information("[DDH startup] DService.Init returned, ExpansionInterop.Initialize begin");
 			omenInitialized = true;
 			nativeInteropInitialized = true;
 			ExpansionInterop.Initialize(sigScanner.SearchBase);
+            pluginLog.Information("[DDH startup] ExpansionInterop.Initialize returned");
+#endif
 			_configuration = ConfigurationUpgrade.Load(pluginInterface, pluginLog);
 			DeleteLegacyRejectedUploads(pluginInterface.GetPluginConfigDirectory(), pluginLog);
 			_accessGate = NewFolder3BuildProfile.CreateAccessGate(pluginInterface, pluginLog);
@@ -186,6 +276,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			{
 				longRunLogCollector?.Dispose();
 			}, list);
+#if !DDH_GLOBAL
 			RollBack(() =>
 			{
 				if (nativeInteropInitialized)
@@ -200,6 +291,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 					DService.Uninit();
 				}
 			}, list);
+#endif
 			if (list.Count == 0)
 			{
 				throw;
@@ -314,8 +406,10 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			_communityEvidenceCollector?.Dispose();
 			_usageTelemetryCollector?.Dispose();
 			_longRunLogCollector?.Dispose();
+#if !DDH_GLOBAL
 			ExpansionInterop.Uninitialize();
 			DService.Uninit();
+#endif
 			_disposed = true;
 		}
 	}

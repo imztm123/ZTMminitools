@@ -70,7 +70,7 @@ internal static class FsdActivityPresenter
 		}
 		if (snapshot.HasValidFloor && snapshot.Floor.HasValue)
 		{
-			lines.Add((L10n.English ? $"Floor {snapshot.Floor.Value}" : $"第 {snapshot.Floor.Value} 层"));
+			lines.Add((L10n.English ? $"Floor {snapshot.Floor.Value}" : L10n.Chinese($"第 {snapshot.Floor.Value} 层")));
 		}
 		lines.Add(L10n.Text("状态：", "Status: ") + Label(in snapshot));
 		string? target = Clean(snapshot.TargetKind);
@@ -113,7 +113,7 @@ internal static class FsdActivityPresenter
 		}
 		if (snapshot.HasValidFloor && snapshot.Floor.HasValue)
 		{
-			parts.Add((L10n.English ? $"Floor {snapshot.Floor.Value}" : $"第 {snapshot.Floor.Value} 层"));
+			parts.Add((L10n.English ? $"Floor {snapshot.Floor.Value}" : L10n.Chinese($"第 {snapshot.Floor.Value} 层")));
 		}
 		string? reason = Clean(snapshot.Reason);
 		if (snapshot.Kind == FsdActivityKind.ErrorStopped && !string.IsNullOrWhiteSpace(reason))

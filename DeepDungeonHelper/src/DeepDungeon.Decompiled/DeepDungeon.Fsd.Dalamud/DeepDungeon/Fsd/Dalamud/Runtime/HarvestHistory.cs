@@ -24,7 +24,7 @@ internal sealed record HarvestRecord(DateTime StartedUtc, string Version, uint D
 	[JsonIgnore] public string ModeLabel => Display(Mode);
 	[JsonIgnore] public string Outcome => Display(Result);
 
-	internal static string Display(string value) => !L10n.English ? value : value switch
+	internal static string Display(string value) => !L10n.English ? L10n.Chinese(value) : value switch
 	{
 		"登顶速刷" => "Summit Rush", "组队挖宝" => "Party Hoards", "组队登顶" => "Party Climb",
 		"挖宝藏" => "Hoard hunt", "强化／陶片" => "Potsherds", "宝藏发现成就" => "Hoard achievement",

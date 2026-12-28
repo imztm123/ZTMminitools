@@ -98,13 +98,13 @@ public class GripExchangeTests
 	public void NoStaleOrWrongDungeonSamples()
 	{
 		var levels = new GripLevels(99,99);
-		Assert.True(levels.CanStart(50, 3, 3, 3000));
-		Assert.False(levels.CanStart(50, 3, 4, 3000));
-		Assert.False(levels.CanStart(50, 0, 0, 3000));
-		Assert.False(levels.CanStart(50, 1, 1, 120001));
-		Assert.False(levels.CanStart(50, 1, 1, -1));
-		Assert.False(levels.CanStart(-1, 1, 1, 100));
-		Assert.False(levels.CanStart(100, 1, 1, 100));
+		Assert.True(levels.CanStart(50, 3, 3, 3000, true, 1, 1));
+		Assert.False(levels.CanStart(50, 3, 4, 3000, true, 1, 1));
+		Assert.False(levels.CanStart(50, 0, 0, 3000, true, 1, 1));
+		Assert.False(levels.CanStart(50, 1, 1, 120001, false, 1, 1));
+		Assert.False(levels.CanStart(50, 1, 1, -1, true, 1, 1));
+		Assert.False(levels.CanStart(-1, 1, 1, 100, true, 1, 1));
+		Assert.False(levels.CanStart(100, 1, 1, 100, true, 1, 1));
 	}
 
 	[Fact]
@@ -158,4 +158,20 @@ public class GripExchangeTests
 		labels[0] = action + ".";
 		Assert.False(vendor.MatchesMenu(labels, true));
 	}
+    [Theory]
+    [InlineData(121000)]
+    [InlineData(130000)]
+    [InlineData(900000)]
+    public void Settlement_uses_only_current_attempt_and_character(long elapsed)
+    {
+        var levels = new GripLevels(86,75);
+        Assert.Equal(6,levels.Available(10));
+        Assert.True(levels.CanStart(10,3,3,elapsed,true,11,11));
+        Assert.Equal(1,new GripLevels(20,20).Available(10));
+        Assert.True(new GripLevels(20,20).CanStart(10,3,3,elapsed,true,11,11));
+        Assert.False(levels.CanStart(10,3,3,1,false,11,11));
+        Assert.False(levels.CanStart(10,3,3,elapsed,true,11,22));
+        Assert.False(levels.CanStart(10,3,3,elapsed,true,0,0));
+        Assert.False(new GripLevels(100,75).CanStart(10,3,3,elapsed,true,11,11));
+    }
 }

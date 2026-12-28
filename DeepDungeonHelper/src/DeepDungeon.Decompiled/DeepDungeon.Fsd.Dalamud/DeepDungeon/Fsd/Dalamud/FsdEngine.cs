@@ -145,7 +145,7 @@ internal partial class FsdEngine : IDisposable
 		FsdRotationProvider.Custom
 	};
 
-	private static string[] RotationProviderLabels => L10n.English ? RotationProviderLabelsEn : RotationProviderLabelsZh;
+	private static string[] RotationProviderLabels => L10n.Labels(RotationProviderLabelsZh, RotationProviderLabelsEn);
 	private static readonly string[] RotationProviderLabelsZh = new string[6] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自订" };
 	private static readonly string[] RotationProviderLabelsEn = new string[6] { "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "Custom" };
 
@@ -290,15 +290,15 @@ internal partial class FsdEngine : IDisposable
 
 	private string? _farmingError;
 
-	private static string[] FarmingModeLabels => L10n.English ? FarmingModeLabelsEn : FarmingModeLabelsZh;
+	private static string[] FarmingModeLabels => L10n.Labels(FarmingModeLabelsZh, FarmingModeLabelsEn);
 	private static readonly string[] FarmingModeLabelsZh = new string[5] { "挖宝藏", "强化／陶片", "宝藏发现成就", "死灵术士", "速刷练级" };
 	private static readonly string[] FarmingModeLabelsEn = new string[5] { "Hoard hunt", "Potsherds", "Hoard achievement", "Necromancer", "Leveling" };
 
-	private static string[] HoardFloorsetLabels => L10n.English ? HoardFloorsetLabelsEn : HoardFloorsetLabelsZh;
+	private static string[] HoardFloorsetLabels => L10n.Labels(HoardFloorsetLabelsZh, HoardFloorsetLabelsEn);
 	private static readonly string[] HoardFloorsetLabelsZh = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
 	private static readonly string[] HoardFloorsetLabelsEn = new string[3] { "Floors 21–30", "Floors 31–40", "Floors 71–80" };
 
-	private static string[] FarmingDungeonLabels => L10n.English ? FarmingDungeonLabelsEn : FarmingDungeonLabelsZh;
+	private static string[] FarmingDungeonLabels => L10n.Labels(FarmingDungeonLabelsZh, FarmingDungeonLabelsEn);
 	private static readonly string[] FarmingDungeonLabelsZh = new string[4] { "朝圣交错路", "死者宫殿", "天之御柱", "正统优雷卡" };
 	private static readonly string[] FarmingDungeonLabelsEn = new string[4] { "Pilgrim's Traverse", "Palace of the Dead", "Heaven-on-High", "Eureka Orthos" };
 
@@ -364,7 +364,7 @@ internal partial class FsdEngine : IDisposable
 
 	private static readonly DateTime[] RotationErrorRetryAt = new DateTime[Enum.GetValues<FsdRotationProvider>().Length + 1];
 
-	private static string[] FloorMapSources => L10n.English ? FloorMapSourcesEn : FloorMapSourcesZh;
+	private static string[] FloorMapSources => L10n.Labels(FloorMapSourcesZh, FloorMapSourcesEn);
 	private static readonly string[] FloorMapSourcesZh = new string[2] { "即时构建", "内建地图" };
 	private static readonly string[] FloorMapSourcesEn = new string[2] { "Live", "Built-in" };
 
@@ -1412,7 +1412,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		_encounters = encounterSource;
 		_configuration = configuration;
-		L10n.English = _configuration.UseEnglishUi;
+		L10n.Load(_configuration);
 		GuideTheme.StartSession(_configuration, System.Random.Shared);
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
@@ -1660,6 +1660,9 @@ internal partial class FsdEngine : IDisposable
 		_recoveryDispatchedThisFrame = recoveryDispatched;
 		RefreshDeepDungeonStateSnapshot();
 		_scopeService?.Update(in _currentDeepDungeonState);
+        _configuration.SelectMovementScope(_currentDeepDungeonState.IsValid ? _currentDeepDungeonState.DungeonId : 0,
+            BossKiteSpeedPauseBridge.OrthosGuard(in _currentDeepDungeonState, Service.Condition[ConditionFlag.InCombat],
+                Service.LocalPlayer is { IsDead: false }));
         bool orbitCombat = BossKiteSpeedPauseBridge.SuppressOrbitSpeed(in _currentDeepDungeonState,
             Service.Condition[ConditionFlag.InCombat], _ddHost is { FsdActive: true } &&
             _ddHost.FloorController.UsesOrbitOn(_currentDeepDungeonState.DungeonId, _currentDeepDungeonState.Floor));
@@ -1761,6 +1764,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		NavDebug.Tick();
 		PublishActivitySnapshot();
+		SampleFloorPanel();
 		UpdateDesktop();
 		UpdateRemoteReports();
 		UpdateNotificationCountdown();
@@ -2208,7 +2212,7 @@ internal partial class FsdEngine : IDisposable
 		bool flag8 = Bronze && !stopAfterFloor.HasValue;
 		if (stopAfterFloor.HasValue && (farmingMode2 != FarmingMode.DeepProgression || stopAfterFloor.Value < 10 || stopAfterFloor.Value > num9 || stopAfterFloor.Value % 10 != 0))
 		{
-			error = (L10n.English ? $"Stop floors require climb mode and a multiple of 10 from 10 to {num9}." : $"停止层数只支援深层攻略模式，且必须为 10 至 {num9} 的十层边界。");
+			error = (L10n.English ? $"Stop floors require climb mode and a multiple of 10 from 10 to {num9}." : L10n.Chinese($"停止层数只支援深层攻略模式，且必须为 10 至 {num9} 的十层边界。"));
 			return false;
 		}
 		if (request.SummitRush && (fixedParty.Enabled || num7.HasValue || num8.HasValue || stopAfterFloor.HasValue || flag6 || flag7))
@@ -3914,7 +3918,7 @@ internal partial class FsdEngine : IDisposable
 				for (int j = 0; j < items.Length; j++)
 				{
 					InstanceContentDeepDungeon.DeepDungeonItemInfo deepDungeonItemInfo = items[j];
-					string value = (L10n.English ? $"Pomander slot {j}" : $"魔陶器槽位 {j}");
+					string value = (L10n.English ? $"Pomander slot {j}" : L10n.Chinese($"魔陶器槽位 {j}"));
 					if (deepDungeon.HasValue && j < deepDungeon.Value.PomanderSlot.Count)
 					{
 						try
@@ -4483,7 +4487,7 @@ internal partial class FsdEngine : IDisposable
 			36u => L10n.Text("敏捷", "Haste"),
 			37u => L10n.Text("净化", "Purification"),
 			38u => L10n.Text("奉献", "Devotion"),
-			_ => (L10n.English ? $"Pomander #{pomanderId}" : $"魔陶器 #{pomanderId}"),
+			_ => (L10n.English ? $"Pomander #{pomanderId}" : L10n.Chinese($"魔陶器 #{pomanderId}")),
 		};
 	}
 
@@ -4509,7 +4513,7 @@ internal partial class FsdEngine : IDisposable
 				for (int i = 0; i < count; i++)
 				{
 					uint rowId = value2.PomanderSlot[i].RowId;
-					_ = (L10n.English ? $"Pomander slot {i + 1}" : $"魔陶器槽位 {i + 1}");
+					_ = (L10n.English ? $"Pomander slot {i + 1}" : L10n.Chinese($"魔陶器槽位 {i + 1}"));
 					uint iconId = 0u;
 					string name;
 					try
@@ -4652,7 +4656,7 @@ internal partial class FsdEngine : IDisposable
 		PomanderVisual[] array = new PomanderVisual[16];
 		for (int i = 0; i < array.Length; i++)
 		{
-			array[i] = new PomanderVisual((uint)(i + 1), (L10n.English ? $"Pomander slot {i + 1}" : $"魔陶器槽位 {i + 1}"), 0u, IsValid: true);
+			array[i] = new PomanderVisual((uint)(i + 1), (L10n.English ? $"Pomander slot {i + 1}" : L10n.Chinese($"魔陶器槽位 {i + 1}")), 0u, IsValid: true);
 		}
 		return array;
 	}

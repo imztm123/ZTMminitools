@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup>
+    <DDHRegion Condition="'$(DDHRegion)' == '' and '$(DDHGlobal)' == 'true'">Global</DDHRegion>
+    <DDHRegion Condition="'$(DDHRegion)' == ''">CN</DDHRegion>
+    <DDHGlobal Condition="'$(DDHRegion)' == 'Global'">true</DDHGlobal>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
+    <DDHNet>net10.0</DDHNet>
+    <DDHNet Condition="'$(DDHRegion)' == 'TW'">net9.0</DDHNet>
+    <DefineConstants Condition="'$(DDHRegion)' == 'TW'">$(DefineConstants);DDH_TW</DefineConstants>
+    <DefineConstants Condition="'$(DDHRegion)' == 'CN'">$(DefineConstants);DDH_CN</DefineConstants>
+    <DDHLib>$(MSBuildThisFileDirectory)libs\$(DDHRegion)</DDHLib>
+    <!-- Keep existing CN build scripts usable. Never fall back to this directory outside CN. -->
+    <DDHLib Condition="'$(DDHRegion)' == 'CN' and !Exists('$(DDHLib)\OmenTools.dll')">$(MSBuildThisFileDirectory)libs</DDHLib>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DDHRegion)' != 'CN'">
+    <BaseOutputPath>bin\$(DDHRegion)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj\$(DDHRegion)\</BaseIntermediateOutputPath>
+    <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(DDHLib)\refs</DalamudLibPath>
+    <DDHApiHash Condition="'$(DDHRegion)' == 'Global'">E54710239712FF4FA92D9A833250DD37CE1645B9A1BF70E07BDE08B2E9E5E083</DDHApiHash>
+    <DDHStructHash Condition="'$(DDHRegion)' == 'Global'">1208DA6C5F2196BE3170207F968F36B16DC2B4E8461BD643903F4968551D5E6A</DDHStructHash>
+    <DDHApiHash Condition="'$(DDHRegion)' == 'TW'">6218BF178107737995BA1536128C0793FBA546A59D9E7815107D988008493D4D</DDHApiHash>
+    <DDHStructHash Condition="'$(DDHRegion)' == 'TW'">2092164134C1EEE0DBFA9782CB5BC9564EE7DAC5F095EA2164846813A8AB7753</DDHStructHash>
+  </PropertyGroup>
+  <!-- Explicit offline candidate only. Do not silently change the release dependency set. -->
+  <PropertyGroup Condition="'$(DDHRegion)' == 'Global' and '$(DDHGlobalDrTest)' == 'true'">
+    <DDHOmenHash>7F4E2CAF6200D1207DF170CA233AAA0CCAD22CB107514BB000C36F1FE59128D5</DDHOmenHash>
+    <DDHExpansionHash>1AA86EE3955D3B03400C37E523A5FB09938C1E56F524DE46745289E35738F5B1</DDHExpansionHash>
+  </PropertyGroup>
+</Project>

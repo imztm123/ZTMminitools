@@ -1,8 +1,39 @@
 <Project>
+  <Target Name="CheckDDHRegion" BeforeTargets="PrepareForBuild;GuidePrepareMechanicRuntime">
+    <Error Condition="'$(DDHRegion)' != 'CN' and '$(DDHRegion)' != 'TW' and '$(DDHRegion)' != 'Global'" Text="Unknown DDHRegion" />
+    <Error Condition="('$(DDHRegion)' == 'Global') != ('$(DDHGlobal)' == 'true')" Text="Conflicting DDHRegion and DDHGlobal" />
+    <ItemGroup Condition="'$(DDHRegion)' != 'CN'">
+      <_DDHRefs Include="$(DalamudLibPath)\Dalamud.dll" Expected="$(DDHApiHash)" />
+      <_DDHRefs Include="$(DalamudLibPath)\FFXIVClientStructs.dll" Expected="$(DDHStructHash)" />
+      <_DDHRefs Include="$(DalamudLibPath)\Dalamud.Bindings.ImGui.dll" Condition="'$(DDHRegion)' == 'TW'" Expected="6B38A505B064384322D936FC834C42CECAAFD55D10BDC8D8BB7F62D8B5BD9F38" />
+      <_DDHRefs Include="$(DalamudLibPath)\InteropGenerator.Runtime.dll" Condition="'$(DDHRegion)' == 'TW'" Expected="1A166FFC20C02C38D88478A7CA826C293B69EDF9C2FBB803166141C04E9115DB" />
+      <_DDHRefs Include="$(DalamudLibPath)\Lumina.dll" Condition="'$(DDHRegion)' == 'TW'" Expected="5DDBAAD56BA17A0DF3FC82EB49339FB44C9BC8B83D61B78D6FA8DA2AE7BC1D46" />
+      <_DDHRefs Include="$(DalamudLibPath)\Lumina.Excel.dll" Condition="'$(DDHRegion)' == 'TW'" Expected="60F5B79864F634C766359E866EF29C690108B0F08061ACFE01E98F430143B9CF" />
+      <_DDHRefs Include="$(DalamudLibPath)\Mono.Cecil.dll" Condition="'$(DDHRegion)' == 'TW'" Expected="A4AC5E4D0D66DFFDAE43498E95AD502D042B0FC5C9D70264B9D4C88C3CC94955" />
+      <_DDHRefs Include="$(DalamudLibPath)\Dalamud.Bindings.ImGui.dll" Condition="'$(DDHRegion)' == 'Global'" Expected="69B2B4276E689B4914CF435A56E3B150F50BE871F3EC52368C904FD363B4CE80" />
+      <_DDHRefs Include="$(DalamudLibPath)\InteropGenerator.Runtime.dll" Condition="'$(DDHRegion)' == 'Global'" Expected="7989AEB60CC23F20181B5B2B21748D0E7F110A3F008507FA0C26058C7DB2AA0A" />
+      <_DDHRefs Include="$(DalamudLibPath)\Lumina.dll" Condition="'$(DDHRegion)' == 'Global'" Expected="0D7DEE91AB36DEC35C31049B7B6A195CFA480562759A3C71E1CDA4A433591D5D" />
+      <_DDHRefs Include="$(DalamudLibPath)\Lumina.Excel.dll" Condition="'$(DDHRegion)' == 'Global'" Expected="8B494BC561E84C3055B1981F6ED85400BC6CD09AF7E4239F564A7D5BF0BE0A97" />
+      <_DDHRefs Include="$(DalamudLibPath)\Mono.Cecil.dll" Condition="'$(DDHRegion)' == 'Global'" Expected="5B7FA28B912B2AFBD039365EFD69A31C4F728E5859EFB97C72058BEC8F73F72E" />
+    </ItemGroup>
+    <GetFileHash Files="@(_DDHRefs)" Algorithm="SHA256" Condition="'$(DDHRegion)' != 'CN'">
+      <Output TaskParameter="Items" ItemName="_CheckedDDHRefs" />
+    </GetFileHash>
+    <Error Condition="'$(DDHRegion)' != 'CN' and '%(_CheckedDDHRefs.FileHash)' != '%(_CheckedDDHRefs.Expected)'" Text="$(DDHRegion) reference mismatch: %(_CheckedDDHRefs.Identity)" />
+    <Error Condition="'$(DDHRegion)' != 'CN' and (!Exists('$(DDHLib)\OmenTools.dll') or !Exists('$(DDHLib)\FFXIVClientStructs.Expansion.dll'))" Text="$(DDHRegion) requires region-specific OmenTools.dll and FFXIVClientStructs.Expansion.dll under $(DDHLib)" />
+    <GetFileHash Files="$(DDHLib)\OmenTools.dll;$(DDHLib)\FFXIVClientStructs.Expansion.dll" Condition="'$(DDHRegion)' != 'CN'">
+      <Output TaskParameter="Items" ItemName="_NativeDDH" />
+    </GetFileHash>
+    <Error Condition="'%(_NativeDDH.FileHash)' == 'CD0A8D6CF3DBF04C49E9029C45194821D45D3B71B146B245A1BE32C979E47823' or '%(_NativeDDH.FileHash)' == '3D6AEA9A13CADE90FCA3D518FB527DDDB6300975B4FE09E62F09DE3B4EFC2FA7'" Text="Refusing CN native library in $(DDHRegion)" />
+    <!-- No corresponding client builds have been verified yet. Pin both hashes per region before lifting this guard. -->
+    <Error Condition="'$(DDHRegion)' != 'CN' and ('$(DDHOmenHash)' == '' or '$(DDHExpansionHash)' == '')" Text="$(DDHRegion) native client build has no audited library pair." />
+    <Error Condition="'%(_NativeDDH.Filename)' == 'OmenTools' and '%(_NativeDDH.FileHash)' != '$(DDHOmenHash)'" Text="OmenTools hash mismatch" />
+    <Error Condition="'%(_NativeDDH.Filename)' == 'FFXIVClientStructs.Expansion' and '%(_NativeDDH.FileHash)' != '$(DDHExpansionHash)'" Text="Expansion hash mismatch" />
+  </Target>
   <!-- This binary-only dependency uses two Core navigation value types.
        Update its AssemblyRef in an intermediate copy, never the original. -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'DeepDungeon.Fsd.Dalamud' Or '$(MSBuildProjectName)' == 'FsdInteractionChecks' Or '$(MSBuildProjectName)' == 'NewFolder3'">
-    <GuideMechanicOriginal>$(MSBuildThisFileDirectory)..\libs\DeepDungeon.MechanicRuntime.dll</GuideMechanicOriginal>
+    <GuideMechanicOriginal>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</GuideMechanicOriginal>
     <GuideMechanicCopy>$(IntermediateOutputPath)guide\DeepDungeon.MechanicRuntime.dll</GuideMechanicCopy>
   </PropertyGroup>
   <ItemGroup Condition="'$(GuideMechanicCopy)' != ''">

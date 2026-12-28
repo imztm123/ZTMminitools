@@ -123,6 +123,31 @@ internal sealed class FloorExplorationController : IDisposable
 	private CoverageSet? _coverage;
 
 	private NavigationSurface? _navigation;
+    private readonly ZaghnalEscape _zaghnal = new();
+    internal bool EvadingZaghnal => _zaghnal.Evading;
+
+    internal unsafe bool TryEvadeZaghnal(InstanceContentDeepDungeon* dd)
+    {
+        if (dd == null || dd->DeepDungeonId != 3 || dd->Floor is < 93 or > 95 ||
+            Service.LocalPlayer is not { IsDead: false } player || FixedPartyRuntimeBridge.BlocksFloorExploration)
+            return false;
+        EnsureCoordScope(dd);
+        if (!_zaghnal.Tick(dd->Floor, player.Position, _navBitmap, _navigation, RecordReplayEvent)) return false;
+        _coordRecoveryController?.Suspend();
+        _ctx.ClearingTargetId = null;
+        _ctx.CombatAssist.Suspend();
+        return true;
+    }
+
+    internal IBattleNpc? PreventiveTarget()
+    {
+        if (DungeonId != 3 || Floor is < 93 or > 95 || _ctx == null || _navigation == null ||
+            !ZaghnalEscape.MayPull(_normalActivity.InCombat, _normalActivity.PassageOpen,
+                ForceMovementInteractionProtected || _navigation.NeedsSafetyPlan ||
+                FixedPartyRuntimeBridge.BlocksFloorExploration || MechanicExecutionState.ActionsBlocked,
+                EvadingZaghnal) || Service.LocalPlayer is not { IsDead: false } player) return null;
+        return _zaghnal.Pick(_ctx, player.Position, _ctx.CombatAssist.GetEngageRange(), _coordRecoveryController);
+    }
 
 	private SiteSearchBoundary? _siteSearch;
 
@@ -587,6 +612,11 @@ internal sealed class FloorExplorationController : IDisposable
 		Func<IBattleChara, bool>? canEngage = excludeBlockedAggro
 			? ((IBattleChara actor) => actor.GameObjectId != blockedAggroId)
 			: null;
+        if (allowNew && PreventiveTarget() is { } priority)
+        {
+            _ctx.ClearingTargetId = priority.GameObjectId;
+            return new EnemyChaseTarget(priority.GameObjectId, priority.Position);
+        }
 		EnemyChaseTarget? enemyChaseTarget = _chaseHelper.GetClearingTarget(_ctx, _scopeDd, NormalGraph, LastObservedRoomIndex, position, out var acquisitionFailure, allowNew, canEngage);
 		if ((!enemyChaseTarget.HasValue & allowNew) && (acquisitionFailure == EnemyChaseAcquisitionFailure.PlayerRoomUnavailable || acquisitionFailure == EnemyChaseAcquisitionFailure.TargetRoomUnavailable))
 		{

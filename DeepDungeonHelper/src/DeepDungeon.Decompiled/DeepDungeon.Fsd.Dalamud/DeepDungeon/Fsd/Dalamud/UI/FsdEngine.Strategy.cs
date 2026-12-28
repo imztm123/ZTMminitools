@@ -13,13 +13,15 @@ internal partial class FsdEngine
     private int _presetIndex;
     private bool _deletePreset;
     private string _presetName = "", _strategyNotice = "";
+    private static readonly string[] AreasZh = ["全部迷宫","死者宫殿","天之御柱","正统优雷卡","朝圣交错路"];
+    private static readonly string[] AreasEn = ["All areas","Palace","Heaven","Orthos","Pilgrim"];
     private static readonly string[] RuleModesZh = ["全部模式","挖宝藏","强化／陶片","宝藏发现成就","死灵术士","速刷练级","登顶速刷","组队挖宝","组队登顶","组队练级"];
     private static readonly string[] RuleModesEn = ["All modes","Hoard","Potsherds","Hoard achievement","Necromancer","Leveling","Summit rush","Party hoard","Party climb","Party leveling"];
     private static readonly string[] ItemNamesZh = ["咒印解除","全景","强化攻击","强化防御","增加宝箱","减少敌人","改变敌人","解除诅咒","提高掉落","魔女化","魔法效果解除","","","感知宝藏","重生",""];
     private static readonly string[] ItemNamesEn = ["Safety","Sight","Strength","Steel","Affluence","Flight","Alteration","Purity","Fortune","Witching","Serenity","","","Intuition","Raising",""];
-    private static readonly string[] TriggersZh = ["默认条件","仅 Boss","战斗中","仇恨怪 ≥ 3","普通层","仅挖宝","禁止自动使用"];
-    private static readonly string[] TriggersEn = ["Default","Boss only","Combat","3+ enemies","Non-boss","Hoard only","Never"];
-    private static string[] ModeLabels => L10n.English ? RuleModesEn : RuleModesZh;
+    private static readonly string[] TriggersZh = ["默认条件","仅 Boss","战斗中","仇恨怪 ≥ 3","普通层","仅挖宝","禁止自动使用","传送门开启"];
+    private static readonly string[] TriggersEn = ["Default","Boss only","Combat","3+ enemies","Non-boss","Hoard only","Never","Passage open"];
+    private static string[] ModeLabels => L10n.Labels(RuleModesZh, RuleModesEn);
 
     private static readonly string[][] ExclusiveZh = [
         ["四宫同槽位 · 12","四宫同槽位 · 13","四宫同槽位 · 16"],
@@ -37,9 +39,9 @@ internal partial class FsdEngine
     ];
     internal static string RuleItemLabel(int dungeon, int slot, bool english)
     {
-        if (!StrategyBook.IsExclusive(slot)) return (english ? ItemNamesEn : ItemNamesZh)[slot];
+        if (!StrategyBook.IsExclusive(slot)) return english ? ItemNamesEn[slot] : L10n.Chinese(ItemNamesZh[slot]);
         int index = slot switch { 11 => 0, 12 => 1, 15 => 2, _ => slot - StrategyBook.StoneBase + 2 };
-        return (english ? ExclusiveEn : ExclusiveZh)[dungeon][index];
+        return english ? ExclusiveEn[dungeon][index] : L10n.Chinese(ExclusiveZh[dungeon][index]);
     }
 
     private void PickRuleItem()
@@ -102,11 +104,12 @@ internal partial class FsdEngine
 
     private void DrawRules(StrategyBook book)
     {
-        var conditions = L10n.English ? TriggersEn : TriggersZh;
-        string[] areas = L10n.English ? ["All areas","Palace","Heaven","Orthos","Pilgrim"] : ["全部迷宫","死者宫殿","天之御柱","正统优雷卡","朝圣交错路"];
+        var conditions = L10n.Labels(TriggersZh, TriggersEn);
+        string[] areas = L10n.Labels(AreasZh, AreasEn);
         ImGui.TextColored(Gold,L10n.Text("留空的道具按插件默认逻辑走。","Items without rules use the default logic."));
         ImGui.TextWrapped(L10n.Text("只在匹配层段生效。优先匹配更具体的迷宫和模式，再取较窄层段，同范围以后保存的为准。","Rules apply only in range. More specific area/mode wins, then narrower range, then newest."));
-        ImGui.TextWrapped(L10n.Text("默认条件只限制保留量。其他条件按优先级从高到低每层使用一次，仍遵守禁用与队伍限制。正统大漩涡始终遵守多怪应急与冷却。","Default only sets reserves. Other triggers run once per floor, highest priority first. Party and item restrictions apply. EO Storms keeps its emergency limit and cooldown."));
+        ImGui.TextWrapped(L10n.Text("优先级 0 表示不自动使用，包括默认条件和溢出处理。1–9 数值越大越优先。默认条件沿用原策略并限制保留量。","Priority 0 disables automatic use, including default and overflow uses. Higher priorities (1–9) go first. Default keeps the original strategy and applies reserves."));
+        ImGui.TextWrapped(L10n.Text("传送门开启后，咒印解除、全景、魔法效果解除始终不自动使用。其他条件每层触发一次，仍受道具和队伍限制。正统大漩涡保留应急条件与冷却。","Safety, Sight and Serenity are never used automatically after the passage opens. Custom triggers run once per floor, subject to item and party restrictions. EO Storms keeps its emergency limit and cooldown."));
         void Pick(string key, ref int value, string[] options)
         {
             ImGui.SetNextItemWidth(-1);

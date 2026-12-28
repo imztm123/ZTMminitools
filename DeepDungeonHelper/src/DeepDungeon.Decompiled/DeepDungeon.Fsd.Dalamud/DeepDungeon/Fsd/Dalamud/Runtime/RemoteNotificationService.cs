@@ -95,7 +95,7 @@ internal sealed class RemoteNotificationService : IDisposable
 			: new FormUrlEncodedContent(new Dictionary<string, string>
 				{ ["title"] = title, ["desp"] = message.Text.Replace("\n", "\n\n") });
 		using var response = await _client.SendAsync(request, token).ConfigureAwait(false);
-		if (!response.IsSuccessStatusCode) return (L10n.English ? $"Request failed (HTTP {(int)response.StatusCode})" : $"请求失败（HTTP {(int)response.StatusCode}）");
+		if (!response.IsSuccessStatusCode) return (L10n.English ? $"Request failed (HTTP {(int)response.StatusCode})" : L10n.Chinese($"请求失败（HTTP {(int)response.StatusCode}）"));
 		using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
 		var root = doc.RootElement;
 		if (discord) return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("id", out var id)
@@ -105,7 +105,7 @@ internal sealed class RemoteNotificationService : IDisposable
 			code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int value))
 			return L10n.Text("平台返回格式异常", "Invalid service response");
 		if (value == (push ? 200 : 0)) return L10n.Text("平台已受理，请在微信确认", "Accepted. Check WeChat.");
-		return push && value == 905 ? L10n.Text("请先完成 PushPlus 实名认证", "Verify your identity on PushPlus first") : (L10n.English ? $"Rejected ({value}). Check key and quota." : $"平台拒绝（{value}），请检查密钥和额度");
+		return push && value == 905 ? L10n.Text("请先完成 PushPlus 实名认证", "Verify your identity on PushPlus first") : (L10n.English ? $"Rejected ({value}). Check key and quota." : L10n.Chinese($"平台拒绝（{value}），请检查密钥和额度"));
 	}
 
 	public void Dispose()

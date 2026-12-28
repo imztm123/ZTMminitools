@@ -3,6 +3,7 @@
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 namespace DeepDungeon.Fsd.Runtime;
@@ -13,7 +14,7 @@ public static class GenericRecoveryPotionCatalog
 {
 	public const uint DefaultGenericRecoveryPotionItemId = 47701u;
 
-	public static IReadOnlyList<GenericRecoveryPotionOption> Options => L10n.English ? OptionsEn : OptionsZh;
+	public static IReadOnlyList<GenericRecoveryPotionOption> Options => L10n.English ? OptionsEn : L10n.Traditional ? OptionsTw.Value : OptionsZh;
 	private static readonly IReadOnlyList<GenericRecoveryPotionOption> OptionsZh = Array.AsReadOnly(new[]
 	{
 		new GenericRecoveryPotionOption(4551u, "恢复药", "死宫 1–10 层"),
@@ -25,6 +26,9 @@ public static class GenericRecoveryPotionCatalog
 		new GenericRecoveryPotionOption(38956u, "殊级恢复药", "正统优雷卡"),
 		new GenericRecoveryPotionOption(DefaultGenericRecoveryPotionItemId, "逸级恢复药", "妖宫等 · 默认")
 	});
+    private static readonly Lazy<IReadOnlyList<GenericRecoveryPotionOption>> OptionsTw = new(() =>
+        Array.AsReadOnly(OptionsZh.Select(x => new GenericRecoveryPotionOption(x.ItemId,
+            L10n.ToTraditional(x.Name), L10n.ToTraditional(x.Hint))).ToArray()));
 	private static readonly IReadOnlyList<GenericRecoveryPotionOption> OptionsEn = Array.AsReadOnly(new[]
 	{
 		new GenericRecoveryPotionOption(4551u, "Potion", "Palace 1–10"),

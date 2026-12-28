@@ -93,6 +93,23 @@ internal sealed partial class DesktopOverlay
 		Text(f.Area, 42, 2, 147, 30, 14, c.Text, 0, true);
 		Text(_stale ? L10n.Text("数据暂停刷新", "Refresh paused") : f.Status, 189, 2, 135, 30, 13, _stale || f.Error ? c.Error : c.Accent, 2, true);
 
+        if (f.Panel is { } p)
+        {
+            Text(L10n.Text("怪物重生 ","Respawn ")+p.Respawn,12,36,152,21,13,c.Text);
+            Text(L10n.Text("仇恨 ","Aggro ")+p.Aggro,170,36,150,21,13,c.Text,2);
+            Text(L10n.Text("陷阱 ","Traps ")+p.Traps,12,57,124,20,13,c.Text);
+            Text(L10n.Text("传送门 ","Passage ")+p.Passage,136,57,184,20,13,p.Open ? c.Accent : c.Text,2);
+            Box(10,81,Width-20,1,c.Divider);
+            Text(L10n.Text("楼层计时","Floor times"),12,85,180,20,13,c.Accent,0,true);
+            Text(L10n.Text("本层生效","Floor effects"),218,85,107,20,13,c.Accent,0,true);
+            for (int i=0;i<10;i++)
+                Text(p.TimeAt(i),12+i/5*99,106+i%5*21,98,21,13,p.IsCurrent(i)?c.Accent:c.Text,0,p.IsCurrent(i));
+            Box(209,90,1,120,c.Divider);
+            for (int i=0;i<6;i++)
+                Text((p.Enabled(i)?"+ ":"– ")+p.Effects[i],218,105+i*18,110,18,12,p.Enabled(i)?c.Accent:c.Label,0,p.Enabled(i));
+            return;
+        }
+
 		void Metric(int x, string caption, int value)
 		{
 			Text(caption, x, 38, 104, 17, 12, c.Label, 1);

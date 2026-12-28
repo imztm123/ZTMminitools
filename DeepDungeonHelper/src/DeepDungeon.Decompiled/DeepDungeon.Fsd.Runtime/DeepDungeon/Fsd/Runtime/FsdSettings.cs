@@ -5,13 +5,15 @@ using System.Text.Json.Serialization;
 
 namespace DeepDungeon.Fsd.Runtime;
 
-public sealed class FsdSettings
+public sealed class FsdSettings : MovementOptions
 {
 #if DDH_GLOBAL
 	public bool UseEnglishUi { get; set; } = true;
 #else
 	public bool UseEnglishUi { get; set; }
 #endif
+
+	public bool UseTraditionalChineseUi { get; set; }
 
 	public string UiThemeId { get; set; } = "starlight-gold";
 
@@ -143,28 +145,6 @@ public sealed class FsdSettings
 
 	public int NecromancerFsdScenarioIndex { get; set; } = 1;
 
-	public bool AutoSprint { get; set; }
-
-	public bool AntiKnockback { get; set; }
-
-	public bool MovementSpeedEnabled { get; set; }
-
-	public bool ForceMovementEnabled { get; set; }
-
-	private float _movementSpeedIncrease = 0.70f;
-
-	public float MovementSpeedIncrease
-	{
-		get
-		{
-			return _movementSpeedIncrease;
-		}
-		set
-		{
-			_movementSpeedIncrease = NormalizeMovementSpeedIncrease(value);
-		}
-	}
-
 	public static float NormalizeMovementSpeedIncrease(float value)
 	{
 		if (!float.IsFinite(value))
@@ -174,19 +154,29 @@ public sealed class FsdSettings
 		return MathF.Round(Math.Clamp(value, 0f, 5f), 2, MidpointRounding.AwayFromZero);
 	}
 
-	private List<uint> _autoSprintCustomSkipStatusIds = new List<uint>();
+    public bool SeparateMovement { get; set; }
+    public Dictionary<uint, MovementOptions> MovementByDungeon { get; set; } = new();
+    private uint _movementDungeon;
+    private bool _orthosGuard;
 
-	public List<uint> AutoSprintCustomSkipStatusIds
-	{
-		get
-		{
-			return _autoSprintCustomSkipStatusIds;
-		}
-		set
-		{
-			_autoSprintCustomSkipStatusIds = AutoSprintSkipStatuses.NormalizeCustom(value);
-		}
-	}
+    public MovementOptions MovementFor(uint dungeon)
+    {
+        if (!SeparateMovement || dungeon is < 1 or > 4) return this;
+        MovementByDungeon ??= new();
+        if (!MovementByDungeon.TryGetValue(dungeon, out var options) || options == null)
+            MovementByDungeon[dungeon] = options = Snapshot();
+        return options;
+    }
+
+    public void SelectMovementScope(uint dungeon, bool orthosGuard)
+    {
+        _movementDungeon = dungeon;
+        _orthosGuard = dungeon == 3 && orthosGuard;
+    }
+
+    public MovementOptions ActiveMovement() => MovementFor(_movementDungeon);
+    public bool UseAntiKnockback() => _orthosGuard || ActiveMovement().AntiKnockback;
+    public bool UseForceMovement() => _orthosGuard || ActiveMovement().ForceMovementEnabled;
 
 	public bool UseDetailedMap { get; set; }
 

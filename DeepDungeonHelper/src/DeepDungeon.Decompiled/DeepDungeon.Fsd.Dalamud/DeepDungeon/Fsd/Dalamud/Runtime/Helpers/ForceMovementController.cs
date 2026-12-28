@@ -109,7 +109,7 @@ internal sealed class ForceMovementController : IDisposable
 				RecordState("owner-superseded");
 			}
 		}
-		RecordState("config-read", $"enabled={_configuration.ForceMovementEnabled}");
+		RecordState("config-read", $"enabled={_configuration.UseForceMovement()}");
 	}
 
 	public void Update(in DeepDungeonStateSnapshot state)
@@ -118,7 +118,7 @@ internal sealed class ForceMovementController : IDisposable
 		{
 			return;
 		}
-		if (!_configuration.ForceMovementEnabled)
+		if (!_configuration.UseForceMovement() || (IsUnavailable && !_configuration.ActiveMovement().ForceMovementEnabled))
 		{
 			_scopeAllowed = false;
 			_safetyAllowed = false;
@@ -172,7 +172,7 @@ internal sealed class ForceMovementController : IDisposable
 
 	private bool CanApply()
 	{
-		if (_disposed || _superseded || !_configuration.ForceMovementEnabled)
+		if (_disposed || _superseded || (!_configuration.UseForceMovement() || (IsUnavailable && !_configuration.ActiveMovement().ForceMovementEnabled)))
 		{
 			return false;
 		}
@@ -393,7 +393,8 @@ internal sealed class ForceMovementController : IDisposable
 	private void FailUnavailable(string reason)
 	{
 		_unavailableReason = reason;
-		_configuration.ForceMovementEnabled = false;
+		if (!_configuration.ActiveMovement().ForceMovementEnabled) return;
+		_configuration.ActiveMovement().ForceMovementEnabled = false;
 		try
 		{
 			_configuration.Save();

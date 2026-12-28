@@ -67,7 +67,7 @@ internal sealed class OpenChestOp : FloorOperation
     private Vector3? _lastHoardStand;
 
     private bool IsRevealedHoard => _waypoint.Kind == FloorChestKind.Banded &&
-        _hoardMode?.Invoke() == true && _hoardTarget?.Invoke() == true;
+        (_hoardChest != null || _hoardMode?.Invoke() == true) && _hoardTarget?.Invoke() == true;
 
 	private DateTime _clearingBlockingHostileStartedAtUtc;
 
@@ -498,7 +498,7 @@ internal sealed class OpenChestOp : FloorOperation
 			_lastTemporaryZeroOffsetReason = "not-banded";
 			return false;
 		}
-		if (!ordinaryChest && !hoardMode)
+		if (!ordinaryChest && !hoardMode && !IsRevealedHoard)
 		{
 			_lastTemporaryZeroOffsetReason = "not-hoard-mode";
 			return false;

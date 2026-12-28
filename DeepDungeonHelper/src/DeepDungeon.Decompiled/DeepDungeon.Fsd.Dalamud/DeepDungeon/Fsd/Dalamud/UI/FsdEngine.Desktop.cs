@@ -63,7 +63,7 @@ internal partial class FsdEngine
 				last?.Found ?? stats?.HoardsAcquired ?? 0, last?.Skipped ?? stats?.HoardsSkipped ?? 0,
 				last?.Loops ?? _ddHost?.CompletedLoops ?? 0,
 				last?.Clock ?? $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}",
-				last?.Rate ?? stats?.HoardsPerHourText ?? "--");
+				last?.Rate ?? stats?.HoardsPerHourText ?? "--") { Panel = DetailedMini ? _floorPanel : null };
 			if (_desktop == null) _desktop = new DesktopOverlay(frame, Win32WindowFlasher.GameInForeground);
 			else _desktop.Publish(frame);
 		}

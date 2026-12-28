@@ -25,6 +25,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	private readonly List<ObjectiveSite> _sites = new List<ObjectiveSite>();
 
 	private string _committedKey = "";
+    private readonly HashSet<string> _interruptedGold = new(StringComparer.Ordinal);
+    private long _goldGeneration = -1;
 
 	private SiteWorkToken _committedToken;
 
@@ -175,6 +177,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			return false;
 		}
+		if (_workPolicy.CollectRevealed && !floor.HoardAcquired) return true;
 		Vector3? exact = floor.ExactHoardPosition;
 		if (exact.HasValue)
 		{
@@ -302,6 +305,12 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	{
 		if (!(_activity == activity))
 		{
+            // A fight can release the current operation before the next route rebuild.
+            // Remember the actual gold chest, never every chest in sight.
+            if (activity.InCombat && !_activity.InCombat && _workPolicy.ResumeGold &&
+                Head is { Kind: ObjectiveSiteKind.ConfirmedChest, Chest: FloorChestKind.Gold } gold &&
+                _committedToken.FloorGeneration == _knowledge?.Floor?.Generation)
+                _interruptedGold.Add(SiteKey(gold));
 			_activity = activity;
 			_routeDirty = true;
 		}
@@ -313,6 +322,11 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			return;
 		}
+        if (_goldGeneration != fk.Generation)
+        {
+            _interruptedGold.Clear();
+            _goldGeneration = fk.Generation;
+        }
 		_geometryGeneration = fk.Generation;
 		_anchors.Clear();
 		_rooms.Clear();
@@ -726,7 +740,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			flag2 = flag3;
 		}
 		bool flag4 = flag2 || fk.HoardChestRetry.HasResolvedOrExhausted;
-		bool bandedFilter = !floorWorkPolicy.DiscoveryOnly && (floorWorkPolicy.SearchHoard || (floorWorkPolicy.HarvestChests && floorWorkPolicy.AllowBandedOnHarvest)) && (!flag4 || fk.HoardChestRetry.HasPending);
+		bool bandedFilter = floorWorkPolicy.IncludeBanded(flag4, fk.HoardChestRetry.HasPending,
+            fk.HoardAcquired || fk.HoardChestRetry.HasResolvedOrExhausted);
 		ObjectiveSiteSource.ObjectiveSiteFilter filter = new ObjectiveSiteSource.ObjectiveSiteFilter(floorWorkPolicy.OpenBronze, floorWorkPolicy.OpenSilver, floorWorkPolicy.OpenGold, bandedFilter, HuntMobs: true, ProbeRooms: true, Exit: true);
 		List<ObjectiveSite> list2 = ObjectiveSiteSource.Produce(evidence, filter, playerRoom, spawnRoom, _anchors, list, intel);
 		list2.RemoveAll((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.HoardIndicator);
@@ -868,7 +883,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				list3.Add(item5);
 				break;
 			case ObjectiveSiteKind.ConfirmedChest:
-				if (item5.Chest == FloorChestKind.Banded || floorWorkPolicy.HarvestChests)
+				if (item5.Chest == FloorChestKind.Banded || floorWorkPolicy.HarvestChests ||
+                    (floorWorkPolicy.ResumeGold && item5.Chest == FloorChestKind.Gold &&
+                     _interruptedGold.Contains(SiteKey(item5))))
 				{
 					list3.Add(item5);
 				}
@@ -1809,6 +1826,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				break;
 			}
 		}
+		if (outcome != SiteWorkOutcome.Cancelled) _interruptedGold.Remove(token.Key);
 		if (outcome == SiteWorkOutcome.Cancelled && site.Kind == ObjectiveSiteKind.ConfirmedChest && site.Chest == FloorChestKind.Banded)
 		{
 			floorKnowledge.HoardChestRetry.CancelPending(site.Position, "work-cancelled", DateTime.UtcNow);
@@ -1949,6 +1967,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		_routeWork.Clear();
 		_chestCapacity.Clear();
 		_failedWorkKeys.Clear();
+        _interruptedGold.Clear();
 		Head = null;
 		_committedKey = "";
 		_committedToken = default;

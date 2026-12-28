@@ -144,7 +144,7 @@ internal partial class FsdEngine
 						int selectedHoardFloor = farming.NormalizeHoardEntrance(farming.DungeonId);
 						for (int i = 0; i < hoardEntries.Count; i++)
 						{
-							hoardEntryLabels[i] = L10n.English ? $"Floors {hoardEntries[i]}–{hoardEntries[i] + 9}" : HoardEntryPolicy.GetEntryLabel(hoardEntries[i]);
+							hoardEntryLabels[i] = L10n.English ? $"Floors {hoardEntries[i]}–{hoardEntries[i] + 9}" : L10n.Chinese(HoardEntryPolicy.GetEntryLabel(hoardEntries[i]));
 							if (hoardEntries[i] == selectedHoardFloor)
 							{
 								currentHoardIndex = i;
@@ -180,7 +180,7 @@ internal partial class FsdEngine
 					if (farming.TeamEnabled) break;
 					if (farming.IsRush(farmingMode))
 					{
-						ImGui.TextWrapped((L10n.English ? $"Start a new save on floor {FarmingPlan.SummitEntry(farming.DungeonId)} and climb to {(farming.DungeonId == 1 ? 200 : 100)} for the guaranteed reward. Each clear counts as one loop." : $"从最高入口第 {FarmingPlan.SummitEntry(farming.DungeonId)} 层新建存档，连续攻略至第 {(farming.DungeonId == 1 ? 200 : 100)} 层，刷取登顶保底奖励。每次登顶计一轮，按循环设置重开。"));
+						ImGui.TextWrapped((L10n.English ? $"Start a new save on floor {FarmingPlan.SummitEntry(farming.DungeonId)} and climb to {(farming.DungeonId == 1 ? 200 : 100)} for the guaranteed reward. Each clear counts as one loop." : L10n.Chinese($"从最高入口第 {FarmingPlan.SummitEntry(farming.DungeonId)} 层新建存档，连续攻略至第 {(farming.DungeonId == 1 ? 200 : 100)} 层，刷取登顶保底奖励。每次登顶计一轮，按循环设置重开。")));
 						ImGui.TextWrapped(L10n.Text("沿用死灵术士的战斗策略。请先解锁最高入口并留出空存档槽。", "Uses solo climb combat. Unlock the highest entrance and leave a save slot free."));
 						break;
 					}
@@ -211,7 +211,7 @@ internal partial class FsdEngine
 							int segStart = EmergencyTakeoverPolicy.GetSegmentStartFloor(_currentDeepDungeonState.Floor);
 							int segEnd = EmergencyTakeoverPolicy.GetSegmentEndFloor(_currentDeepDungeonState.Floor);
 							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(0.45f, 0.90f, 0.55f, 1f));
-							ImGui.TextWrapped((L10n.English ? $"{liveDungeonName} · Floor {_currentDeepDungeonState.Floor}. Finish floors {segStart}–{segEnd} and leave. Keep the save and stop." : $"已检测到当前副本：{liveDungeonName} · 第 {_currentDeepDungeonState.Floor} 层（将按死灵术士逻辑打完 {segStart}–{segEnd} 层后自动退本停止，不删档、不自动进下一层）。"));
+							ImGui.TextWrapped((L10n.English ? $"{liveDungeonName} · Floor {_currentDeepDungeonState.Floor}. Finish floors {segStart}–{segEnd} and leave. Keep the save and stop." : L10n.Chinese($"已检测到当前副本：{liveDungeonName} · 第 {_currentDeepDungeonState.Floor} 层（将按死灵术士逻辑打完 {segStart}–{segEnd} 层后自动退本停止，不删档、不自动进下一层）。")));
 							ImGui.PopStyleColor();
 						}
 						else
@@ -231,7 +231,7 @@ internal partial class FsdEngine
 					int selectedEntryFloor = farming.NormalizeSpeedLevelingEntrance(farming.DungeonId);
 					for (int i = 0; i < entries.Count; i++)
 					{
-						entryLabels[i] = L10n.English ? $"Floors {entries[i]}–{entries[i] + 9}" : SpeedLevelingPolicy.GetEntryLabel(entries[i]);
+						entryLabels[i] = L10n.English ? $"Floors {entries[i]}–{entries[i] + 9}" : L10n.Chinese(SpeedLevelingPolicy.GetEntryLabel(entries[i]));
 						if (entries[i] == selectedEntryFloor)
 						{
 							currentEntryIndex = i;
@@ -263,7 +263,7 @@ internal partial class FsdEngine
 							_configuration.Save();
 						}
 						string fixedPartyItemTerm = DungeonTerminology.SpecialItemTerm(farming.DungeonId);
-						ImGui.TextWrapped((L10n.English ? $"The leader queues, waits for members and repeats after deleting saves. Members accept entry, wait at transitions and return to the lobby. Only the leader uses shared items. Members can use personal potions." : $"队长负责固定队排本、等待队员就绪并退本删档后循环；队员只确认进本、等待过层、退本删档后在大厅待命。队员禁用所有{fixedPartyItemTerm}的自动使用，保留个人回血药水。"));
+						ImGui.TextWrapped((L10n.English ? $"The leader queues, waits for members and repeats after deleting saves. Members accept entry, wait at transitions and return to the lobby. Only the leader uses shared items. Members can use personal potions." : L10n.Chinese($"队长负责固定队排本、等待队员就绪并退本删档后循环；队员只确认进本、等待过层、退本删档后在大厅待命。队员禁用所有{fixedPartyItemTerm}的自动使用，保留个人回血药水。")));
 					}
 					ImGui.EndDisabled();
 					ImGui.TextWrapped(L10n.Text("新建存档反复刷所选 10 层，不挖宝，金/银/铜箱可在「寻宝」页自由勾选（默认开金银箱）；打完或团灭自动删档重开（连续失败 3 次自动停止）。", "Repeat 10 floors without digging. Choose chest types under Loot. Delete the save after a clear or wipe. Stop after three consecutive failures."));

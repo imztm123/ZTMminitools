@@ -63,7 +63,7 @@ internal partial class FsdEngine
                 if (ImGui.SmallButton(L10n.Text("查看结算","Summary"))) OpenHarvest(record);
             }
             ImGui.TextWrapped(L10n.English ? $"Kills {c.Kills}    Coffers {c.Chests}    Items {c.Items}    Potions {c.Potions}    Traps {c.Traps}    Raises {c.Raises}" :
-                $"击杀 {c.Kills}　开箱 {c.Chests}　魔陶器 {c.Items}　恢复药 {c.Potions}　陷阱 {c.Traps}　重生 {c.Raises}");
+                L10n.Chinese($"击杀 {c.Kills}　开箱 {c.Chests}　魔陶器 {c.Items}　恢复药 {c.Potions}　陷阱 {c.Traps}　重生 {c.Raises}"));
             if (active) ImGui.TextWrapped(L10n.Text("平均每层 ","Per floor ")+Elapsed(c.Average(record.Ticks))+"     "+EtaCaption(c,record));
         }
         if (!ImGui.CollapsingHeader(L10n.Text("职业战绩与层段死亡率","Job and floor statistics"))) return;

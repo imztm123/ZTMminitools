@@ -57,4 +57,25 @@ public class TeamLobbyChatTests
 		Assert.False(TeamLobby.RegisterReply(ready, "P:" + Nonce, 22, 11, Nonce, DateTime.UtcNow));
 		Assert.Empty(ready);
 	}
+    [Fact]
+    public void Masked_round_trip_requires_identity_freshness_and_visible_digits()
+    {
+        const string nonce = "23e8509ab4";
+        string prefix = Prefix.Replace("481D","48＊＊");
+        var ping = TeamLobbyChat.ReadPayload(prefix+"*:23e8509**4]",Prefix,'P');
+        Assert.Equal("P:23e8509**4",ping);
+        var reply = TeamLobbyChat.ReadPayload(prefix+"＊:"+ping[2..]+"]",Prefix,'R');
+        var ready = new Dictionary<ulong,DateTime>();
+        var now = DateTime.UtcNow;
+        Assert.True(TeamLobby.RegisterReply(ready,reply,22,11,nonce,now));
+        Assert.True(TeamLobby.RegisterReply(ready,reply,22,11,nonce,now.AddSeconds(3)));
+        Assert.Equal(1,TeamLobby.ReadyCount(ready,now.AddSeconds(4)));
+        Assert.False(TeamLobby.Fresh(now,now.AddSeconds(18)));
+        Assert.False(TeamLobby.MatchesReply(reply,22,11,"33e8509ab4"));
+        Assert.False(TeamLobby.MatchesReply(reply,11,11,nonce));
+        Assert.Null(TeamLobbyChat.ReadPayload(prefix+"P:23e850****]",Prefix));
+        Assert.Null(TeamLobbyChat.ReadPayload(prefix+"P:23e85094]",Prefix));
+        Assert.Null(TeamLobbyChat.ReadPayload(prefix+"P:"+nonce+"]",Prefix.Replace(":4:",":3:")));
+        Assert.Null(TeamLobbyChat.ReadPayload(prefix+"P:"+nonce+"]",Prefix.Replace(":0:",":1:")));
+    }
 }

@@ -12,7 +12,7 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal partial class FsdEngine
 {
 	private enum Page { Explore, Map, Treasure, Assist, Settings, Help, Combined }
-	private static string[] Pages => L10n.English ? PagesEn : PagesZh;
+	private static string[] Pages => L10n.Labels(PagesZh, PagesEn);
 	private static readonly string[] PagesZh = { "探索", "地图", "寻宝", "辅助", "设置", "说明" };
 	private static readonly string[] PagesEn = { "Run", "Map", "Loot", "Assist", "Settings", "Guide" };
 	private Page _guidePage;
@@ -37,6 +37,7 @@ internal partial class FsdEngine
 		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), Block ? 0xff606965u : Wild ? 0xff000000u : 0xff17121bu, Light ? 0 : 6);
 		GuideWordmark.Draw();
 		if (!Block) Ornament(L10n.Text("深层迷宫探索助手", "Deep Dungeon Assistant"), true);
+		DrawFeatureSearch();
 		float width = (ImGui.GetContentRegionAvail().X - 5) / 6;
 		for (int i = 0; i < Pages.Length; i++)
 		{
@@ -75,7 +76,7 @@ internal partial class FsdEngine
 				}
 			}
 		}
-		finally { ImGui.EndChild(); }
+		finally { ImGui.EndChild(); ScrollToSection = null; }
 		Ornament(L10n.Text("愿你此行满载而归。", "May you return laden with treasure."), false);
 		if (applySavedTheme) GuideTheme.SelectTheme(_configuration.UiThemeId);
 	}

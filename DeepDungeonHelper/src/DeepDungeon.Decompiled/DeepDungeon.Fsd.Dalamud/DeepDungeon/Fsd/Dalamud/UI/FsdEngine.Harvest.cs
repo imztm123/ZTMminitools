@@ -92,7 +92,7 @@ internal partial class FsdEngine
 					ImGui.TextUnformatted(r.StartedUtc.ToLocalTime().ToString("MM/dd"));
 					ImGui.TableSetColumnIndex(1);
 					ImGui.TextUnformatted(r.Area + " " + r.Segment);
-					if (ImGui.IsItemHovered()) ImGui.SetTooltip((L10n.English ? $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} loops · {r.Incidents} errors" : $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} 轮 · 异常 {r.Incidents} 次"));
+					if (ImGui.IsItemHovered()) ImGui.SetTooltip((L10n.English ? $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} loops · {r.Incidents} errors" : L10n.Chinese($"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} 轮 · 异常 {r.Incidents} 次")));
 					ImGui.TableSetColumnIndex(2);
 					if (r.Climb != null && _configuration.ShowRunSummary)
                 {
@@ -117,10 +117,10 @@ internal partial class FsdEngine
 		TimeSpan duration = _history.HoardDuration;
 		ImGui.TextColored(Gold, L10n.English
 			? $"Total {found:N0} hoards   Average {SessionStatsTracker.Rate(found, duration)}/h"
-			: $"累计宝藏 {found:N0} 个　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时");
+			: L10n.Chinese($"累计宝藏 {found:N0} 个　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时"));
 		ImGui.TextColored(Gold, L10n.English
 			? $"Hoard time {(int)duration.TotalHours} h {duration.Minutes} min   Total time {(int)total.TotalHours} h {total.Minutes} min"
-			: $"挖宝有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　总使用时长 {(int)total.TotalHours} 小时 {total.Minutes} 分");
+			: L10n.Chinese($"挖宝有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　总使用时长 {(int)total.TotalHours} 小时 {total.Minutes} 分"));
 		if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("仅获得宝藏的记录计入挖宝有效时长和平均效率。总使用时长包含所有探索记录。", "Only runs with hoards count toward hoard time and the average. Total time includes all runs."));
 		if (pages > 1)
 		{
@@ -232,7 +232,7 @@ internal partial class FsdEngine
 			Row(L10n.Text("探索区域", "Area"), r.Area + " · " + r.Segment);
 			Row(L10n.Text("探索模式", "Mode"), r.ModeLabel);
 			Row(L10n.Text("有效时长", "Active time"), r.Clock);
-			Row(L10n.Text("完成循环", "Loops"), (L10n.English ? $"{r.Loops}" : $"{r.Loops} 次"));
+			Row(L10n.Text("完成循环", "Loops"), (L10n.English ? $"{r.Loops}" : L10n.Chinese($"{r.Loops} 次")));
 			ImGui.Separator();
 			if (r.Climb is { } climb)
         {
@@ -251,11 +251,11 @@ internal partial class FsdEngine
         }
         else
         {
-        Row(L10n.Text("获得宝藏", "Hoards"), (L10n.English ? $"{r.Found}" : $"{r.Found} 个"), true);
-			Row(L10n.Text("跳过宝藏", "Skipped"), (L10n.English ? $"{r.Skipped}" : $"{r.Skipped} 个"));
+        Row(L10n.Text("获得宝藏", "Hoards"), (L10n.English ? $"{r.Found}" : L10n.Chinese($"{r.Found} 个")), true);
+			Row(L10n.Text("跳过宝藏", "Skipped"), (L10n.English ? $"{r.Skipped}" : L10n.Chinese($"{r.Skipped} 个")));
 			Row(L10n.Text("平均效率", "Rate"), r.Rate == "--" ? L10n.Text("不足 2 分钟", "Under 2 min") : r.Rate + L10n.Text(" 个/小时", " / hour"), true);
 			}
-			if (r.Incidents > 0) Row(L10n.Text("异常记录", "Errors"), (L10n.English ? $"{r.Incidents}" : $"{r.Incidents} 次"));
+			if (r.Incidents > 0) Row(L10n.Text("异常记录", "Errors"), (L10n.English ? $"{r.Incidents}" : L10n.Chinese($"{r.Incidents} 次")));
 			if (r.Result is not ("已完成" or "探索中")) Row(L10n.Text("结束状态", "Outcome"), r.Outcome);
 			ImGui.Spacing();
 			Ornament(L10n.Text("愿你此行满载而归。", "May you return laden with treasure."), false);

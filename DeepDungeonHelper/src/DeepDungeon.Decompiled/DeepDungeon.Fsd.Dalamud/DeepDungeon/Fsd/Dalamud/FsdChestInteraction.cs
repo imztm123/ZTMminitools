@@ -102,6 +102,9 @@ internal class FsdChestInteraction
 
 	private readonly Env _env;
 
+    // This permission is limited to live banded chests. It never enables hidden-point searches.
+    internal Func<RunOptions, bool> CollectRevealed { get; init; } = static _ => false;
+
 	public FsdChestInteraction(FsdSettings configuration, IRunOptionsProvider runOptionsProvider, Env? env = null)
 	{
 		_configuration = configuration;
@@ -225,7 +228,7 @@ internal class FsdChestInteraction
 				current = _runOptionsProvider.Current;
 			}
 			while (version != _runOptionsProvider.Version);
-			if (!current.OpenGold && !current.OpenSilver && !current.OpenBronze && !current.BandedEnabled)
+			if (!current.OpenGold && !current.OpenSilver && !current.OpenBronze && !IsAllowedChest(FloorChestKind.Banded, current))
 			{
 				return RejectInteraction(attempt, "no-enabled-targets");
 			}
@@ -534,7 +537,7 @@ internal class FsdChestInteraction
 	{
 		if (IsBanded(obj))
 		{
-			return opts.BandedEnabled;
+			return IsAllowedChest(FloorChestKind.Banded, opts);
 		}
 		if (opts.OpenGold && IsGold(obj))
 		{
@@ -551,11 +554,11 @@ internal class FsdChestInteraction
 		return false;
 	}
 
-	private static bool IsAllowedChest(FloorChestKind kind, RunOptions opts)
+	internal bool IsAllowedChest(FloorChestKind kind, RunOptions opts)
 	{
 		return kind switch
 		{
-			FloorChestKind.Banded => opts.BandedEnabled, 
+			FloorChestKind.Banded => opts.BandedEnabled || CollectRevealed(opts),
 			FloorChestKind.Gold => opts.OpenGold, 
 			FloorChestKind.Silver => opts.OpenSilver, 
 			FloorChestKind.Bronze => opts.OpenBronze, 

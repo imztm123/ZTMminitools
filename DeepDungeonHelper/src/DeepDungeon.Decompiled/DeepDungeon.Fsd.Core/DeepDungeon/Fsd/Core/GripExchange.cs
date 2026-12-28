@@ -57,9 +57,9 @@ public readonly record struct GripLevels(int Weapon, int Armor)
 	public bool Valid => Weapon is >= 0 and <= 99 && Armor is >= 0 and <= 99;
 	public int Available(int reserve) => Valid && reserve is >= 0 and <= 99
 		? Math.Max(0, Math.Min(Weapon, Armor) - reserve) / 10 : 0;
-	public bool CanStart(int reserve, uint observedDungeon, uint currentDungeon, long sampleAgeMs) =>
+	public bool CanStart(int reserve, uint observedDungeon, uint currentDungeon, long sampleAgeMs, bool sameAttempt, ulong sampledCharacter, ulong currentCharacter) =>
 		observedDungeon == currentDungeon && GripVendor.For(currentDungeon).HasValue
-		&& sampleAgeMs is >= 0 and <= 120000 && Available(reserve) > 0;
+		&& sameAttempt && sampledCharacter != 0 && sampledCharacter == currentCharacter && sampleAgeMs >= 0 && Available(reserve) > 0;
 	public GripLevels After(int count) => new(Weapon - count * 10, Armor - count * 10);
 }
 

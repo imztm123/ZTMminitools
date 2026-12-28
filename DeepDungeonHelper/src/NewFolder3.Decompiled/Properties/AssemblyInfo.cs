@@ -12,23 +12,29 @@ using System.Security.Permissions;
 [assembly: AssemblyCompany("LeftEarbud")]
 [assembly: AssemblyConfiguration("Release")]
 [assembly: AssemblyDescription("深宫引路人 · 深层迷宫探索助手")]
-#if DDH_GLOBAL
+#if DDH_TW
+[assembly: AssemblyFileVersion("1.0.3.6")]
+#elif DDH_GLOBAL
+[assembly: AssemblyFileVersion("1.0.3.6")]
+#else
 [assembly: AssemblyFileVersion("1.0.3.5")]
-#else
-[assembly: AssemblyFileVersion("1.0.3.4")]
 #endif
-#if DDH_GLOBAL
+#if DDH_TW
+[assembly: AssemblyInformationalVersion("1.0.3.6")]
+#elif DDH_GLOBAL
+[assembly: AssemblyInformationalVersion("1.0.3.6")]
+#else
 [assembly: AssemblyInformationalVersion("1.0.3.5")]
-#else
-[assembly: AssemblyInformationalVersion("1.0.3.4")]
 #endif
-[assembly: AssemblyMetadata("ReleaseDate", "2026-12-28")]
+[assembly: AssemblyMetadata("ReleaseDate", "2026-12-29")]
 [assembly: AssemblyProduct("DeepDungeonHelper")]
 [assembly: AssemblyTitle("DeepDungeonHelper")]
 [assembly: TargetPlatform("Windows7.0")]
 [assembly: SupportedOSPlatform("Windows7.0")]
-#if DDH_GLOBAL
-[assembly: AssemblyVersion("1.0.3.5")]
+#if DDH_TW
+[assembly: AssemblyVersion("1.0.3.6")]
+#elif DDH_GLOBAL
+[assembly: AssemblyVersion("1.0.3.6")]
 #else
-[assembly: AssemblyVersion("1.0.3.4")]
+[assembly: AssemblyVersion("1.0.3.5")]
 #endif

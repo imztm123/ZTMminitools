@@ -183,7 +183,7 @@ internal sealed class CombatAssistPolicy
 		return (target.Position, target.HitboxRadius);
 	}
 
-	public void Tick(RunContext context, bool isBossFloor, bool passageOpen, out string status, bool allowTreasureSupport = false)
+	public void Tick(RunContext context, bool isBossFloor, bool passageOpen, out string status, bool allowTreasureSupport = false, IBattleNpc? preventive = null)
 	{
 		status = "Select: idle";
 		try
@@ -196,7 +196,9 @@ internal sealed class CombatAssistPolicy
 			bool flag = isBossFloor ? Service.Condition[ConditionFlag.InCombat] : CombatTargetingHelpers.CombatActive();
 			float engageRange = GetEngageRange();
 			ulong previousTarget = SelectedId;
-			CombatTargetChoice decision = SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter)
+			CombatTargetChoice decision = !flag && !passageOpen && !isBossFloor && preventive != null
+                ? new CombatTargetChoice(preventive, "orthos-zaghnal-prevent")
+                : SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter)
 			{
 				AllowTreasureSupport = allowTreasureSupport
 			}, localPlayer.Position);

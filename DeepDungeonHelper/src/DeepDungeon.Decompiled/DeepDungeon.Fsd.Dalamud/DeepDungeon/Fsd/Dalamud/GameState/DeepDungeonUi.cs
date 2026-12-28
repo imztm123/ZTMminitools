@@ -272,8 +272,12 @@ public sealed class DeepDungeonUi
 			{
 				return false;
 			}
+#if DDH_GLOBAL
+			AtkUnitBaseExtension.Callback(ref *addon, args);
+#else
 			using AtkValueArray atkValueArray = new AtkValueArray(args);
 			addon->FireCallback((uint)atkValueArray.Length, atkValueArray.Pointer, close: true);
+#endif
 			return true;
 		}
 		catch

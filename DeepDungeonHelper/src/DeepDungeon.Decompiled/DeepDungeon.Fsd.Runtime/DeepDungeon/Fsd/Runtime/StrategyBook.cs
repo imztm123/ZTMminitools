@@ -8,11 +8,13 @@ using DeepDungeon.Fsd.Core;
 
 namespace DeepDungeon.Fsd.Runtime;
 
-public enum ItemTrigger { Default, Boss, Combat, Emergency, Floor, Hoard, Never }
+public enum ItemTrigger { Default, Boss, Combat, Emergency, Floor, Hoard, Never, PassageOpen }
 public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Slot, int Reserve, ItemTrigger Trigger, int Priority)
 {
-    public bool Allows(int stock, bool boss, bool combat, bool hoard, int enemies) =>
-        stock > Reserve && Trigger switch
+    public bool AllowsStock(int stock) => Priority > 0 && Trigger != ItemTrigger.Never && stock > Reserve;
+
+    public bool Allows(int stock, bool boss, bool combat, bool hoard, int enemies, bool passageOpen = false) =>
+        AllowsStock(stock) && Trigger switch
         {
             ItemTrigger.Default => true,
             ItemTrigger.Boss => boss,
@@ -20,6 +22,7 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
             ItemTrigger.Emergency => !boss && enemies >= 3,
             ItemTrigger.Floor => !boss,
             ItemTrigger.Hoard => hoard && !boss,
+            ItemTrigger.PassageOpen => passageOpen,
             _ => false
         };
 }

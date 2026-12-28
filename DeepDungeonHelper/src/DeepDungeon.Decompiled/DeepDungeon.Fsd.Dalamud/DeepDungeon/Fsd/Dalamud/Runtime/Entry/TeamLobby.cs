@@ -78,14 +78,30 @@ internal readonly record struct LobbyMember(ulong Id, string Name, uint WorldId,
 
 internal static class TeamLobbyChat
 {
-	internal static string? ReadPayload(string line, string prefix)
-	{
-		// Format icons and invisible characters are not part of DDHT.
-		string text = FixedPartyChatIdentity.Normalize(line);
-		if (!text.StartsWith(prefix, StringComparison.Ordinal) || !text.EndsWith(']')) return null;
-		string payload = text[prefix.Length..^1];
-		return payload.Length == 12 && (payload[0] is 'P' or 'R') && payload[1] == ':'
-			&& payload[2..].All(Uri.IsHexDigit) ? payload : null;
+	internal static bool MatchesField(ReadOnlySpan<char> field, ReadOnlySpan<char> expected)
+    {
+        if (field.Length != 10 || expected.Length != 10) return false;
+        int missing = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            if (field[i] is '*' or '＊') { if (++missing > 3) return false; }
+            else if (!Uri.IsHexDigit(field[i]) || field[i] != expected[i]) return false;
+        }
+        return true;
+    }
+
+    internal static string? ReadPayload(string line, string prefix, char expectedDirection = '\0')
+    {
+        string text = FixedPartyChatIdentity.Normalize(line).Replace('＊','*');
+        int roster = prefix.Length - 11;
+        if (roster < 1 || text.Length != prefix.Length + 13 || text[^1] != ']' ||
+            !text.AsSpan(0,roster).SequenceEqual(prefix.AsSpan(0,roster)) ||
+            text[prefix.Length-1] != ':' || !MatchesField(text.AsSpan(roster,10), prefix.AsSpan(roster,10))) return null;
+        string payload = text[prefix.Length..^1];
+        // Only the party identity check in Receive can disambiguate a masked direction.
+        if (payload[0] == '*' && expectedDirection is 'P' or 'R') payload = expectedDirection + payload[1..];
+        return payload[0] is 'P' or 'R' && payload[1] == ':' &&
+            MatchesField(payload.AsSpan(2),payload.AsSpan(2)) ? payload : null;
 	}
 
 	internal static ulong ResolveSender(IReadOnlyList<LobbyMember> party, ulong self, bool fromPartyMember,
@@ -127,7 +143,8 @@ internal sealed class TeamLobby : IDisposable
 {
 	private readonly FarmingPlan _plan;
 	private readonly string _prefix;
-	private readonly string _nonce = Guid.NewGuid().ToString("N")[..10];
+	private DateTime _issued;
+    private string _nonce = Guid.NewGuid().ToString("N")[..10];
 	private readonly Dictionary<ulong, DateTime> _ready = new();
 	private string? _challenge;
 	private DateTime _received;
@@ -178,7 +195,11 @@ internal sealed class TeamLobby : IDisposable
 		ready.Values.Count(t => (now - t).TotalSeconds is >= 0 and < 18);
 
 	internal static bool MatchesReply(string payload, ulong sender, ulong self, string nonce) =>
-		sender != 0 && sender != self && payload == "R:" + nonce;
+		sender != 0 && sender != self && (payload == "R:" + nonce ||
+            (payload.StartsWith("R:", StringComparison.Ordinal) && TeamLobbyChat.MatchesField(payload.AsSpan(2), nonce)));
+
+    internal static bool Fresh(DateTime issued, DateTime now) =>
+        issued != default && (now-issued).TotalSeconds is >= 0 and < 18;
 
 	internal static bool RegisterReply(Dictionary<ulong, DateTime> ready, string payload, ulong sender,
 		ulong leader, string nonce, DateTime now)
@@ -251,7 +272,13 @@ internal sealed class TeamLobby : IDisposable
 			if (!_accepted) context.StatusLine = _lastIssue ?? "等待队长确认组队层段";
 			return _accepted;
 		}
-		int ready = ReadyCount(_ready, now);
+		if (_issued != default && !Fresh(_issued, now))
+        {
+            _ready.Clear();
+            _nonce = Guid.NewGuid().ToString("N")[..10];
+            _issued = default;
+        }
+        int ready = ReadyCount(_ready, now);
 		if (ready == _plan.MemberCount)
 		{
 			Trace("all-ready");
@@ -262,7 +289,8 @@ internal sealed class TeamLobby : IDisposable
 		{
 			_lastSend = now;
 			bool sent = FixedPartyChatTransceiver.Send(_prefix + "P:" + _nonce + "]");
-			Trace(sent ? "ping-sent" : "ping-send-failed");
+			if (sent && _issued == default) _issued = now;
+            Trace(sent ? "ping-sent" : "ping-send-failed");
 		}
 		return false;
 	}
@@ -281,15 +309,15 @@ internal sealed class TeamLobby : IDisposable
 		{
 			string line = message.OriginalMessage.IsEmpty ? message.Message?.TextValue ?? "" : message.OriginalMessage.ToString();
 			if (!line.Contains("[DDHT:", StringComparison.Ordinal)) return;
-			string? payload = TeamLobbyChat.ReadPayload(line, _prefix);
+			string? payload = TeamLobbyChat.ReadPayload(line, _prefix, _plan.TeamMember ? 'P' : 'R');
 			if (payload == null)
 			{
 				_lastIssue = "组队暗号不匹配，请核对地宫、模式和起始层段。";
-				Trace("marker-mismatch");
+				Trace("marker-mismatch", line.IndexOfAny(['*','＊']) >= 0 ? "masked" : "format");
 				return;
 			}
 			if ((payload[0] == 'P') != _plan.TeamMember) return; // Ignore our own message kind.
-			if (!_plan.TeamMember && payload[2..] != _nonce) { Trace("stale-reply"); return; }
+			if (!_plan.TeamMember && (!Fresh(_issued, DateTime.UtcNow) || !TeamLobbyChat.MatchesField(payload.AsSpan(2), _nonce))) { Trace("stale-reply"); return; }
 
 			if (!TeamRoster.TryRead(_plan.Mode, _plan.FixedParty.Role, out var current, out _)
 				|| current.Key != _plan.TeamRoster)

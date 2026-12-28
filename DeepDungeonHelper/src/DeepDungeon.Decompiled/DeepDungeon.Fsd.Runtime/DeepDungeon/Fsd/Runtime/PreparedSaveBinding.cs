@@ -25,7 +25,7 @@ internal sealed class PreparedSaveBinding
 			if (pinned.HasValue)
 			{
 				SaveSlotSnapshot valueOrDefault = pinned.GetValueOrDefault();
-				return L10n.English ? $"Save {valueOrDefault.Index + 1}, starting floor {valueOrDefault.StartFloor}" : $"存档 {valueOrDefault.Index + 1}，起点 {valueOrDefault.StartFloor} 层";
+				return L10n.English ? $"Save {valueOrDefault.Index + 1}, starting floor {valueOrDefault.StartFloor}" : L10n.Chinese($"存档 {valueOrDefault.Index + 1}，起点 {valueOrDefault.StartFloor} 层");
 			}
 			return L10n.Text("唯一存档待读取", "Waiting for the only save slot");
 		}

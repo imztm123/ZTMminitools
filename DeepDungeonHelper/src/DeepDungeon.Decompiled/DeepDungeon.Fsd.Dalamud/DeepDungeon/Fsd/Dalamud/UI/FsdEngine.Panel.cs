@@ -80,7 +80,7 @@ internal partial class FsdEngine
 					if (_dutyState?.Floor is > 0)
 					{
 						ImGui.SameLine();
-						ImGui.TextUnformatted((L10n.English ? $"   Floor {_dutyState.Floor}" : $"　 第 {_dutyState.Floor} 层"));
+						ImGui.TextUnformatted((L10n.English ? $"   Floor {_dutyState.Floor}" : L10n.Chinese($"　 第 {_dutyState.Floor} 层")));
 					}
 				}
 				float leftEnd = ImGui.GetItemRectMax().X;

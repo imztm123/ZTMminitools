@@ -131,9 +131,9 @@ internal partial class FsdEngine
 		{
 			int count = flow.Available(reserve);
 			var after = levels.After(count);
-			ImGui.TextUnformatted((L10n.English ? $"Arm +{levels.Weapon}   Armor +{levels.Armor}   Estimated grips {count}" : $"武器 +{levels.Weapon}　防具 +{levels.Armor}　预计可兑换 {count} 个"));
-			ImGui.TextDisabled((L10n.English ? $"After exchange   Arm +{after.Weapon}   Armor +{after.Armor}" : $"预计兑换后　武器 +{after.Weapon}　防具 +{after.Armor}"));
-			if (flow.Active) ImGui.TextColored(Gold, (L10n.English ? $"Confirmed this run: {flow.Received}" : $"本轮已确认到账 {flow.Received} 个"));
+			ImGui.TextUnformatted((L10n.English ? $"Arm +{levels.Weapon}   Armor +{levels.Armor}   Estimated grips {count}" : L10n.Chinese($"武器 +{levels.Weapon}　防具 +{levels.Armor}　预计可兑换 {count} 个")));
+			ImGui.TextDisabled((L10n.English ? $"After exchange   Arm +{after.Weapon}   Armor +{after.Armor}" : L10n.Chinese($"预计兑换后　武器 +{after.Weapon}　防具 +{after.Armor}")));
+			if (flow.Active) ImGui.TextColored(Gold, (L10n.English ? $"Confirmed this run: {flow.Received}" : L10n.Chinese($"本轮已确认到账 {flow.Received} 个")));
 		}
 		else ImGui.TextDisabled(L10n.Text("等待本轮副本内的强化数据", "Waiting for aetherpool levels from this duty"));
 	}

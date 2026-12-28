@@ -17,7 +17,8 @@ internal static class FloorWorkPolicyBuilder
 				return plan.TeamMember
 					? new(false, false, true, true, true, true, false, plan.MemberIndex, plan.MemberCount)
 					: new(true, false, false, false, false, false, false, TreasureLeader: true);
-			return new(false, false, false, !plan.TeamMember, !plan.TeamMember, false, false);
+			return new FloorWorkPolicy(false, false, false, !plan.TeamMember, !plan.TeamMember, false, false)
+                { CollectRevealed = !plan.TeamMember, ResumeGold = !plan.TeamMember && plan.Mode == FarmingMode.DeepProgression };
 		}
 		FarmingMode farmingMode = plan?.Mode ?? FarmingMode.Hoard;
 		bool discoveryOnly = farmingMode == FarmingMode.HoardDiscovery || options.DiscoveryOnly;
@@ -28,6 +29,10 @@ internal static class FloorWorkPolicyBuilder
 		bool harvestChests = farmingMode == FarmingMode.Aetherpool || options.HarvestChestsRequired || speedLevelingHarvestChests;
 		bool searchHoard = options.BandedEnabled && !harvestChests && farmingMode != FarmingMode.DeepProgression && farmingMode != FarmingMode.SpeedLeveling;
 		bool allowBandedOnHarvest = farmingMode != FarmingMode.SpeedLeveling;
-		return new FloorWorkPolicy(searchHoard, discoveryOnly, harvestChests, openGold, openSilver, openBronze, allowBandedOnHarvest);
+		return new FloorWorkPolicy(searchHoard, discoveryOnly, harvestChests, openGold, openSilver, openBronze, allowBandedOnHarvest)
+        {
+            CollectRevealed = plan != null && !discoveryOnly && farmingMode != FarmingMode.Hoard,
+            ResumeGold = openGold && farmingMode == FarmingMode.DeepProgression
+        };
 	}
 }

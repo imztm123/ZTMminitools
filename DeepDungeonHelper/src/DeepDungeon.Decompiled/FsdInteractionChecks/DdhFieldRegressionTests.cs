@@ -87,7 +87,7 @@ public sealed class DdhFieldRegressionTests
 	}
 
 	[Fact]
-	public unsafe void OpenPassageBlocksBothAutomaticSlotsAcrossModes()
+	public unsafe void OpenPassageBlocksSafetySightAndSerenityAcrossModes()
 	{
 		InstanceContentDeepDungeon dd = default;
 		dd.Floor = 4;
@@ -98,9 +98,11 @@ public sealed class DdhFieldRegressionTests
 			dd.PassageProgress = 11;
 			Assert.False(FloorItemExecutor.CanUsePomanderOnFloor(0, &dd, mode));
 			Assert.False(FloorItemExecutor.CanUsePomanderOnFloor(1, &dd, mode));
+			Assert.False(FloorItemExecutor.CanUsePomanderOnFloor(10, &dd, mode));
 		}
 		dd.PassageProgress = 10;
 		Assert.True(FloorItemExecutor.CanUsePomanderOnFloor(1, &dd, FarmingMode.Hoard));
+		Assert.False(FloorItemExecutor.PassageBlocks(10, false));
 		Assert.False(FloorItemExecutor.PassageBlocks(13, true));
 	}
 

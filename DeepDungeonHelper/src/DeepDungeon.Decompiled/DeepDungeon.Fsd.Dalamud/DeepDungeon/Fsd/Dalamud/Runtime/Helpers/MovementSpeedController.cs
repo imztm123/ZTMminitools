@@ -75,7 +75,7 @@ internal sealed class MovementSpeedController : IDisposable
 				LogState("owner-superseded");
 			}
 		}
-		LogState("config-read", $"enabled={_configuration.MovementSpeedEnabled} increase={FsdSettings.NormalizeMovementSpeedIncrease(_configuration.MovementSpeedIncrease):F2}");
+		LogState("config-read", $"enabled={_configuration.ActiveMovement().MovementSpeedEnabled} increase={FsdSettings.NormalizeMovementSpeedIncrease(_configuration.ActiveMovement().MovementSpeedIncrease):F2}");
 	}
 
 	public void Update(in DeepDungeonStateSnapshot state, bool suppressBonus = false)
@@ -86,7 +86,7 @@ internal sealed class MovementSpeedController : IDisposable
 		}
 		MovementObjectToken? token = ObserveLocalObject();
 		_hook?.SetObjectToken(token);
-		if (!_configuration.MovementSpeedEnabled)
+		if (!_configuration.ActiveMovement().MovementSpeedEnabled)
 		{
 			_scopeAllowed = false;
 			_hook?.SetPermission(null);
@@ -117,7 +117,7 @@ internal sealed class MovementSpeedController : IDisposable
 			LogState("initialized");
 			LogState("hook-ready", _hook.IsAvailable.ToString());
 		}
-		float speedIncrease = suppressBonus ? 0f : FsdSettings.NormalizeMovementSpeedIncrease(_configuration.MovementSpeedIncrease);
+		float speedIncrease = suppressBonus ? 0f : FsdSettings.NormalizeMovementSpeedIncrease(_configuration.ActiveMovement().MovementSpeedIncrease);
 		if (!speedIncrease.Equals(_lastSpeedIncrease))
 		{
 			_lastSpeedIncrease = speedIncrease;
@@ -145,7 +145,7 @@ internal sealed class MovementSpeedController : IDisposable
 
 	private bool CanApply()
 	{
-		if (_disposed || _superseded || !_configuration.MovementSpeedEnabled)
+		if (_disposed || _superseded || !_configuration.ActiveMovement().MovementSpeedEnabled)
 		{
 			return false;
 		}
@@ -195,7 +195,7 @@ internal sealed class MovementSpeedController : IDisposable
 	private void FailUnavailable(string reason)
 	{
 		_unavailableReason = reason;
-		_configuration.MovementSpeedEnabled = false;
+		_configuration.ActiveMovement().MovementSpeedEnabled = false;
 		try
 		{
 			_configuration.Save();

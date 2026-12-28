@@ -164,7 +164,7 @@ internal sealed class AutoSprintController : IDisposable
             return;
         }
         _nextOrbitCancel = 0;
-        if (!_configuration.AutoSprint)
+        if (!_configuration.ActiveMovement().AutoSprint)
 		{
 			ResetContext(timestamp);
 			return;
@@ -216,7 +216,7 @@ internal sealed class AutoSprintController : IDisposable
 			|| _dispatch.IsRecentAttempt(nowSeconds);
 		bool sprintStatusActive = false;
 		bool hasBlockingStatus = false;
-		HashSet<uint> configuredSkipStatuses = AutoSprintSkipStatuses.Merge(_configuration.AutoSprintCustomSkipStatusIds);
+		HashSet<uint> configuredSkipStatuses = AutoSprintSkipStatuses.Merge(_configuration.ActiveMovement().AutoSprintCustomSkipStatusIds);
 		HashSet<uint> activeSkipStatuses = new HashSet<uint>();
 		foreach (var status in localPlayer.StatusList)
 		{
@@ -276,7 +276,7 @@ internal sealed class AutoSprintController : IDisposable
 		bool actionBlocked = nativeActionBlocked || sprintConfirmationPending || hasBlockingStatus;
 		_timing.ObserveBlocked(nowSeconds, zoneBlocked, actionBlocked);
 		AutoSprintSnapshot snapshot = new AutoSprintSnapshot(
-			Enabled: _configuration.AutoSprint,
+			Enabled: _configuration.ActiveMovement().AutoSprint,
 			InDeepDungeon: state.IsInDeepDungeonTerritory && state.IsInDuty,
 			PlayerAvailable: true,
 			PlayerDead: playerDead,
@@ -448,7 +448,7 @@ internal sealed class AutoSprintController : IDisposable
 		{
 			return true;
 		}
-		if (!_configuration.AutoSprint || !IsSprintAction(actionType, actionId))
+		if (!_configuration.ActiveMovement().AutoSprint || !IsSprintAction(actionType, actionId))
 		{
 			return false;
 		}

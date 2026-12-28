@@ -95,12 +95,15 @@ public sealed class RunContext : IDisposable
         set { _clearingTargetId = value; _hoardBlockerFloor = 0; }
     }
 
+    private bool MayRecoverBanded => FarmingPlan is { TeamMember: false, Mode: not FarmingMode.HoardDiscovery }
+        && (FarmingPlan.Mode == FarmingMode.Hoard || Knowledge.Floor?.HasPendingHoardChest == true);
+
     internal bool HasHoardBlocker => _hoardBlockerFloor > 0 && _hoardBlockerFloor == Duty.Floor &&
-        ClearingTargetId.HasValue && FarmingPlan is { Mode: FarmingMode.Hoard, TeamMember: false } &&
+        ClearingTargetId.HasValue && MayRecoverBanded &&
         !Duty.IsBossFloor && !Duty.IsTransitioning && Knowledge.Floor?.HoardAcquired != true;
 
     internal bool CanClearHoardBlocker(IBattleChara target) =>
-        FarmingPlan is { Mode: FarmingMode.Hoard, TeamMember: false } && !Duty.IsBossFloor &&
+        MayRecoverBanded && !Duty.IsBossFloor &&
         !Duty.IsTransitioning && Knowledge.Floor?.HoardAcquired != true &&
         target.GameObjectId != 0 && target.SubKind == 5 && !target.IsDead && target.IsTargetable &&
         target.CurrentHp > 0 && !CombatTargetingHelpers.IsFighting(target) &&
@@ -169,7 +172,10 @@ public sealed class RunContext : IDisposable
 			LeaveAfterMinutes = Math.Max(0, configuration.NecromancerAutoLeaveAfterMinutes)
 		};
 		RunOptions = new RunOptionsProvider(defaults);
-		ChestInteraction = new FsdChestInteraction(configuration, RunOptions);
+		ChestInteraction = new FsdChestInteraction(configuration, RunOptions)
+        {
+            CollectRevealed = options => FloorWorkPolicyBuilder.Build(FarmingPlan, options).CollectRevealed
+        };
 	}
 
 	internal bool TeamTreasureLeader => FarmingPlan is { IsTeam: true, TeamMember: false, Mode: FarmingMode.Hoard };
@@ -221,6 +227,7 @@ public sealed class RunContext : IDisposable
 
 	public void ResetAttemptState()
 	{
+        Grips.BeginAttempt();
 		StatusIsError = false;
 		StatusLine = string.Empty;
 		DutyCompletionObserved = false;

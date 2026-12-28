@@ -19,7 +19,7 @@ internal partial class FsdEngine
 	private bool? _remoteStored;
 	private bool _remoteReveal;
 	private bool _remoteConfirmDelete;
-	private static string[] RemoteChannels => L10n.English ? RemoteChannelsEn : RemoteChannelsZh;
+	private static string[] RemoteChannels => L10n.Labels(RemoteChannelsZh, RemoteChannelsEn);
 	private static readonly string[] RemoteChannelsZh = { "PushPlus（微信）", "Server酱 Turbo（微信）", "Discord Webhook" };
 	private static readonly string[] RemoteChannelsEn = { "PushPlus (WeChat)", "ServerChan Turbo (WeChat)", "Discord Webhook" };
 

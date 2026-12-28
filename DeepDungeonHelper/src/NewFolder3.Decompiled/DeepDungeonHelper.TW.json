@@ -1,0 +1,15 @@
+{
+  "Author": "LeftEarbud",
+  "Name": "DeepDungeonHelper（深宮引路人台服測試版）",
+  "Punchline": "深層迷宮探索助手",
+  "InternalName": "DeepDungeonHelper",
+  "AssemblyVersion": "1.0.3.6",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 13,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "Description": "僅供台服 API 13 相容性測試。尚未完成原生依賴驗證。",
+  "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
+  "RepoUrl": "https://github.com/imztm123/ZTMminitools"
+}

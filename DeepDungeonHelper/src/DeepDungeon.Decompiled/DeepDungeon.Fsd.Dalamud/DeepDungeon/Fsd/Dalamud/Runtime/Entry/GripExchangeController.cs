@@ -28,6 +28,14 @@ internal sealed class GripExchangeController : IDisposable
 	private int _initialReserve;
 	private long _nextRead, _deadline, _nextAction, _sampleTime;
 	private bool _enabledAtSample;
+    private RunContext? _owner;
+    internal void BeginAttempt()
+    {
+        _owner = null;
+        _sample = null;
+        _sampleTime = _nextRead = 0;
+        _enabledAtSample = false;
+    }
 	private GripLevels? _sample;
 	internal GripLevels? Levels => _batch?.Levels ?? _sample;
 	internal int Received => _batch?.Received ?? 0;
@@ -50,7 +58,8 @@ internal sealed class GripExchangeController : IDisposable
 		_vendor = vendor;
 		_dungeon = plan.DungeonId;
 		_character = Service.PlayerState.ContentId;
-		_sample = levels;
+		_owner = ctx;
+        _sample = levels;
 		_sampleTime = now;
 		_enabledAtSample = levels.Available(ctx.Configuration.GripReserve) > 0;
 	}
@@ -88,9 +97,23 @@ internal sealed class GripExchangeController : IDisposable
 		if (_phase == Phase.Done) return true;
 		if (_phase == Phase.Idle)
 		{
-			if (!settings.AutoExchangeGrips || !_enabledAtSample || _sample is not { } levels
-				|| !levels.CanStart(reserve, _dungeon, dungeon.DungeonId, now - _sampleTime)
-				|| ctx.AttemptAborted || ctx.DutyFailureObserved || ctx.StatusIsError) return true;
+			if (!settings.AutoExchangeGrips) return true;
+            var levels = _sample.GetValueOrDefault();
+            long age = now - _sampleTime;
+            bool sameAttempt = ReferenceEquals(_owner, ctx) && ctx.FarmingPlan?.DungeonId == _dungeon;
+            ulong character = Service.PlayerState.ContentId;
+            bool canStart = _enabledAtSample && levels.CanStart(reserve, _dungeon, dungeon.DungeonId,
+                age, sameAttempt, _character, character) && !ctx.AttemptAborted && !ctx.DutyFailureObserved && !ctx.StatusIsError;
+            ctx.RecordDiagnostic?.Invoke("grip-settlement", new { sampleAgeMs = _sample.HasValue ? age : -1,
+                enabledAtSample = _enabledAtSample, levels.Weapon, levels.Armor, reserve, sameAttempt,
+                dungeonMatch = _dungeon == dungeon.DungeonId, characterMatch = character == _character,
+                ctx.AttemptAborted, ctx.DutyFailureObserved, ctx.StatusIsError, canStart });
+            if (!canStart)
+            {
+                Service.Log.Info($"[Grip] skipped sampleAgeMs={age} enabledAtSample={_enabledAtSample} levels={_sample} reserve={reserve} sameAttempt={sameAttempt} dungeonMatch={_dungeon == dungeon.DungeonId} characterMatch={character == _character} canStart=false");
+                _phase = Phase.Done;
+                return true;
+            }
 			// The in-duty sample determines only the budget. Inventory may still
 			// be synchronizing during the transition to the entrance.
 			_initialReserve = reserve;

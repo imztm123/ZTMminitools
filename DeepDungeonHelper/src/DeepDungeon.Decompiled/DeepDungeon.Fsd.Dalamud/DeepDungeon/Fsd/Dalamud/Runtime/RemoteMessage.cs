@@ -35,23 +35,23 @@ internal sealed record RemoteMessage(string Subject, string Text)
 	{
 		int.TryParse(reason, out int targetFloor);
 		string area = record?.Area ?? FsdEngine.ResolveActivityDungeonName(dungeon) ?? L10n.Text("深层迷宫", "Deep dungeon");
-		string place = (L10n.English ? $"Dungeon: {area}\n" : $"探索区域：{area}\n");
+		string place = (L10n.English ? $"Dungeon: {area}\n" : L10n.Chinese($"探索区域：{area}\n"));
 		if (kind is RemoteEvent.Complete or RemoteEvent.Loop && record != null)
-			place += (L10n.English ? $"Floors: {record.Segment}\n" : $"探索层段：{record.Segment}\n");
+			place += (L10n.English ? $"Floors: {record.Segment}\n" : L10n.Chinese($"探索层段：{record.Segment}\n"));
 		else if (activity.HasValidFloor && activity.Floor is > 0)
-			place += (L10n.English ? $"Floor: {activity.Floor}\n" : $"当前楼层：第 {activity.Floor} 层\n");
+			place += (L10n.English ? $"Floor: {activity.Floor}\n" : L10n.Chinese($"当前楼层：第 {activity.Floor} 层\n"));
 		string stats = record == null ? "" :
-			(L10n.English ? $"Loops: {record.Loops}\nActive time: {record.Clock}\nHoards: {record.Found}\nSkipped: {record.Skipped}\n" : $"完成循环：{record.Loops} 轮\n有效时长：{record.Clock}\n获得宝藏：{record.Found} 个\n跳过宝藏：{record.Skipped} 个\n") +
-			(record.Rate == "--" ? "" : (L10n.English ? $"Rate: {record.Rate}/h\n" : $"平均效率：{record.Rate} 个/小时\n"));
+			(L10n.English ? $"Loops: {record.Loops}\nActive time: {record.Clock}\nHoards: {record.Found}\nSkipped: {record.Skipped}\n" : L10n.Chinese($"完成循环：{record.Loops} 轮\n有效时长：{record.Clock}\n获得宝藏：{record.Found} 个\n跳过宝藏：{record.Skipped} 个\n")) +
+			(record.Rate == "--" ? "" : (L10n.English ? $"Rate: {record.Rate}/h\n" : L10n.Chinese($"平均效率：{record.Rate} 个/小时\n")));
 		return kind switch
 		{
-			RemoteEvent.Error => new(L10n.Text("需要你的帮助", "Help needed"), place + (L10n.English ? $"Reason: {StopReason(reason, status)}\n" : $"停止原因：{StopReason(reason, status)}\n") + stats + L10n.Text("探索已停止，请及时检查。", "Run stopped. Check the game.")),
+			RemoteEvent.Error => new(L10n.Text("需要你的帮助", "Help needed"), place + (L10n.English ? $"Reason: {StopReason(reason, status)}\n" : L10n.Chinese($"停止原因：{StopReason(reason, status)}\n")) + stats + L10n.Text("探索已停止，请及时检查。", "Run stopped. Check the game.")),
 			RemoteEvent.Complete => new(L10n.Text("探索完成", "Run complete"), place + stats + L10n.Text("愿你此行满载而归。", "May you return laden with treasure.")),
-			RemoteEvent.FloorSoon => new(L10n.Text("即将进入指定楼层", "Approaching floor"), place + stats + (targetFloor is >= 1 and <= 200 ? (L10n.English ? $"Next floor: {targetFloor}" : $"即将进入第 {targetFloor} 层") : "")),
+			RemoteEvent.FloorSoon => new(L10n.Text("即将进入指定楼层", "Approaching floor"), place + stats + (targetFloor is >= 1 and <= 200 ? (L10n.English ? $"Next floor: {targetFloor}" : L10n.Chinese($"即将进入第 {targetFloor} 层")) : "")),
             RemoteEvent.Raised => new(L10n.Text("触发重生", "Raising activated"), place + stats + L10n.Text("角色已重生，请留意后续探索。", "Your character has revived.")),
             RemoteEvent.Death => new(L10n.Text("角色死亡", "KO"), place + stats + L10n.Text("请检查角色状态。", "Check your character.")),
 			RemoteEvent.Loop => new(L10n.Text("本轮探索完成", "Loop complete"), (place + stats).TrimEnd()),
-			_ => new(L10n.Text("探索简报", "Run report"), (place + (L10n.English ? $"Action: {FsdActivityPresenter.Label(activity)}\n" : $"当前动作：{FsdActivityPresenter.Label(activity)}\n") + stats).TrimEnd())
+			_ => new(L10n.Text("探索简报", "Run report"), (place + (L10n.English ? $"Action: {FsdActivityPresenter.Label(activity)}\n" : L10n.Chinese($"当前动作：{FsdActivityPresenter.Label(activity)}\n")) + stats).TrimEnd())
 		};
 	}
 }

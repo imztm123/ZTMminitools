@@ -86,10 +86,38 @@ public sealed class StrategyFeatureTests
             settings.Strategies.Rules.Add(Emergency with { Slot=(int)slot, Trigger=ItemTrigger.Floor });
             Assert.True(Dispatch(slot,&dd));
         }
+        settings.Strategies.Rules=[Emergency with { Priority=0 }, Emergency with {Slot=3,Trigger=ItemTrigger.PassageOpen}];
+        dd.Items[3].Count=2;
+        dd.PassageProgress=10;
+        Assert.False(Dispatch(3,&dd));
+        Assert.False(Dispatch(12,&dd));
+        dd.PassageProgress=11;
+        typeof(DutyState).GetProperty("PassageOpen")!.SetValue(duty,true);
+        Assert.True(Dispatch(3,&dd));
+        settings.Strategies.Rules=[Emergency with {Slot=3,Trigger=ItemTrigger.Default,Priority=0}];
+        Assert.False(Dispatch(3,&dd));
+        Assert.False(executor.CanDispatchPomander(3,&dd,FarmingMode.DeepProgression,FloorItemUsePurpose.GoldChestOvercap,
+            false,FixedPartyOptions.Disabled,1000,()=>0));
+        settings.Strategies.Rules=[Emergency,Emergency with {Slot=5,Trigger=ItemTrigger.Floor},Emergency with {Slot=11,Trigger=ItemTrigger.Floor}];
         dd.DeepDungeonBanId=1;
         Assert.False(Dispatch(11,&dd));
         Assert.False(Dispatch(5,&dd));
         Assert.False(Dispatch(12,&dd));
+    }
+
+    [Fact]
+    public void Passage_rule_preserves_saved_trigger_numbers_and_zero_never_dispatches()
+    {
+        Assert.Equal(ItemTrigger.Never,(ItemTrigger)6);
+        var open = Emergency with { Slot=3, Trigger=ItemTrigger.PassageOpen };
+        Assert.False(open.Allows(3,false,false,false,0));
+        Assert.True(open.Allows(3,false,false,false,0,true));
+        Assert.False(open.Allows(1,false,false,false,0,true));
+        foreach (var trigger in Enum.GetValues<ItemTrigger>())
+            Assert.False((open with { Priority=0, Trigger=trigger }).Allows(3,false,true,true,5,true));
+        var book=new StrategyBook();
+        Assert.True(book.Import(StrategyBook.Export(new StrategyPreset(1,"开门",45,75,false,[open]))));
+        Assert.Equal(open,book.Saved.Single().Rules.Single());
     }
 
     [Fact]
@@ -141,6 +169,8 @@ public sealed class StrategyFeatureTests
         executor.ConfirmPending(pending,1000);
         Assert.False(executor.StoneRuleAllows(1,2,true,3));
         Assert.True(executor.StoneRuleAllows(3,1,true,3));
+        settings.Strategies.Rules.Add(Emergency with {Slot=103,Priority=0,Trigger=ItemTrigger.Default});
+        Assert.False(executor.StoneRuleAllows(3,3,true,4));
         settings.Strategies.Smart=true;
         Assert.True(executor.StoneRuleAllows(2,1,true,4));
     }

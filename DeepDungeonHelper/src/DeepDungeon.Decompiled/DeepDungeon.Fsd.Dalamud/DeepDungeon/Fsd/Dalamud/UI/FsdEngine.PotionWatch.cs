@@ -101,9 +101,9 @@ internal partial class FsdEngine
 			if (alerts.Dedicated)
 			{
 				string name = id switch { 20309 => L10n.Text("生者秘药", "Sustaining"), 23163 => L10n.Text("天之秘药", "Empyrean"), 38944 => L10n.Text("正统恢复药", "Orthos"), 47102 => L10n.Text("朝圣恢复药", "Pilgrim's"), _ => L10n.Text("专用恢复药", "Dungeon potion") };
-				Service.Chat.Print((L10n.English ? $"[DDH] {name} remaining: {dedicated}. Check supplies before continuing." : $"[深宫引路人] {name}仅剩 {dedicated} 瓶，请留意后续探索安全。"));
+				Service.Chat.Print((L10n.English ? $"[DDH] {name} remaining: {dedicated}. Check supplies before continuing." : L10n.Chinese($"[深宫引路人] {name}仅剩 {dedicated} 瓶，请留意后续探索安全。")));
 			}
-			if (alerts.Generic) Service.Chat.Print((L10n.English ? $"[DDH] {generic.Name} remaining: {common}. Check supplies before continuing." : $"[深宫引路人] {generic.Name}仅剩 {common} 瓶，请留意后续探索安全。"));
+			if (alerts.Generic) Service.Chat.Print((L10n.English ? $"[DDH] {generic.Name} remaining: {common}. Check supplies before continuing." : L10n.Chinese($"[深宫引路人] {generic.Name}仅剩 {common} 瓶，请留意后续探索安全。")));
 		}
 		catch (Exception ex)
 		{

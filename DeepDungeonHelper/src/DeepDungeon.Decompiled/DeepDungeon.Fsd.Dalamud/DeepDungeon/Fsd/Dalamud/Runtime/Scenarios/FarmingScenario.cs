@@ -708,7 +708,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					return false;
 				}
 				BeginDuty(ctx, session.NextFloor);
-				ctx.PreparedSaveDescription = L10n.English ? $"Resume in duty, save {session.OwnedSlot + 1}, floor {_entryFloor}" : $"原副本接续，存档 {session.OwnedSlot + 1}，起点 {_entryFloor} 层";
+				ctx.PreparedSaveDescription = L10n.English ? $"Resume in duty, save {session.OwnedSlot + 1}, floor {_entryFloor}" : L10n.Chinese($"原副本接续，存档 {session.OwnedSlot + 1}，起点 {_entryFloor} 层");
 				ctx.StatusLine = $"原副本接续：第 {ctx.Duty.Floor} 层。";
 				Service.Log.Info($"[Farming] Resumed existing duty: floor={ctx.Duty.Floor}, entryFloor={_entryFloor}, ownedSlot={session.OwnedSlot}, holdOnFailure={session.Plan.HoldOnFailure}");
 				return true;

@@ -3,7 +3,7 @@
     <DefineConstants Condition="'$(DDHGlobal)' == 'true'">$(DefineConstants);DDH_GLOBAL</DefineConstants>
     <AssemblyName>DeepDungeonHelper.Dalamud</AssemblyName>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
-    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <TargetFramework>$(DDHNet)-windows7.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <PropertyGroup>
@@ -249,22 +249,22 @@
     <ProjectReference Include="..\DeepDungeon.Fsd.Core\DeepDungeon.Fsd.Core.csproj" />
     <ProjectReference Include="..\DeepDungeon.Fsd.Runtime\DeepDungeon.Fsd.Runtime.csproj" />
     <Reference Include="DeepDungeon.MechanicRuntime">
-      <HintPath>..\..\libs\DeepDungeon.MechanicRuntime.dll</HintPath>
+      <HintPath>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</HintPath>
     </Reference>
     <Reference Include="OmenTools">
-      <HintPath>..\..\libs\OmenTools.dll</HintPath>
+      <HintPath>$(DDHLib)\OmenTools.dll</HintPath>
     </Reference>
     <Reference Include="FFXIVClientStructs.Expansion">
-      <HintPath>..\..\libs\FFXIVClientStructs.Expansion.dll</HintPath>
+      <HintPath>$(DDHLib)\FFXIVClientStructs.Expansion.dll</HintPath>
     </Reference>
     <Reference Include="GuerrillaNtp">
-      <HintPath>..\..\libs\GuerrillaNtp.dll</HintPath>
+      <HintPath>$(DDHLib)\GuerrillaNtp.dll</HintPath>
     </Reference>
     <Reference Include="TerraFX.Interop.Windows">
-      <HintPath>..\..\libs\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath>$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
     </Reference>
     <Reference Include="TinyPinyin">
-      <HintPath>..\..\libs\TinyPinyin.dll</HintPath>
+      <HintPath>$(DDHLib)\TinyPinyin.dll</HintPath>
     </Reference>
     <Reference Include="Dalamud">
       <HintPath>$(DalamudLibPath)\Dalamud.dll</HintPath>

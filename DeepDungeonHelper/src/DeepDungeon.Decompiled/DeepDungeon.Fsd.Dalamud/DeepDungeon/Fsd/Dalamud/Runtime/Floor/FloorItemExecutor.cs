@@ -95,11 +95,13 @@ internal sealed class FloorItemExecutor : IDisposable
     {
         var rule = Rule(slot);
         if (rule == null) return true;
+        int stock = _pomanderManager.GetCount(slot);
+        if (!rule.AllowsStock(stock)) return false;
         bool storm = _ctx.Duty.DungeonId == 3 && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex;
         if (!storm && rule.Trigger != ItemTrigger.Default && (_customUsed & (1 << (int)slot)) != 0) return false;
-        return rule.Allows(_pomanderManager.GetCount(slot), _ctx.Duty.IsBossFloor,
+        return rule.Allows(stock, _ctx.Duty.IsBossFloor,
             Service.Condition[ConditionFlag.InCombat], _ctx.FarmingPlan?.Mode == FarmingMode.Hoard,
-            rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0);
+            rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0, _ctx.Duty.PassageOpen);
     }
 
     internal bool StoneRuleAllows(byte id, int stock, bool combat, int enemies)
@@ -107,14 +109,14 @@ internal sealed class FloorItemExecutor : IDisposable
         var rule = Rule((uint)(StrategyBook.StoneBase + id));
         if (rule == null) return true;
         if (rule.Trigger != ItemTrigger.Default && (_customUsed & (1 << (16 + id))) != 0) return false;
-        return rule.Allows(stock, _ctx.Duty.IsBossFloor, combat, _ctx.FarmingPlan?.Mode == FarmingMode.Hoard, enemies);
+        return rule.Allows(stock, _ctx.Duty.IsBossFloor, combat, _ctx.FarmingPlan?.Mode == FarmingMode.Hoard, enemies, _ctx.Duty.PassageOpen);
     }
 
     private bool StoneAllowed(byte id, int stock)
     {
         var rule = Rule((uint)(StrategyBook.StoneBase + id));
         if (rule == null) return true;
-        if (stock <= rule.Reserve || rule.Trigger == ItemTrigger.Never) return false;
+        if (!rule.AllowsStock(stock)) return false;
         return StoneRuleAllows(id, stock, rule.Trigger == ItemTrigger.Combat && Service.Condition[ConditionFlag.InCombat],
             rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0);
     }
@@ -158,7 +160,7 @@ internal sealed class FloorItemExecutor : IDisposable
         if (_ctx?.Configuration?.Strategies is not { Smart: false } book || book.Rules.Count == 0 ||
             dd == null || !CanAttemptPomanderUse() || _ctx.FarmingPlan is not { } plan ||
             !FixedPartyItemPolicy.AllowsAutomaticFloorItems(plan.FixedParty)) return false;
-        for (int priority = 9; priority >= 0; --priority)
+        for (int priority = 9; priority > 0; --priority)
         foreach (var rule in book.Rules)
         {
             if (rule.Priority != priority || rule.Trigger is ItemTrigger.Default or ItemTrigger.Never) continue;
@@ -202,7 +204,7 @@ internal sealed class FloorItemExecutor : IDisposable
 		return false;
 	}
 
-	internal static bool PassageBlocks(uint slot, bool open) => open && slot is 0 or 1;
+	internal static bool PassageBlocks(uint slot, bool open) => open && slot is 0 or 1 or FloorInitPlanner.SerenityPomanderSlotIndex;
 
 	public bool IsPomanderBlockedForFloor(uint slotIndex)
 	{
@@ -233,8 +235,9 @@ internal sealed class FloorItemExecutor : IDisposable
 	{
 		if (_disposed || dd == null || !FixedPartyItemPolicy.AllowsAutomaticFloorItems(party)) return false;
 		var rule = Rule(slot);
-        if (rule != null && (slot >= dd->Items.Length || dd->Items[(int)slot].Count <= rule.Reserve ||
-            rule.Trigger == ItemTrigger.Never)) return false;
+        if (PassageBlocks(slot, _ctx?.Duty.PassageOpen == true)) return false;
+        if (rule != null && (slot >= dd->Items.Length || !rule.AllowsStock(dd->Items[(int)slot].Count) ||
+            (rule.Trigger == ItemTrigger.PassageOpen && !DeepDungeonHelper.IsPassageOpen(dd)))) return false;
         if (purpose != FloorItemUsePurpose.EurekaOrthosStormsEmergency)
 		{
 			return CanUsePomanderOnFloor(slot, dd, slot == 5 && mode == FarmingMode.DeepProgression &&

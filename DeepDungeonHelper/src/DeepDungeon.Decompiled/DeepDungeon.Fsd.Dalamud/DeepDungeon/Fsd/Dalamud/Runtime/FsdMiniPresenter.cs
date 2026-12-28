@@ -12,7 +12,7 @@ internal static class FsdMiniPresenter
 	{
 		if (snapshot.HasValidFloor && snapshot.Floor.HasValue)
 		{
-			return (L10n.English ? $"Floor {snapshot.Floor.Value}" : $"第 {snapshot.Floor.Value} 层");
+			return (L10n.English ? $"Floor {snapshot.Floor.Value}" : L10n.Chinese($"第 {snapshot.Floor.Value} 层"));
 		}
 		if (snapshot.Kind == FsdActivityKind.Transitioning)
 		{

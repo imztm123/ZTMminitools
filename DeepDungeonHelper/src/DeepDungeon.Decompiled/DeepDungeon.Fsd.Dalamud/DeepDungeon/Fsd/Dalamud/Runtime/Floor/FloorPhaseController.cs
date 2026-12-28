@@ -517,6 +517,9 @@ public sealed class FloorPhaseController
 				}
 				floorRuntime.RunTelemetry?.SampleStable(DateTime.UtcNow);
 				floorRuntime.ResolvePendingFloorItemUse(instanceContentDeepDungeon);
+                // Run before chest interaction and normal target selection, including floor setup.
+                if ((_phase == FloorPhase.FloorActive || _phase == FloorPhase.FloorSetup) &&
+                    floorRuntime.TryEvadeZaghnal(instanceContentDeepDungeon)) return;
 				if (floorRuntime.Kind == FloorRuntimeKind.Normal && !RefreshFloorObjectEvidence(instanceContentDeepDungeon, floorRuntime))
 				{
 					return;
@@ -670,6 +673,12 @@ public sealed class FloorPhaseController
 		status = string.Empty;
 		RunContext ctx = _ctx;
 		FloorExplorationController floorRuntime = _floorRuntime;
+        if (floorRuntime?.EvadingZaghnal == true)
+        {
+            ctx?.CombatAssist.Suspend();
+            status = "orthos-zaghnal-escape";
+            return false;
+        }
 		if (floorRuntime != null && floorRuntime.Kind == FloorRuntimeKind.Boss && !floorRuntime.Boss.AllowsCombatAssist)
 		{
 			ctx?.CombatAssist.Suspend();
@@ -690,7 +699,8 @@ public sealed class FloorPhaseController
 				ctx.CombatAssist.Suspend();
 			if (((object)farmingPlan == null || !farmingPlan.ReusesSave) && AllowsCombatChannel)
 			{
-				ctx.CombatAssist.Tick(ctx, ctx.Duty.IsBossFloor, ctx.Duty.PassageOpen, out status, helpClear);
+				ctx.CombatAssist.Tick(ctx, ctx.Duty.IsBossFloor, ctx.Duty.PassageOpen, out status, helpClear,
+                    _phase == FloorPhase.FloorActive ? floorRuntime?.PreventiveTarget() : null);
 				return true;
 			}
 		}

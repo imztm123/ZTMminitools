@@ -15,7 +15,7 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
-	private static string[] DisplayProviders => L10n.English ? RotationProviderLabelsEn : DisplayProvidersZh;
+	private static string[] DisplayProviders => L10n.Labels(DisplayProvidersZh, RotationProviderLabelsEn);
 	private static readonly string[] DisplayProvidersZh =
 		{ "Rotation Solver Reborn", "Wrath Combo", "Prome Rotation", "InsertNameHere3", "AEAssist4", "自定义" };
 

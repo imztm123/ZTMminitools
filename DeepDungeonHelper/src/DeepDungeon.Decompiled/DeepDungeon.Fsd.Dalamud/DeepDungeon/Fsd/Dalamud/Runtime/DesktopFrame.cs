@@ -13,7 +13,8 @@ internal sealed record DesktopFrame(
 	internal bool Visible(long now, bool foreground) => LoggedIn && (now < PreviewUntil ||
 		((!BackgroundOnly || !foreground) && (!RunningOnly || Active || (Error && now < ErrorUntil))));
 	internal bool Stale(long now) => Active && now - Updated >= 5000;
-	internal int Height => ShowTime || ShowRate ? 112 : 82;
+	internal FloorPanel? Panel { get; init; }
+	internal int Height => Panel != null ? 224 : ShowTime || ShowRate ? 112 : 82;
 }
 
 internal sealed record DesktopPoint(int X, int Y)

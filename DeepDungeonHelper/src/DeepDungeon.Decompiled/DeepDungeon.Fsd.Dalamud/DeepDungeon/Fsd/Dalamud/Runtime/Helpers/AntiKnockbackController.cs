@@ -72,7 +72,7 @@ internal sealed class AntiKnockbackController : IDisposable
 		{
 			return;
 		}
-		if (!_configuration.AntiKnockback)
+		if (!_configuration.UseAntiKnockback() || (IsUnavailable && !_configuration.ActiveMovement().AntiKnockback))
 		{
 			_scopeAllowed = false;
 			_hook?.SetPermission(null);
@@ -124,7 +124,7 @@ internal sealed class AntiKnockbackController : IDisposable
 
 	private bool CanApply()
 	{
-		if (_disposed || _superseded || !_configuration.AntiKnockback)
+		if (_disposed || _superseded || (!_configuration.UseAntiKnockback() || (IsUnavailable && !_configuration.ActiveMovement().AntiKnockback)))
 		{
 			return false;
 		}
@@ -153,7 +153,8 @@ internal sealed class AntiKnockbackController : IDisposable
 	private void FailUnavailable(string reason)
 	{
 		_unavailableReason = reason;
-		_configuration.AntiKnockback = false;
+		if (!_configuration.ActiveMovement().AntiKnockback) return;
+		_configuration.ActiveMovement().AntiKnockback = false;
 		try
 		{
 			_configuration.Save();

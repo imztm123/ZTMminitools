@@ -10,7 +10,11 @@ namespace DeepDungeon.Fsd.Dalamud;
 /// </summary>
 internal static class BossKiteSpeedPauseBridge
 {
-	internal static bool SuppressOrbitSpeed(in DeepDungeonStateSnapshot state, bool inCombat, bool orbitSelected) =>
+    internal static bool OrthosGuard(in DeepDungeonStateSnapshot state, bool combat, bool alive) =>
+        combat && alive && state is { IsValid: true, IsInDeepDungeonTerritory: true, IsInDuty: true,
+            IsTransitioning: false, DungeonId: 3, Floor: 80, FloorKind: DeepDungeonFloorKind.Boss };
+
+    internal static bool SuppressOrbitSpeed(in DeepDungeonStateSnapshot state, bool inCombat, bool orbitSelected) =>
         orbitSelected && inCombat && state is { IsValid: true, IsInDeepDungeonTerritory: true, IsInDuty: true,
             IsTransitioning: false, FloorKind: DeepDungeonFloorKind.Boss };
 

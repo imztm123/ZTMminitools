@@ -15,6 +15,8 @@ public static class GuideTheme
 	public static bool Block => CurrentId == BlockId;
 	public static bool Light => Wild || Block;
 	public static void SelectTheme(string? id) => CurrentId = id is PaperId or BlockId ? id : DefaultId;
+	private static readonly string[] LanguageNames = ["简体中文", "繁體中文", "English"];
+
 	private static readonly (string Id, string Button, string Label, string English)[] Themes =
 	{
 		(DefaultId, "##ddhStar", "落星矿井", "Starfall Mine"),
@@ -173,14 +175,16 @@ public static class GuideTheme
 			apply = useFixed;
 		}
 		ImGui.SameLine();
-		if (ImGui.SmallButton(L10n.English ? "中文###ddhLanguage" : "English###ddhLanguage"))
+		int language = (int)L10n.Current;
+		ImGui.SetNextItemWidth(Em * 8f);
+		if (ImGui.Combo("##ddhLanguage", ref language, LanguageNames, LanguageNames.Length))
 		{
-			L10n.English = settings.UseEnglishUi = !L10n.English;
+			L10n.Select(settings, (UiLanguage)language);
 			settings.Save();
 		}
 		if (!useFixed)
 		{
-			ImGui.TextDisabled((L10n.English ? $"Random on startup. Lock to use {saved}." : $"每次启动随机选择主题。勾选后使用「{saved}」。"));
+			ImGui.TextDisabled((L10n.English ? $"Random on startup. Lock to use {saved}." : L10n.Chinese($"每次启动随机选择主题。勾选后使用「{saved}」。")));
 		}
 		return apply;
 	}
@@ -250,8 +254,14 @@ public static class GuideTheme
 		dl.AddTriangleFilled(p - x * .76f, p - y * .76f, p, 0xffffebff);
 	}
 
-	public static void Section(string label)
-	{
+	internal static string? ScrollToSection;
+    public static void Section(string label)
+    {
+        if (ScrollToSection == label)
+        {
+            ImGui.SetScrollFromPosY(ImGui.GetCursorPosY(), 0f);
+            ScrollToSection = null;
+        }
 		ImGui.Spacing();
 		var p = ImGui.GetCursorScreenPos();
 		var width = ImGui.GetContentRegionAvail().X;
