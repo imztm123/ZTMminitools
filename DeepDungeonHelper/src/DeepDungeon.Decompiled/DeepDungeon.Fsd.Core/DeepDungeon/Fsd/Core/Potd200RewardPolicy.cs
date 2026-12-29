@@ -17,6 +17,10 @@ public static class Potd200RewardPolicy
 		return false;
 	}
 
+    public static bool CanConfirm(int? before, int? current, bool boundRewardConsumed,
+        long completionBefore, long completionNow, bool failed) =>
+        !failed && before is >= 0 && current > before;
+
 	public static bool TryGet(uint baseId, out TerminalRewardProfile profile)
 	{
 		profile = baseId switch

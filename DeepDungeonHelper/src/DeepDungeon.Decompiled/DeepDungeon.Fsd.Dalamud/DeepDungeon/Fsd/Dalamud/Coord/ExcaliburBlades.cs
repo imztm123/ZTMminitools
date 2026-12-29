@@ -12,6 +12,14 @@ internal sealed class ExcaliburBlades(DD99Excalibur module) : BossComponent(modu
 {
     private readonly BladeWave _wave = new(module.Center);
 
+    internal static object? Snapshot(BossModule? active)
+    {
+        if (active is DD99Excalibur boss)
+            foreach (var c in boss.Components)
+                if (c is ExcaliburBlades blades) return blades._wave.Diagnostic();
+        return null;
+    }
+
     internal static void Install(BossModule? active)
     {
         if (active is not DD99Excalibur boss) return;
@@ -31,7 +39,7 @@ internal sealed class ExcaliburBlades(DD99Excalibur module) : BossComponent(modu
     }
 
     public override void OnCastStarted(Actor caster, ActorCastInfo spell) =>
-        _wave.Start(spell.Action.ID, spell.Rotation, Module.CastFinishAt(spell));
+        _wave.Start(spell.Action.ID, spell.Rotation, Module.CastFinishAt(spell), caster.Position);
 
     public override void OnCastFinished(Actor caster, ActorCastInfo spell)
     {
@@ -47,7 +55,7 @@ internal sealed class ExcaliburBlades(DD99Excalibur module) : BossComponent(modu
             // Status updates can arrive before Paradoxum or in a different order than the swords.
             foreach (var sword in Module.WorldState.Actors)
                 if (sword.OID == 0x3CFD && !sword.IsDestroyed && sword.FindStatus(2552u) is { } status)
-                    _wave.Observe(sword.Rotation, status.Extra);
+                    _wave.ObserveSword(sword.Position, status.Extra);
         }
         _wave.Add(hints, actor.FindStatus(3410u).HasValue, actor.FindStatus(3411u).HasValue);
     }
@@ -65,7 +73,14 @@ internal sealed class BladeWave(WPos center)
     private int _shapeMask;
     internal bool Returning { get; private set; }
 
-    internal void Start(uint action, Angle rotation, DateTime finish)
+    internal object? Diagnostic() => !Returning ? null : new
+    {
+        forge = _forge, activation = _at, live = _actual, fireMask = _fire, iceMask = _ice,
+        confirmedMask = _confirmed, requiredMask = _shapeMask, count = _angles.Length,
+        firstAngle = _angles.Length > 0 ? _angles[0].Rad : (float?)null
+    };
+
+    internal void Start(uint action, Angle rotation, DateTime finish, WPos? casterPosition = null)
     {
         switch (action)
         {
@@ -80,17 +95,29 @@ internal sealed class BladeWave(WPos center)
             case 32701 or 31353 when _angles.Length != 0:
                 // Advance only when the blades return, never on a repeated cast update.
                 _opening = false;
-                if (!Returning) Prepare(true, finish.AddSeconds(3.4));
+                // Thermal Divide is immediately followed by the opening return.
+                // The elemental return comes after Paradoxum AND a forge. F99
+                // replay: +13.36s from Paradoxum, +6.22s from Frostforge.
+                // Aim early until we have the real 2s sword casts.
+                if (!Returning) Prepare(true, finish.AddMilliseconds(action == 32701 ? 3400 : 12500));
                 break;
             case 31329 or 31330:
                 _forge = action;
+                if (Returning && !_actual) _at = finish.AddSeconds(5.5);
                 break;
             case 31334 when !Returning:
             case 31335 or 31336 or 31337 when Returning:
                 // Actual charge casts supersede the forecast. Retain the earliest impact.
                 if (!_actual || finish < _at) _at = finish;
                 _actual = true;
-                if (action is 31336 or 31337) Observe(rotation, action == 31336 ? 0x219 : 0x21A, confirmed: true);
+                if (Returning)
+                {
+                    int extra = action switch { 31336 => 0x219, 31337 => 0x21A, _ => 0 };
+                    // Charge rotations may be shared/default. Associate the actual
+                    // spell with its own launch point, including neutral blades.
+                    if (casterPosition is { } at) ObserveSword(at, extra, confirmed: true);
+                    else Observe(rotation, extra, confirmed: true);
+                }
                 break;
         }
     }
@@ -101,6 +128,7 @@ internal sealed class BladeWave(WPos center)
         _actual = false;
         _at = at;
         _shape = null;
+        _shapeMask = 0;
         _lines = new ShapeDistance[_angles.Length];
         for (int i = 0; i < _angles.Length; i++)
             _lines[i] = new SDRect(center, _angles[i], 20, returning ? 20 : 0, 2);
@@ -118,9 +146,18 @@ internal sealed class BladeWave(WPos center)
         }
     }
 
+    internal void ObserveSword(WPos position, int extra, bool confirmed = false)
+    {
+        var delta = position - center;
+        // Live launches are at r=19.8m. A sword still at the centre or already
+        // travelling must not reassign the element on another diameter.
+        if (delta.LengthSq() is >= 256f and <= 576f)
+            Observe(Angle.FromDirection(delta), extra, confirmed);
+    }
+
     internal void Observe(Angle rotation, int extra, bool confirmed = false)
     {
-        if (!Returning || extra is not (0x219 or 0x21A)) return;
+        if (!Returning || (extra is not (0x219 or 0x21A) && !(confirmed && extra == 0))) return;
         // Returning blades span a diameter. Facing may reverse; compare axes modulo pi.
         for (int i = 0; i < _angles.Length; i++)
         {
@@ -134,7 +171,7 @@ internal sealed class BladeWave(WPos center)
             }
             else if ((_confirmed & bit) != 0) return;
             if (extra == 0x219) _fire |= bit;
-            else _ice |= bit;
+            else if (extra == 0x21A) _ice |= bit;
             break;
         }
     }

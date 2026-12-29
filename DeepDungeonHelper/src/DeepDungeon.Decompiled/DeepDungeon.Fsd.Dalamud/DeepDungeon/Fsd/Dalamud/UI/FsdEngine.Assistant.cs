@@ -31,7 +31,7 @@ internal partial class FsdEngine
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		try
 		{
-			if (ImGui.GetContentRegionAvail().X >= Em * 32 &&
+			if (ImGui.GetContentRegionAvail().X >= Em * (L10n.English?43:39) &&
 				ImGui.BeginTable("##potions", 2, ImGuiTableFlags.BordersInnerV))
 			{
 				try
@@ -158,7 +158,9 @@ internal partial class FsdEngine
 		var s = _configuration;
 		float spacing = ImGui.GetStyle().ItemSpacing.X;
 		float width = (ImGui.GetContentRegionAvail().X - spacing * 3) / 4;
-		var size = new Vector2(width, ImGui.GetFrameHeight() * 1.45f);
+		bool twoRows=width<System.Math.Max(TextW(L10n.Text("自定义预设","Custom")),TextW(L10n.Text("应用预设","Apply")))+2*ImGui.GetStyle().FramePadding.X;
+		if (twoRows) width=(ImGui.GetContentRegionAvail().X-spacing)*.5f;
+		var size = new Vector2(width, ImGui.GetFrameHeight() * (twoRows ? 1.1f : 1.4f));
 		bool compact = width < ImGui.CalcTextSize(L10n.Text("应用自定义预设", "Apply custom")).X + 2 * ImGui.GetStyle().FramePadding.X;
 		ImGui.Spacing();
 		ImGui.BeginDisabled(_editingPotionPreset);
@@ -166,7 +168,7 @@ internal partial class FsdEngine
 		ImGui.SameLine();
 		bool climb = ImGui.Button(compact ? L10n.Text("下底", "Climb") : L10n.Text("下底预设", "Climb"), size);
 		ImGui.EndDisabled();
-		ImGui.SameLine();
+		if (!twoRows) ImGui.SameLine();
 		string edit = _editingPotionPreset ? L10n.Text("保存预设", "Save") : L10n.Text("自定义预设", "Custom");
 		if (ImGui.Button(edit + "###editPotionPreset", size))
 		{
@@ -215,20 +217,20 @@ internal partial class FsdEngine
             _configuration.Save();
             _movementEditor = -1;
         }
-        ImGui.SameLine();
-        if (separate)
+		InlineIfFits(Em*13);
+		if (separate)
         {
             if (_movementEditor < 0) _movementEditor = (int)System.Math.Clamp(
                 _currentDeepDungeonState.IsValid && _currentDeepDungeonState.DungeonId > 0
                     ? _currentDeepDungeonState.DungeonId : _configuration.Farming.DungeonId,1u,4u) - 1;
             ImGui.SetNextItemWidth(Em * 13f);
             ImGui.Combo("##movementArea",ref _movementEditor,L10n.Labels(MoveZh, MoveEn),4);
-            ImGui.TextDisabled(L10n.Text("只编辑所选迷宫。进本后按实际迷宫自动切换。","Edit the selected area. Runs use the actual dungeon."));
+            WrapColor(MutedText,L10n.Text("只编辑所选迷宫。进本后按实际迷宫自动切换。","Edit the selected area. Runs use the actual dungeon."));
         }
         else ImGui.TextDisabled(L10n.Text("四宫共用", "Shared across dungeons"));
         var movement = _configuration.MovementFor(separate ? (uint)(_movementEditor+1) : 0);
         ImGui.TextWrapped(L10n.Text("U 宫 80 层战斗中临时开启防击退和强制移动，脱战后恢复。","Orthos 80 temporarily enables knockback protection and forced movement in combat."));
-		DrawIcon(104);
+		DrawIcon(GuideIcons.Sprint);
 		bool v6 = movement.AutoSprint;
 		if (ImGui.Checkbox(L10n.Text("自动冲刺（无冷却）", "Auto-sprint (no cooldown)"), ref v6))
 		{
@@ -238,7 +240,7 @@ internal partial class FsdEngine
 		ImGui.SameLine();
 		DrawHelpMarker(L10n.Text("深宫内自动循环使用冲刺并绕过冲刺冷却；读条、转场、动作锁、机制限制与既有冲刺状态下暂停。", "Repeatedly sprint in deep dungeons. Pauses during casts, transitions, animation locks, mechanics or an active sprint."));
 		DrawAutoSprintSkipStatuses(movement);
-		DrawIcon(822);
+		DrawIcon(GuideIcons.Knockback);
 		bool antiKnockback = movement.AntiKnockback;
 		if (ImGui.Checkbox(L10n.Text("防击退", "Prevent knockback"), ref antiKnockback))
 		{
@@ -259,7 +261,7 @@ internal partial class FsdEngine
 		{
 			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
-		DrawIcon(2878);
+		DrawIcon(GuideIcons.Speed);
 		bool movementSpeed = movement.MovementSpeedEnabled;
 		if (ImGui.Checkbox(L10n.Text("提高移动速度", "Increase movement speed"), ref movementSpeed))
 		{
@@ -297,7 +299,7 @@ internal partial class FsdEngine
 			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
 		ImGui.Unindent();
-		DrawIcon(102);
+		DrawIcon(GuideIcons.Forced);
 		bool forceMovement = movement.ForceMovementEnabled;
 		if (ImGui.Checkbox(L10n.Text("强制移动", "Forced movement"), ref forceMovement))
 		{
@@ -336,8 +338,7 @@ internal partial class FsdEngine
 
 	private void DrawAutoSprintSkipStatuses(MovementOptions movement)
 	{
-		if (ImGui.GetContentRegionAvail().X > 30 * Em)
-			ImGui.SameLine(ImGui.GetWindowWidth() - 13 * Em);
+		InlineIfFits(TextW(L10n.Text("冲刺跳过状态", "Skip sprint under these effects"))+Em*2);
 		if (!ImGui.TreeNodeEx(L10n.Text("冲刺跳过状态", "Skip sprint under these effects"), ImGuiTreeNodeFlags.NoTreePushOnOpen))
 		{
 			return;

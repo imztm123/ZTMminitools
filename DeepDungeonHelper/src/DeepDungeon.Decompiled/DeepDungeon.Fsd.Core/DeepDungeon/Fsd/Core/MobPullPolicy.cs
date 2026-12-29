@@ -24,6 +24,11 @@ public static class MobPullPolicy
 	public static bool IsForgivenDoubt(uint dungeonId, int floor, uint nameId) =>
 		dungeonId == 4u && floor is >= 71 and <= 80 && nameId == 14200u;
 
+	// Ranged auto-attacks reach even a lowered player. Keep the existing aggro
+    // and quota fallback paths, but avoid a fresh pull while potions are sealed.
+    public static bool AvoidUnhealableDrone(uint dungeon, int floor, uint nameId, bool noItems) =>
+        dungeon == 3 && floor is >= 91 and <= 98 && nameId == 12223 && noItems;
+
 	public static bool CanInitiate(FarmingMode? mode, uint dungeonId, int floor, uint nameId, string? name = null)
 	{
 		// Apply before mode-specific filters. These are BNpcName IDs, independent of UI language.

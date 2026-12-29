@@ -152,7 +152,7 @@ internal sealed class FixedPartyMemberScenario : IScenario
 			_lastObservedFloor = context.Duty.Floor;
 			return;
 		}
-		if (context.TerminalRewardsRequired && context.DutyCompletionObserved && !context.DutyFailureObserved)
+		if (context.BlockRewardExit)
 		{
 			context.StatusLine = "固定队队员尚未完成终局奖励验收，停止自动清理。";
 			context.StatusIsError = true;

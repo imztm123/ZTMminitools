@@ -20,6 +20,11 @@ public class EoHighFloorTests
     }
 
     [Theory]
+    [InlineData(32758,0,3)]
+    [InlineData(32775,16,4)]
+    [InlineData(32774,4,4)]
+    [InlineData(32732,12,10)]
+    [InlineData(32874,4,5)]
     [InlineData(32772,2,5)]
     [InlineData(32772,14,5)]
     [InlineData(32878,2,7.5)]
@@ -33,12 +38,12 @@ public class EoHighFloorTests
         bool ring = x==16;
         if (ring) hints.AddForbiddenZone(new SDDonut(default,3,id==32876?40:30),now.AddSeconds(seconds));
         for(int i=0;i<2;i++) EoHighFloorHints.Add(hints,1,(uint)id,default,default,default,now.AddSeconds(seconds));
-        var s = EoHighFloorHints.Capture((ushort)(id==32772?1107:1108),now,new(x,0),hints,id is 32772 or 32878)!;
+        var s = EoHighFloorHints.Capture((ushort)(id<32800?1107:1108),now,new(x,0),hints,id is 32732 or 32772 or 32878)!;
         var shape = Assert.Single(s.Hazards).Shape;
         Assert.True(shape.Contains(new(x,0)));
-        if (ring) Assert.False(shape.Contains(new(7,0)));
+        if (ring) Assert.False(shape.Contains(new(id==32775 ? 6 : 7,0)));
         var q = new NavigationRequest(now,new(x,0),new(x,0),25f,6f,new Grid(),s);
-        if (ring || id == 32772)
+        if (ring || id is 32772 or 32878)
         {
             var attack = AttackRegionGoal.Create((_,p)=>p,(p,target,r,_)=>Vector3.Distance(p,target)<=r);
             attack.Observe(42,Vector3.Zero,23,25);
@@ -61,7 +66,7 @@ public class EoHighFloorTests
         Assert.True(q.Now <= now.AddSeconds(seconds),q.Now.Subtract(now).ToString());
         Assert.False(shape.Contains(new(end.X,end.Y)),end.ToString());
         if (id==32772) Assert.True(end.Length()>22);
-        if (ring) Assert.True(end.Length()<8);
+        if (ring) Assert.True(end.Length() < (id==32775 ? 7 : 8));
         hints.Clear();
         Assert.Null(EoHighFloorHints.Capture(1108,now,default,hints,false));
     }

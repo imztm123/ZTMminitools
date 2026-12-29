@@ -11,7 +11,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 {
 	public FarmingPlan Plan { get; } = plan;
 
-	public PreparedSaveBinding Source { get; private set; } = new PreparedSaveBinding(reusable: false, null, null, plan.MaxFloor);
+	public PreparedSaveBinding Source { get; private set; } = new PreparedSaveBinding(reusable: false, null, null, plan.MaxFloor, savedClimb: plan.IsSavedClimb);
 
 	public bool BandedEnabled { get; private set; } = plan.BandedEnabled;
 
@@ -52,6 +52,39 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public ulong? ResumeCharacter { get; private set; }
 
+	private bool _attachCurrentSet;
+
+	internal static FarmingSession FromSave(FarmingPlan plan, int slot, ulong character, bool inDuty)
+	{
+		if (!plan.ValidSavedClimb() || character == 0 || slot is < -1 or > 1)
+			throw new ArgumentException("Invalid saved climb.");
+		return new FarmingSession(plan, slot) { ResumeCharacter = character, _attachCurrentSet = inDuty };
+	}
+
+	internal FarmingEntryDecision DecideEntry(in FarmingEntryFacts facts, uint dungeon)
+	{
+		if (!Plan.IsSavedClimb)
+			return FarmingEntryPolicy.Decide(facts, dungeon, NextFloor, OwnedSlot);
+		if (!facts.Ready || (facts.InDuty && facts.Floor <= 0))
+			return new(FarmingEntryAction.Wait, L10n.Text("等待读取当前楼层。", "Waiting for the current floor."));
+		if (!Plan.ValidSavedClimb() || !ResumeCharacter.HasValue || Plan.DungeonId != dungeon ||
+			_attachCurrentSet != facts.InDuty || facts.InDuty && (facts.DungeonId != dungeon ||
+				facts.Floor < NextFloor || facts.Floor >= NextFloor + 10 || NextFloor != Plan.StartFloor))
+			return new(FarmingEntryAction.Conflict, L10n.Text("副本或层段已变更，接手登顶已停止，保留原档。", "Duty or set changed. Climb stopped. Save preserved."));
+		return facts.InDuty
+			? new(FarmingEntryAction.Attach, L10n.Text("接手当前层，继续登顶。", "Taking over the current floor and climbing to the summit."))
+			: new(FarmingEntryAction.Enter, L10n.Text("正在核对登顶存档。", "Checking the climb save."));
+	}
+
+	internal bool AcceptClimbSlot(int slot)
+	{
+		if (!Plan.IsSavedClimb || slot is < 0 or > 1 || (OwnedSlot >= 0 && OwnedSlot != slot) ||
+			Source.Pinned is not { } source || source.Index != slot || source.StartFloor != NextFloor)
+			return false;
+		OwnedSlot = slot;
+		return true;
+	}
+
 	public void RestoreCheckpoint(SaveSlotSnapshot slot, int failures, ulong character, Func<string?> confirmResume, Action<string> rejectResumeSource)
 	{
 		NextFloor = slot.StartFloor;
@@ -69,7 +102,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 		Source.ReleaseCheckpointPin();
 		ConfirmResume = null;
 		RejectResumeSource = null;
-		ResumeCharacter = null;
+		if (!Plan.IsSavedClimb) ResumeCharacter = null;
 	}
 
 	public bool TrySetTargets(in FarmingTargets targets)
@@ -85,20 +118,23 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 		return true;
 	}
 
-	public PreparedSaveBinding PrepareSource()
+	public PreparedSaveBinding PrepareSource(int? verifyFloor = null)
 	{
-		Source.ConfigureForEntry(Plan.ReusesSave, (Plan.SaveUse == SaveUse.Prepared) ? ((int?)null) : new int?(NextFloor), (OwnedSlot >= 0) ? new int?(OwnedSlot) : ((int?)null), Plan.MaxFloor);
+		Source.ConfigureForEntry(Plan.ReusesSave, Plan.SaveUse == SaveUse.Prepared ? null : verifyFloor ?? NextFloor,
+			OwnedSlot >= 0 ? OwnedSlot : null, Plan.MaxFloor);
 		return Source;
 	}
 
 	public bool BindCreatedSave(int slot)
 	{
+		if (Plan.IsSavedClimb) return false;
 		OwnedSlot = slot;
 		return slot >= 0;
 	}
 
 	public void ConfirmOwnedSaveDeleted()
 	{
+		if (Plan.IsSavedClimb) throw new InvalidOperationException("A player-owned climb save may not be deleted.");
 		OwnedSlot = -1;
 		int maxFloor = Plan.MaxFloor;
 		Source = new PreparedSaveBinding(reusable: false, null, null, maxFloor);
@@ -106,6 +142,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public void CompleteAttempt(in FarmingSessionDecision decision, int discoveries)
 	{
+		_attachCurrentSet = false;
 		NextFloor = decision.NextFloor;
 		Discoveries += discoveries;
 		if (decision.RecoverFailure)
@@ -116,6 +153,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public void CompleteAttempt(in FarmingAttemptResult result, in FarmingSessionDecision decision, int discoveries)
 	{
+		_attachCurrentSet = false;
 		NextFloor = decision.NextFloor;
 		Discoveries += discoveries;
 		ConsecutiveFailures = FarmingSessionPolicy.AdvanceConsecutiveFailures(ConsecutiveFailures, in result);

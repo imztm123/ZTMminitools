@@ -67,6 +67,10 @@ internal interface INativeBoundary
 		return ChestOvercapProgress.Ready;
 	}
 
+	QuotaSearchResult NextQuotaSearchRoom(Vector3 position) => Search?.NextQuotaSearchRoom(position) ?? default;
+
+	void CompleteQuotaSearchRoom(int room, bool reached) => Search?.CompleteQuotaSearchRoom(room, reached);
+
 	EnemyChaseTarget? ChaseTarget(Vector3 playerPos, bool allowNewTargets);
 
     // Never fall back to a floor-wide chase for a revealed hoard.
@@ -80,7 +84,7 @@ internal interface INativeBoundary
 
 	EnemyChaseTarget? ChaseAfterQuotaSearch(Vector3 playerPos) => ChaseTarget(playerPos, true);
 
-	(Vector3 Position, float Radius)? SelectEncounterTarget(EncounterPlanningSnapshot snapshot)
+	BossNavigationTarget? SelectEncounterTarget(EncounterPlanningSnapshot snapshot)
 	{
 		EncounterHintState hints = snapshot.Hints;
 		if ((object)hints != null && hints.HasTargetDirective)
@@ -88,7 +92,7 @@ internal interface INativeBoundary
 			EncounterHintTarget attackTarget = hints.AttackTarget;
 			if ((object)attackTarget != null)
 			{
-				return (attackTarget.Position, attackTarget.Radius);
+				return new BossNavigationTarget(attackTarget.Position, attackTarget.Radius);
 			}
 		}
 		return null;

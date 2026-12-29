@@ -9,6 +9,12 @@ namespace DeepDungeon.Fsd.Core;
 public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFloor, int TargetCycles, bool Infinite, bool BandedEnabled, bool OpenGold, bool OpenSilver, bool OpenBronze)
 {
 	public bool SummitRush { get; init; }
+	public bool IsSavedClimb => SaveUse == SaveUse.SavedClimb;
+
+	public bool ValidSavedClimb() => IsSavedClimb && Mode == FarmingMode.DeepProgression
+		&& DungeonId is >= 1 and <= 4 && StartFloor >= 1 && StartFloor <= TerminalEntryFloor && StartFloor % 10 == 1
+		&& TargetCycles == 1 && !Infinite && !FixedParty.Enabled && !EmergencyTakeover
+		&& !StopAfterFloor.HasValue && !HoldAfterClear && !HoldOnFailure;
 	public bool PalaceSilverConfigured { get; init; }
 	public bool AllowPalaceSilver => DungeonId == 1 && Mode == FarmingMode.DeepProgression && !IsTeam;
 	public static int SummitEntry(uint dungeonId) => SpeedLevelingPolicy.GetEntryFloors(dungeonId)[^1];

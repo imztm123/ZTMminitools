@@ -36,6 +36,68 @@ public sealed class FloorPhaseController
 	private RunContext? _ctx;
 
 	private TerminalRoomController? _terminalRooms;
+    internal Action<uint, int>? SummitReached { get; set; }
+
+    private int _observedOrthosFloor;
+    private bool _gazeActive, _itemsSealed, _petrified, _confused;
+    private int? _serenityCount;
+    private DateTime _nextGazeSample, _nextStatusSample;
+
+    // Record the actual next-frame rotation as well as the requested one. A turn
+    // command by itself is not proof that the client kept facing that direction.
+    private unsafe void ObserveOrthosSafety(InstanceContentDeepDungeon* dd)
+    {
+        int floor = dd->Floor;
+        if (dd->DeepDungeonId != 3 || floor is not (>= 81 and <= 89 or >= 91 and <= 98) ||
+            Service.LocalPlayer is not { IsDead:false } player)
+        {
+            _observedOrthosFloor = 0;
+            return;
+        }
+        bool entered = _observedOrthosFloor != floor;
+        var now = DateTime.UtcNow;
+        var host = _ctx?.Encounters as EncounterMechanicHost;
+        var turn = host?.GazeTurn;
+        if (entered || turn.HasValue != _gazeActive || (turn.HasValue && now >= _nextGazeSample))
+        {
+            _nextGazeSample = now.AddMilliseconds(350);
+            if (turn.HasValue || (_gazeActive && !entered))
+                RecordReplayEvent("orthos-gaze",new
+                {
+                    floor, active = turn.HasValue, actionId = turn?.Action, directions = turn?.Count,
+                    requested = turn?.Heading, observed = player.Rotation, margin = turn?.Margin,
+                    facing = host?.GazeFacing, source=host?.GazeSource,
+                    fearReceiptUtc=host?.FearReceiptUtc, facingAtReceipt=host?.FacingAtReceipt,
+                    confused=player.StatusList.Any(s=>s.StatusId is 11 or 1047 or 1283),
+                    remaining = turn?.Remaining, casting = player.IsCasting, target = _ctx?.CombatAssist.SelectedId
+                });
+            _gazeActive = turn.HasValue;
+        }
+        if (!entered && now < _nextStatusSample) return;
+        _nextStatusSample = now.AddMilliseconds(250);
+        bool sealedItems = false, stone = false, confused = false;
+        foreach (var status in player.StatusList)
+        {
+            sealedItems |= status.StatusId == 1094;
+            confused |= status.StatusId is 11 or 1047 or 1283;
+            stone |= status.StatusId is 1 or 610 or 1511 or 3007 or 4445 or 4891 or 437 or 1417 or 4537 or 5058;
+        }
+        const int slot = (int)FloorInitPlanner.SerenityPomanderSlotIndex;
+        var items = dd->Items;
+        int? serenityCount = slot < items.Length ? items[slot].Count : null;
+        if (entered || _itemsSealed != sealedItems || _petrified != stone || _confused != confused || _serenityCount != serenityCount)
+        {
+            _serenityCount = serenityCount;
+            _observedOrthosFloor = floor;
+            _itemsSealed = sealedItems;
+            _petrified = stone;
+            _confused = confused;
+            RecordReplayEvent("orthos-floor-safety",new { floor, itemsSealed=sealedItems, petrified=stone, confused,
+                hp=player.CurrentHp, offset=CombatPositionNavigation.CurrentYOffset,
+                banId=dd->DeepDungeonBanId, serenityCount,
+                serenityUsable=slot < items.Length ? (bool?)items[slot].IsUsable : null });
+        }
+    }
 
 	private readonly IFloorEvidenceObserver? _floorEvidenceObserver;
 
@@ -266,6 +328,7 @@ public sealed class FloorPhaseController
 		RecordReplayEvent("boss-combat-snapshot", new
 		{
 			floor = floor,
+            swords = floor == 99 && _ctx?.Encounters is EncounterMechanicHost host ? host.SwordDiagnostic : null,
 			player = new
 			{
 				hp = player.CurrentHp,
@@ -335,11 +398,6 @@ public sealed class FloorPhaseController
 		});
 	}
 
-	private Vector3 ResolvePassageWalkingPosition(Vector3 actor)
-	{
-		return _passageDestination.Resolve(actor, _floorRuntime?.Generation ?? (-1));
-	}
-
 	public void SuspendBossMovement()
 	{
 		_floorRuntime?.Boss?.SuspendMovement();
@@ -378,7 +436,7 @@ public sealed class FloorPhaseController
 		_terminalRooms = new TerminalRoomController(context, _navHelper, (string status) =>
 		{
 			_status = status;
-		}, RecordReplayEvent, DestroyFloorRuntime, ResolvePassageWalkingPosition);
+		}, RecordReplayEvent, DestroyFloorRuntime);
 		DisposeChatWatchers();
 		_chatWatchers = new ChatWatchers(_logMessageSource);
 		_chatWatchers.StateChanged += OnChatWatchersStateChanged;
@@ -435,6 +493,7 @@ public sealed class FloorPhaseController
 		if (!_ctx.Duty.IsInDuty)
 		{
 			ResetDeathObservation();
+			_terminalRooms.Suspend();
 			DestroyFloorRuntime(0, "outside-duty");
 			_intuitionScope = default;
 			_nativeIntuitionSampleAvailable = false;
@@ -472,6 +531,7 @@ public sealed class FloorPhaseController
 				{
 					_observingInheritance = false;
 				}
+				_terminalRooms.Suspend();
 				DestroyFloorRuntime(instanceContentDeepDungeon->Floor, "transitioning");
 				_status = "Waiting for map to load...";
 				_navHelper?.Cancel();
@@ -481,15 +541,17 @@ public sealed class FloorPhaseController
 			_intuitionScopeDuringTransition = false;
 			if (!IsLoadedFloorReady(instanceContentDeepDungeon))
 			{
+				_terminalRooms.Suspend();
 				DestroyFloorRuntime(instanceContentDeepDungeon->Floor, "floor-not-ready");
 				_status = "Waiting for floor state...";
 				_navHelper?.Cancel();
 				return;
 			}
+            ObserveOrthosSafety(instanceContentDeepDungeon);
 			bool flag2 = !_ctx.Duty.IsBossFloor;
 			if (DeepDungeonFloorClassifier.Classify(instanceContentDeepDungeon->DeepDungeonId, instanceContentDeepDungeon->Floor) == DeepDungeonFloorKind.Result)
 			{
-				_terminalRooms.UpdateResultRoom();
+				_terminalRooms.UpdateResultRoom(SummitReached);
 			}
 			else
 			{
@@ -497,6 +559,7 @@ public sealed class FloorPhaseController
 				{
 					return;
 				}
+				_terminalRooms.Suspend();
 				bool nativeIntuitionActive = false;
 				if (flag2 && !TryGetNativeIntuitionState(out nativeIntuitionActive))
 				{
@@ -517,6 +580,7 @@ public sealed class FloorPhaseController
 				}
 				floorRuntime.RunTelemetry?.SampleStable(DateTime.UtcNow);
 				floorRuntime.ResolvePendingFloorItemUse(instanceContentDeepDungeon);
+                floorRuntime.Items.SampleItems(instanceContentDeepDungeon);
                 // Run before chest interaction and normal target selection, including floor setup.
                 if ((_phase == FloorPhase.FloorActive || _phase == FloorPhase.FloorSetup) &&
                     floorRuntime.TryEvadeZaghnal(instanceContentDeepDungeon)) return;
@@ -551,11 +615,7 @@ public sealed class FloorPhaseController
 					CancelActiveMovement();
 					return;
 				}
-				if (floorRuntime.TryUseSpeedLevelingDemiclone(instanceContentDeepDungeon))
-				{
-					CancelActiveMovement();
-					return;
-				}
+				// EO leveling only summons on boss floors; do not scan for a forbidden trash summon.
 				floorRuntime.RefreshObjectiveDecision(instanceContentDeepDungeon);
 				if (DeepDungeon.Fsd.Dalamud.Coord.FixedPartyRuntimeBridge.BlocksFloorExploration
 					&& (_phase == FloorPhase.FloorSetup || _phase == FloorPhase.FloorActive))
@@ -600,6 +660,7 @@ public sealed class FloorPhaseController
 	{
 		ResetDeathObservation();
 		DestroyFloorRuntime(0, "controller-disposed");
+		_terminalRooms?.Suspend();
 		_terminalRooms = null;
 		CancelActiveMovement();
 		_chaseHelper.Reset();
@@ -633,6 +694,7 @@ public sealed class FloorPhaseController
 			floor = (_floorRuntime?.Floor ?? 0),
 			details = details
 		});
+		_ctx?.Grips.CaptureInterruption(runRecorder, reason);
 		runRecorder.Dispose();
 		_runRecorder = null;
 		try
@@ -656,6 +718,7 @@ public sealed class FloorPhaseController
 
 	public void CancelActiveMovement()
 	{
+		_terminalRooms?.Suspend();
 		SuspendBossMovement();
 		_floorRuntime?.CancelCoordMovement();
 		NavigationHelper? navHelper = _navHelper;
@@ -673,8 +736,24 @@ public sealed class FloorPhaseController
 		status = string.Empty;
 		RunContext ctx = _ctx;
 		FloorExplorationController floorRuntime = _floorRuntime;
+        if (ctx?.Encounters is EncounterMechanicHost { GazeTurn: not null })
+        {
+            // Preserve the engaged target and the ground AoE path. Do not issue a fresh attack.
+            status = "orthos-gaze";
+            return false;
+        }
         if (floorRuntime?.EvadingZaghnal == true)
         {
+            // Keep the blast escape in charge of movement. No preventive pulls,
+            // group support, target pursuit or height recovery during this window.
+            if (ctx != null && _phase == FloorPhase.FloorActive && !floorRuntime.IsDisposed &&
+                floorRuntime.Kind == FloorRuntimeKind.Normal && !Coord.FixedPartyRuntimeBridge.BlocksFloorExploration &&
+                ctx.FarmingPlan?.ReusesSave != true && !ctx.Duty.IsTransitioning &&
+                !ctx.Duty.IsBossFloor && CombatTargetingHelpers.CombatActive())
+            {
+                ctx.CombatAssist.Tick(ctx, false, ctx.Duty.PassageOpen, out status, evadeOnly: true);
+                return true;
+            }
             ctx?.CombatAssist.Suspend();
             status = floorRuntime.EscapeSource;
             return false;
@@ -700,7 +779,8 @@ public sealed class FloorPhaseController
 			if (((object)farmingPlan == null || !farmingPlan.ReusesSave) && AllowsCombatChannel)
 			{
 				ctx.CombatAssist.Tick(ctx, ctx.Duty.IsBossFloor, ctx.Duty.PassageOpen, out status, helpClear,
-                    _phase == FloorPhase.FloorActive ? floorRuntime?.PreventiveTarget() : null);
+                    _phase == FloorPhase.FloorActive ? floorRuntime?.PreventiveTarget() : null,
+                    floorRuntime is { Kind:FloorRuntimeKind.Normal, IsDisposed:false } ? floorRuntime : null);
 				return true;
 			}
 		}
@@ -924,6 +1004,17 @@ public sealed class FloorPhaseController
 		_status = (flag ? "Boss floor" : $"Floor {_floorRuntime.Floor} - initializing");
 		RecordNativeIntuitionState("stable-floor-session-created", force: true, flag || _nativeIntuitionSampleAvailable, _nativeIntuitionActive);
 		Service.Log.Info($"[FloorPhase] Floor changed to {_floorRuntime.Floor} (generation {_floorRuntime.Generation})");
+        if (_ctx.FarmingPlan is { } strategyPlan && _ctx.Configuration?.Strategies is { } book)
+        {
+            int modeKey = StrategyBook.ModeKey(strategyPlan.Mode,strategyPlan.FixedParty.Enabled,strategyPlan.SummitRush);
+            RecordReplayEvent("floor-item-strategy", new
+            {
+                floor=dd->Floor, dungeon=dd->DeepDungeonId, strategyPlan.EmergencyTakeover, modeKey,
+                smart=book.Smart, savedPresets=book.Saved.Count, configuredRules=book.Rules.Count,
+                scopedRules=book.ScopedRuleCount(dd->DeepDungeonId,modeKey,dd->Floor),
+                partyAllowed=FixedPartyItemPolicy.AllowsAutomaticFloorItems(strategyPlan.FixedParty)
+            });
+        }
 		RecordReplayEvent("floor-changed", new
 		{
 			floor = _floorRuntime.Floor,
@@ -1510,6 +1601,8 @@ public sealed class FloorPhaseController
 			if (wasWaitingForRevival)
 			{
 				_ctx?.Metrics?.Revived(_raisingWhenDead);
+                if (_floorRuntime != null && _floorRuntime.Floor == dd->Floor && _floorRuntime.DungeonId == dd->DeepDungeonId)
+                    _floorRuntime.Items.ObserveRevival(_raisingWhenDead);
 				RecordReplayEvent("player-revived", new
 				{
 					floor = dd->Floor,
@@ -1525,7 +1618,9 @@ public sealed class FloorPhaseController
 			if (!_waitingForRevival)
 			{
 				_waitingForRevival = true;
-				_raisingWhenDead = raisingActive;
+				_raisingWhenDead = raisingActive || (_floorRuntime != null &&
+                    _floorRuntime.Floor==dd->Floor && _floorRuntime.DungeonId==dd->DeepDungeonId &&
+                    _floorRuntime.Items.JustHadRaising(Environment.TickCount64));
 				_ctx.Metrics?.Death();
 				RecordReplayEvent("player-dead-waiting-duty-outcome", new
 				{
@@ -1539,7 +1634,8 @@ public sealed class FloorPhaseController
 				if (!_ctx.DutyFailureObserved)
 				{
 					_ctx.MarkDutyFailed();
-					_ctx.StatusLine = _ctx.FarmingPlan.IsTeam ? "组队攻略失败，退本并保留存档。" : (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : (_ctx.FarmingPlan.Mode == FarmingMode.SpeedLeveling ? $"角色死亡；退本后清理本任务存档并从第 {_ctx.FarmingPlan.StartFloor} 层重开。" : "角色死亡；退本后清理本任务存档并从第一层重开。"));
+					_ctx.StatusLine = _ctx.FarmingPlan.IsSavedClimb ? L10n.Text("接手登顶失败，退本后保留原档。", "Climb failed. Leaving and keeping the save.")
+						: _ctx.FarmingPlan.IsTeam ? "组队攻略失败，退本并保留存档。" : (_ctx.FarmingPlan.HoldOnFailure ? "角色死亡；已保留副本与存档，等待现场观察。" : (_ctx.FarmingPlan.Mode == FarmingMode.SpeedLeveling ? $"角色死亡；退本后清理本任务存档并从第 {_ctx.FarmingPlan.StartFloor} 层重开。" : "角色死亡；退本后清理本任务存档并从第一层重开。"));
 				}
 				_status = (_ctx.FarmingPlan.HoldOnFailure ? "Player death observed; retaining duty and save for review" : "Player death observed; leaving duty for save recovery");
 			}

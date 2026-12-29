@@ -12,6 +12,7 @@ internal sealed class EngageBossOp : FloorOperation
 	private EncounterPlanningSnapshot? _snapshot;
 
 	private bool _completedDeath;
+	private (Vector3 Position, float Radius)? _lastOpening;
 
 	private string _state = "waiting";
 
@@ -65,18 +66,21 @@ internal sealed class EngageBossOp : FloorOperation
 					Claim = MoveClaim.Hold(Priority);
 					return OpStatus.Running;
 				}
-				Vector3 dest = _snapshot.BossPosition;
-				float num = _snapshot.BossRadius;
-				(Vector3, float)? tuple = native.SelectEncounterTarget(_snapshot);
-				if (tuple.HasValue)
-				{
-					(dest, num) = tuple.GetValueOrDefault();
-				}
-				float num2 = dest.X - facts.PlayerPosition.X;
-				float num3 = dest.Z - facts.PlayerPosition.Z;
-				float num4 = num + native.EncounterAttackRange;
-				_state = ((MathF.Sqrt(num2 * num2 + num3 * num3) <= num4) ? "engage" : "approach");
-				Claim = new MoveClaim(Priority, new GoToVerb(dest, num4)
+				var selected = native.SelectEncounterTarget(_snapshot);
+				var opening = facts.InCombat || facts.PassageOpen ? null : selected?.Opening;
+				// NavigationGoal.Replaces deliberately keeps routes for a moving
+				// boss. Drop only a changed pull leg or a pull/combat handoff.
+				if (_lastOpening.HasValue != opening.HasValue ||
+					(_lastOpening is { } old && opening is { } next &&
+					(old.Radius != next.Radius || Vector3.DistanceSquared(old.Position, next.Position) > 1f)))
+					native.CancelMovement();
+				_lastOpening = opening;
+				Vector3 dest = opening?.Position ?? selected?.Position ?? _snapshot.BossPosition;
+				float radius = opening?.Radius ?? ((selected?.Radius ?? _snapshot.BossRadius) + native.EncounterAttackRange);
+				float dx = dest.X - facts.PlayerPosition.X;
+				float dz = dest.Z - facts.PlayerPosition.Z;
+				_state = dx * dx + dz * dz <= radius * radius ? "engage" : "approach";
+				Claim = new MoveClaim(Priority, new GoToVerb(dest, radius)
 				{
 					EncounterId = _encounterId
 				}, -1L);

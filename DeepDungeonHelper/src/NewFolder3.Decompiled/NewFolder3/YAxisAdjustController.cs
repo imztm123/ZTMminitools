@@ -76,6 +76,11 @@ internal sealed class YAxisAdjustController : IDisposable
 		_log = log;
 	}
 
+	internal bool GroundedByRole => _groundTeamJob;
+	internal bool PartyOffsetDisabled => _configuration.MovementYDisableInParty && _party.Length > 1 &&
+		!(_configuration.Fsd.Farming.Mode == FarmingMode.SpeedLeveling && _configuration.Fsd.Farming.SpeedLevelingFixedPartyEnabled)
+		&& !_rangedTeamJob;
+
 	public void Update(in DeepDungeonStateSnapshot state)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
@@ -101,9 +106,7 @@ internal sealed class YAxisAdjustController : IDisposable
 				if (num.HasValue)
 				{
 					float num2 = num.GetValueOrDefault();
-					bool fixedPartyOverride = _configuration.Fsd.Farming.Mode == FarmingMode.SpeedLeveling
-						&& _configuration.Fsd.Farming.SpeedLevelingFixedPartyEnabled;
-					if (num2 != 0f && _configuration.MovementYDisableInParty && _party.Length > 1 && !fixedPartyOverride && !_rangedTeamJob)
+					if (num2 != 0f && PartyOffsetDisabled)
 					{
 						num2 = 0f;
 					}
@@ -373,7 +376,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		float v = _configuration.MovementYSubtract;
 		float em = ImGui.GetFontSize();
 		float width = ImGui.GetContentRegionAvail().X - em;
-		drawIcon(102);
+		drawIcon(GuideIcons.Offset);
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextUnformatted(L10n.Text("当前偏移", "Current offset"));
 		ImGui.SameLine(ImGui.GetCursorPosX() + width - em * 7);
@@ -423,7 +426,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		DrawHeightBinding(width, em);
 		ImGui.BeginDisabled(!v2);
 		ImGui.Indent();
-		drawIcon(17);
+		drawIcon(GuideIcons.GroundParty);
 		bool v3 = _configuration.MovementYDisableInParty;
 		if (ImGui.Checkbox(L10n.Text("组队时不自动偏移", "Skip auto offset in parties"), ref v3))
 		{

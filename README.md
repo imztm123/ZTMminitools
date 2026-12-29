@@ -24,11 +24,12 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.3.6
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.6.zip)
-- [国际服英文客户端版 v1.0.3.7](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- 国服当前版本为 v1.0.3.7
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.7.zip)
+- [国际服英文客户端版 v1.0.3.8](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
 - 两版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
-- 最近修改日期：2026-12-29
+- 最近修改日期：2026-12-30
+- **1.0.3.7 国服更新** 新增指定层接手登顶、启动审查与五套内置预设。优化四宫登顶资源保留、正统优雷卡龙头及高层机制、妖宫 99 层开怪与四宫领奖核验。更新三套主题、预设管理、远程通知、聚魔柄兑换和历史日志。
 - **1.0.3.6 国服更新** 优化朝圣交错路 99 层中圈逃离与平台边界保护、正统优雷卡高层避障和登顶流程，修复攻击停滞、组队传送等待，完善聚魔柄兑换诊断及登顶提示。
 - **1.0.3.5 国服更新** 新增四宫独立移动辅助、新版迷你状态条、功能搜索与繁体中文界面；优化隐藏宝藏拾取、金宝箱漏开与魔陶器策略；加强正统优雷卡 80 层 BOSS 及 93–95 层正统扎戈斧龙躲避；新增 91–98 层 22 个小怪技能避障；修复组队暗号屏蔽、聚魔柄兑换延迟和迷你状态条显示。 [更新说明](DeepDungeonHelper/README.md#1035-更新)
 - **1.0.3.4 国服更新** 新增非挖宝战绩、智能魔陶器与自定义规则、怪物名单、预设分享、固定队状态和两项远程提醒。支持挖宝出本后暂停，优化隐藏宝藏开箱、队长清怪、受控偏移、正统优雷卡 50 层及绕圈首领走位。 [更新说明](DeepDungeonHelper/README.md#1034-更新)

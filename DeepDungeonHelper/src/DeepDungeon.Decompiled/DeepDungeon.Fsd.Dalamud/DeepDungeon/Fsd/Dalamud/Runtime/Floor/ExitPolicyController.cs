@@ -35,6 +35,14 @@ public sealed class ExitPolicyController
 
 	public void Evaluate()
 	{
+		// Cover Immediate, timed exits and a leave request queued on the
+		// previous floor, not just AfterFinishDungeon.
+		if (_ctx?.BlockRewardExit == true)
+		{
+			_leaveFlow?.Dispose();
+			_leaveFlow = null;
+			return;
+		}
 		if (_ctx == null || _leaveFlow != null || !_ctx.Duty.IsInDuty || _ctx.Duty.IsTransitioning)
 		{
 			return;
@@ -89,7 +97,7 @@ public sealed class ExitPolicyController
 
 	public void Update(IFramework framework)
 	{
-		_leaveFlow?.Update(framework);
+		if (_ctx?.BlockRewardExit != true) _leaveFlow?.Update(framework);
 	}
 
 	public void Dispose()

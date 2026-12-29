@@ -44,6 +44,7 @@ internal sealed class DungeonEntryController : IDisposable
 	private SaveSlotSnapshot? _bound;
 
 	private bool _verifiedSource;
+	private bool _saveSelectionSent;
 
 	private long _nextReadAt;
 
@@ -204,7 +205,9 @@ internal sealed class DungeonEntryController : IDisposable
 				}
 			}
 		}
-		EntryDecision entryDecision = EntryUiPolicy.Decide(new EntryFacts(Transitioning: false, context.Duty.IsInDuty, context.Duty.DungeonId, context.Duty.Floor, entryUiObservation.Kind, _bound.HasValue, entryUiObservation.QueuePending, entryUiObservation.QueueMatches, Service.PartyList.Length <= 1), _dungeon.DutyDungeonId, SourceFloor, _prepared == null);
+		// Reading a row alone is not authorization to accept a queue pop.
+		bool selected = _bound.HasValue && (context.FarmingPlan?.IsSavedClimb != true || _saveSelectionSent);
+		EntryDecision entryDecision = EntryUiPolicy.Decide(new EntryFacts(Transitioning: false, context.Duty.IsInDuty, context.Duty.DungeonId, context.Duty.Floor, entryUiObservation.Kind, selected, entryUiObservation.QueuePending, entryUiObservation.QueueMatches, Service.PartyList.Length <= 1), _dungeon.DutyDungeonId, SourceFloor, _prepared == null);
 		if (entryDecision.Action == EntryAction.Conflict)
 		{
 			return Fail(entryDecision.Reason);
@@ -264,7 +267,7 @@ internal sealed class DungeonEntryController : IDisposable
 				SaveSlotSnapshot[] array = entryUiObservation.Slots.Where((SaveSlotSnapshot slot) => slot.Empty && slot.Enterable).ToArray();
 				if (array.Length == 0)
 				{
-					return Fail("存档列表没有可用空槽，无法新建。");
+					return Fail(NoFreeSlotReason(context.FarmingPlan, _requestedFloor, entryUiObservation.Slots));
 				}
 				_bound = array.FirstOrDefault((SaveSlotSnapshot slot) => slot.Index == _preferredSlot, array[0]);
 			}
@@ -336,7 +339,9 @@ internal sealed class DungeonEntryController : IDisposable
 		case EntryAction.SelectSave:
 		{
 			SaveSlotSnapshot? bound = _bound;
-			flag2 = bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(bound.GetValueOrDefault().Index);
+			flag2 = bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(bound.GetValueOrDefault().Index,
+				context.FarmingPlan?.IsSavedClimb == true ? bound : null);
+			_saveSelectionSent |= flag2;
 			break;
 		}
 		case EntryAction.SelectFixedParty:
@@ -473,6 +478,22 @@ internal sealed class DungeonEntryController : IDisposable
 			_lastNativeRequestAt = now;
 		}
 		SetStatus(status);
+	}
+
+	// Guidance only. A matching floor never proves that this run owns a save.
+	internal static string NoFreeSlotReason(FarmingPlan plan, int requestedFloor, IReadOnlyList<SaveSlotSnapshot> slots)
+	{
+		if (plan is { Mode: FarmingMode.DeepProgression, IsTeam: false, EmergencyTakeover: false })
+		{
+			var available = slots.Where(s => !s.Empty && s.Enterable).ToArray();
+			if (available.Length == 1 && available[0].StartFloor > requestedFloor && available[0].StartFloor < plan.MaxFloor)
+			{
+				int floor = available[0].StartFloor;
+				return L10n.Text($"没有空槽，无法从第 {requestedFloor} 层新建。原存档已保留。如需继续，请点「从指定层接手登顶」，选择第 {floor} 层。",
+					$"No free slot for a new run from floor {requestedFloor}. Saves preserved. Choose Climb from save and select floor {floor}.");
+			}
+		}
+		return L10n.Text("存档列表没有可用空槽，无法新建。", "No free slot for a new save.");
 	}
 
 	private EntryResult Fail(string reason, bool sourceConflict = false)

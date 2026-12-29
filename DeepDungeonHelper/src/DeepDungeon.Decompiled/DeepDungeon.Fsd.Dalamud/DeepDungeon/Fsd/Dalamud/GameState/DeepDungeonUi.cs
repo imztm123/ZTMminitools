@@ -25,6 +25,8 @@ public sealed class DeepDungeonUi
 
 	private const uint AbandonDutyPromptAddonRowId = 2545u;
 
+	private static bool _reportedMissingSaveLabels;
+
 	private static string _lastSaveReadSnapshot = string.Empty;
 
 	private static DateTime _lastSaveReadDiagnosticAt;
@@ -91,11 +93,11 @@ public sealed class DeepDungeonUi
 		return EntryUiReader.ActivateChoice(addon, text[textKey]);
 	}
 
-	public unsafe static bool ClickSaveSlotForEntry(int slotIndex)
+	public unsafe static bool ClickSaveSlotForEntry(int slotIndex, SaveSlotSnapshot? expected = null)
 	{
 		try
 		{
-			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string _) || !slots.Any((SaveSlotSnapshot slot) => slot.Index == slotIndex && slot.Enterable))
+			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string _) || !slots.Any((SaveSlotSnapshot slot) => slot.Index == slotIndex && slot.Enterable && (!expected.HasValue || slot == expected.Value)))
 			{
 				return false;
 			}
@@ -312,7 +314,7 @@ public sealed class DeepDungeonUi
 		return IsConfirmationPromptForAddonRow(addon, 2545u, "abandon duty", out error);
 	}
 
-	public unsafe static bool TryGetConfirmationPromptText(AtkUnitBase* addon, out string prompt, out string error)
+	public unsafe static bool TryGetConfirmationPromptText(AtkUnitBase* addon, out string prompt, out string error, bool plainText = false)
 	{
 		prompt = string.Empty;
 		error = string.Empty;
@@ -329,7 +331,7 @@ public sealed class DeepDungeonUi
 				error = "confirmation prompt node is unavailable";
 				return false;
 			}
-			prompt = promptText->NodeText.ToString();
+			prompt = plainText ? promptText->NodeText.ExtractText() : promptText->NodeText.ToString();
 			return true;
 		}
 		catch (Exception ex)
@@ -493,14 +495,21 @@ public sealed class DeepDungeonUi
 			{
 				return ReportSaveReadFailure(addon, $"list-count={itemCount}", out error);
 			}
-			string text = Service.DataManager.GetExcelSheet<Addon>()?.GetRow(10404u).Text.ExtractText();
+			var excelSheet = Service.DataManager.GetExcelSheet<Addon>();
+			string text = excelSheet?.GetRowOrDefault(10404u)?.Text.ExtractText();
 			if (string.IsNullOrWhiteSpace(text))
 			{
 				return ReportSaveReadFailure(addon, "empty-label-unavailable", out error);
 			}
-			ExcelSheet<Addon> excelSheet = Service.DataManager.GetExcelSheet<Addon>();
-			string failedLabel = excelSheet?.GetRow(10499u).Text.ExtractText().Trim();
-			string completedLabel = excelSheet?.GetRow(10497u).Text.ExtractText().Trim();
+			// Older clients lack these optional result strings. Never infer an empty
+			// slot from a missing label; keep the renderer and disabled-state checks.
+			string failedLabel = excelSheet?.GetRowOrDefault(10499u)?.Text.ExtractText().Trim();
+			string completedLabel = excelSheet?.GetRowOrDefault(10497u)?.Text.ExtractText().Trim();
+			if (!_reportedMissingSaveLabels && (string.IsNullOrWhiteSpace(failedLabel) || string.IsNullOrWhiteSpace(completedLabel)))
+			{
+				_reportedMissingSaveLabels = true;
+				Service.Log.Info($"[DeepDungeonUi.SaveRead] optional Addon labels: 10499={!string.IsNullOrWhiteSpace(failedLabel)} 10497={!string.IsNullOrWhiteSpace(completedLabel)}; checking native slot state");
+			}
 			List<SaveSlotSnapshot> list = new List<SaveSlotSnapshot>(itemCount);
 			for (int j = 0; j < itemCount; j++)
 			{

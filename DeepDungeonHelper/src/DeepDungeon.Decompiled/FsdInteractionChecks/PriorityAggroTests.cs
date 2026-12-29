@@ -218,6 +218,25 @@ public sealed unsafe class PriorityAggroTests
 		Assert.Null(PriorityAggroTargeting.PickFromHaters(3, 93, &list, objects, out _)); // regular selection takes over
 	}
 
+    [Fact]
+    public void Orthos97_avoids_drone_on_item_ban_but_responds_to_live_aggro()
+    {
+        var drone = Mob(12223,300);
+        var other = Mob(12233,100);
+        var table = Objects(drone,other);
+        bool Excluded(IBattleChara mob) => MobPullPolicy.AvoidUnhealableDrone(3,97,mob.NameId,true);
+        ((Fake)drone).InCombat=false;
+        ((Fake)other).InCombat=false;
+        Assert.Same(other,EnemyChaseHelper.PickQuotaFallback(new[]{drone,other},Vector3.Zero,Excluded,_=>true,0));
+        Hater list = default;
+        list.Haters[0].EntityId=1;
+        list.HaterCount=1;
+        Assert.Null(PriorityAggroTargeting.PickFromHaters(3,97,&list,table,out _));
+        ((Fake)drone).InCombat=true;
+        Assert.Same(drone,PriorityAggroTargeting.PickFromHaters(3,97,&list,table,out var threat));
+        Assert.Equal(AggroThreat.Lethal,threat);
+    }
+
 	[Fact]
 	public void Floor74_wolf_cannot_interrupt_a_fight_until_engaged_and_on_own_enmity_list()
 	{
@@ -370,6 +389,36 @@ public sealed unsafe class PriorityAggroTests
         Assert.False(ctx.MayAttackClearingTarget(first,false,true));
     }
 
+    [Theory]
+    [InlineData(12227, 98)]
+    [InlineData(12230, 94)]
+    public void Blast_escape_can_keep_attacking_without_pulling_the_caster(uint caster, int floor)
+    {
+        var neutral = Mob(caster, 1);
+        var ordinary = Mob(1, 500);
+        var lethal = Mob(floor == 98 ? 12226u : 12224u, 600);
+        var table = Objects(neutral, ordinary, lethal);
+        Hater list = default;
+        list.HaterCount = 1;
+        list.Haters[0].EntityId = 2;
+        // The normal provider must still do its own selection outside an escape.
+        Assert.Null(PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _));
+        Assert.Same(ordinary, PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _, includeOrdinary: true));
+        list.HaterCount = 2;
+        list.Haters[1].EntityId = 3;
+        Assert.Same(lethal, PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _, includeOrdinary: true));
+        Assert.Same(ordinary, PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _,
+            actor => actor != lethal, includeOrdinary: true));
+        ((Fake)lethal).InCombat = false;
+        Assert.Same(ordinary, PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _, includeOrdinary: true));
+        ((Fake)ordinary).Dead = true;
+        Assert.Null(PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _, includeOrdinary: true));
+        ((Fake)ordinary).Dead = false;
+        ((Fake)ordinary).Position = new Vector3(30, 0, 0);
+        Assert.Null(PriorityAggroTargeting.PickFromHaters(3, floor, &list, table, out _,
+            attackFrom: Vector3.Zero, range: 25, includeOrdinary: true));
+    }
+
     public class Fake : DispatchProxy
 	{
 		public readonly Dictionary<uint, IBattleNpc> Actors = new();
@@ -389,6 +438,7 @@ public sealed unsafe class PriorityAggroTests
 			"get_IsDead" => Dead,
 			"get_IsTargetable" => Targetable,
 			"get_Position" => Position,
+            "get_HitboxRadius" => 0f,
 			"get_GameObjectId" => (ulong)NameId,
 			_ => throw new NotSupportedException(method?.Name)
 		};

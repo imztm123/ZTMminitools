@@ -83,14 +83,9 @@ internal partial class FsdEngine
 
 	private void DrawIcon(uint icon)
 	{
-		var size = new Vector2(ImGui.GetFrameHeight());
-		var image = GetIconTexture(icon);
-		if (image != null && image.TryGetWrap(out var texture, out _) && texture != null)
-		{
-			var p = ImGui.GetCursorScreenPos();
-			ImGui.GetWindowDrawList().AddImage(texture.Handle, p, p + size, Vector2.Zero, Vector2.One, ImGui.GetColorU32(Vector4.One));
-		}
-		ImGui.Dummy(size);
+		float size = ImGui.GetFrameHeight();
+		PaintIcon(icon, ImGui.GetCursorScreenPos(), size);
+		ImGui.Dummy(new Vector2(size));
 		ImGui.SameLine();
 	}
 
@@ -99,7 +94,7 @@ internal partial class FsdEngine
 		float start = ImGui.GetCursorPosX();
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextUnformatted(name);
-		ImGui.SameLine(start + Em * (L10n.English ? 8.5f : 6.6f));
+		ImGui.SameLine(start + Math.Max(Em * (L10n.English ? 7.6f : 6f), ImGui.CalcTextSize(name).X + Em * .6f));
 		DrawIcon(icon);
 		ImGui.SetNextItemWidth(-Em);
 	}
@@ -167,6 +162,11 @@ internal partial class FsdEngine
 		void CenterLine(string text, bool emphasize = false)
 		{
 			var size = ImGui.CalcTextSize(text);
+			if (size.X > width)
+			{
+				WrapColor(emphasize ? Gold : Ivory,text);
+				return;
+			}
 			float margin = MathF.Max(0, (width - size.X) * .5f);
 			ImGui.SetCursorPosX(left + margin);
 			var pos = ImGui.GetCursorScreenPos();
@@ -197,7 +197,7 @@ internal partial class FsdEngine
 	private void DrawGuideHelp()
 	{
 		Section(L10n.Text("深宫引路人", "Deep Dungeon Helper"));
-		DrawIcon(21);
+		DrawIcon(GuideIcons.Guide);
 		ImGui.TextWrapped(L10n.Text("深层迷宫之中，机遇与危险往往只有一步之遥。无论是寻找埋藏的宝藏、强化聚魔装备，还是挑战「死灵术士」，深宫引路人都将为你的探索之旅提供帮助。", "Hunt for the Accursed Hoard, strengthen your aetherpool gear or take on the Necromancer challenge with Deep Dungeon Helper."));
 		float qqIndent = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
 		ImGui.Indent(qqIndent);
@@ -223,7 +223,7 @@ internal partial class FsdEngine
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
-			ImGui.TextWrapped(L10n.Text("欢迎加入 Discord，约队爬塔、交流攻略、反馈问题。  ", "Join us on Discord for parties, guides and support.  ") + DiscordInvite);
+			ImGui.TextWrapped(L10n.Text("加入 Discord，自查常见问题、发帖求助、获取或分享预设。  ", "Join Discord to troubleshoot common issues, ask for help and share presets.  ") + DiscordInvite);
 			ImGui.TableSetColumnIndex(1);
 			if (ImGui.SmallButton(L10n.Text("加入 Discord##ddhDiscord", "Join Discord##ddhDiscord")))
 			{
@@ -249,6 +249,8 @@ internal partial class FsdEngine
 		ImGui.PopTextWrapPos();
 		Section(L10n.Text("探索配套", "Companion plugins"));
 		DrawCompanions(false);
+		if (Bevel("##reviewStartup", L10n.Text("查看审查报告", "Review setup"), ImGui.GetContentRegionAvail().X))
+			RequestStartupReport();
 		if (ImGui.CollapsingHeader(L10n.Text("开源与协议##fsdOpenSourceLicense", "Source and license##fsdOpenSourceLicense")))
 		{
 			ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);

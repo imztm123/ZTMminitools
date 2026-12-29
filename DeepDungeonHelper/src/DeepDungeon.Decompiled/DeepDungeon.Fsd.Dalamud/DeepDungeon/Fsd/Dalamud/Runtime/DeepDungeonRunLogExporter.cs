@@ -11,81 +11,106 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
 internal static class DeepDungeonRunLogExporter
 {
-	private static readonly TimeSpan RecentWindow = TimeSpan.FromHours(24);
 
-	public static string ExportRecentToSnapshotDirectory(string hostIdentity)
-	{
-		string logDirectory = DeepDungeonRunRecorder.GetLogDirectory();
-		return ExportRecent(logDirectory, ResolveSnapshotDirectory(logDirectory), hostIdentity, DateTime.UtcNow);
-	}
+    internal static readonly TimeSpan RecentWindow = TimeSpan.FromDays(3);
 
-	internal static string ResolveSnapshotDirectory(string logDirectory)
-	{
-		return DeepDungeonRunRecorder.GetIncidentDirectory(logDirectory);
-	}
+    public static string ExportRecentToSnapshotDirectory(string hostIdentity)
+    {
+        string dir=DeepDungeonRunRecorder.GetLogDirectory();
+        return ExportRecent(dir,ResolveSnapshotDirectory(dir),hostIdentity,DateTime.UtcNow);
+    }
 
-	internal static string ExportRecent(string logDirectory, string destinationDirectory, string hostIdentity, DateTime nowUtc)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory, "logDirectory");
-		ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory, "destinationDirectory");
-		ArgumentException.ThrowIfNullOrWhiteSpace(hostIdentity, "hostIdentity");
-		if (!Directory.Exists(logDirectory))
-		{
-			throw new InvalidOperationException("Deep Dungeon run-log directory does not exist.");
-		}
-		Directory.CreateDirectory(destinationDirectory);
-		DateTime cutoffUtc = nowUtc.ToUniversalTime() - RecentWindow;
-		string[] array = Directory.EnumerateFiles(logDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
-			.Where(path3 => File.GetLastWriteTimeUtc(path3) >= cutoffUtc)
-			.OrderByDescending(File.GetLastWriteTimeUtc)
-			.ThenByDescending(path3 => Path.GetFileName(path3), StringComparer.Ordinal)
-			.Take(2)
-			.ToArray();
-		string incidentDirectory = Path.Combine(logDirectory, "Incidents");
-		string[] incidentFiles = (Directory.Exists(incidentDirectory)
-			? Directory.EnumerateFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
-				.Where(path3 => File.GetLastWriteTimeUtc(path3) >= cutoffUtc)
-				.OrderByDescending(File.GetLastWriteTimeUtc)
-				.Take(5)
-				.ToArray()
-			: Array.Empty<string>());
-		if (array.Length == 0 && incidentFiles.Length == 0)
-		{
-			throw new InvalidOperationException("No Deep Dungeon run logs from the last three days were found.");
-		}
-		string value = hostIdentity.Split('.', 2)[0];
-		string path = $"{SanitizeFileSegment(value)}-运行日志-{DateTime.Now:yyyyMMdd-HHmmssfff}.zip";
-		string text = Path.Combine(destinationDirectory, path);
-		try
-		{
-			using FileStream stream = new FileStream(text, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-			using ZipArchive zipArchive = new ZipArchive(stream, ZipArchiveMode.Create);
-			string[] array2 = array;
-			foreach (string path2 in array2)
-			{
-				using Stream destination = zipArchive.CreateEntry(Path.GetFileName(path2), CompressionLevel.Optimal).Open();
-				using FileStream fileStream = new FileStream(path2, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-				fileStream.CopyTo(destination);
-			}
-			string[] array3 = incidentFiles;
-			foreach (string path4 in array3)
-			{
-				using Stream destination2 = zipArchive.CreateEntry("Incidents/" + Path.GetFileName(path4), CompressionLevel.Optimal).Open();
-				using FileStream fileStream2 = new FileStream(path4, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-				fileStream2.CopyTo(destination2);
-			}
-			DeepDungeonRunRecorder.RetainIncidentExportPackages(destinationDirectory, 3);
-			return text;
-		}
-		catch
-		{
-			if (File.Exists(text))
-			{
-				File.Delete(text);
-			}
-			throw;
-		}
-	}
+    internal static string ResolveSnapshotDirectory(string logDirectory) =>
+        DeepDungeonRunRecorder.GetIncidentDirectory(logDirectory);
+
+    internal static string ExportRecent(string logDirectory,string destinationDirectory,string hostIdentity,DateTime nowUtc)
+        => Export(logDirectory,destinationDirectory,hostIdentity,nowUtc,null);
+
+    internal static string Export(string logDirectory,string destinationDirectory,string hostIdentity,DateTime nowUtc,string? selected)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostIdentity);
+        if (!Directory.Exists(logDirectory)) throw new DirectoryNotFoundException("DDH");
+        lock (RunLogArchive.Sync)
+        {
+            var cutoff=nowUtc.ToUniversalTime()-RecentWindow;
+            var logs=RunLogArchive.List(logDirectory)
+                .Where(file=>selected==null ? file.LastWriteTimeUtc>=cutoff :
+                    string.Equals(RunLogArchive.RawName(file.Name),selected,StringComparison.OrdinalIgnoreCase))
+                .Take(selected==null?2:1).ToArray();
+            var incidents=new DirectoryInfo(ResolveSnapshotDirectory(logDirectory));
+            FileInfo[] snapshots=selected==null && incidents.Exists
+                ? incidents.EnumerateFiles("*.jsonl").Where(i=>DeepDungeonRunRecorder.IsIncidentName(i.Name) &&
+                    i.LastWriteTimeUtc>=cutoff && i.Length>0 && !i.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    .OrderByDescending(i=>i.LastWriteTimeUtc).Take(5).ToArray() : [];
+            if (logs.Length==0 && snapshots.Length==0) throw new FileNotFoundException("No matching DDH logs.");
+            Directory.CreateDirectory(destinationDirectory);
+            string prefix=SanitizeFileSegment(hostIdentity.Split('.',2)[0]);
+            string output=Path.Combine(destinationDirectory,$"{prefix}-运行日志-{DateTime.Now:yyyyMMdd-HHmmssfff}.zip");
+            string staging=output+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                using (var stream = new FileStream(staging,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using (var zip = new ZipArchive(stream,ZipArchiveMode.Create))
+                {
+                    foreach (var log in logs)
+                    {
+                        string name=RunLogArchive.RawName(log.Name);
+                        Add(zip,log,name);
+                        var summary=new FileInfo(RunLogArchive.SummaryPath(log.FullName));
+                        if (summary.Exists && summary.Length>0 && !summary.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                            Add(zip,summary,"Items/"+Path.GetFileNameWithoutExtension(name)+".txt");
+                    }
+                    foreach (var item in snapshots) Add(zip,item,"Incidents/"+item.Name);
+                }
+                if (File.Exists(output)) output=Path.ChangeExtension(output,null)+"-"+Guid.NewGuid().ToString("N")+".zip";
+                File.Move(staging,output);
+                return output;
+            }
+            finally { if (File.Exists(staging)) File.Delete(staging); }
+        }
+    }
+
+    private static void Add(ZipArchive zip,FileInfo file,string name)
+    {
+        using var source = new FileStream(file.FullName,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+        using var target = zip.CreateEntry(name,CompressionLevel.Optimal).Open();
+        if (file.Extension==".gz")
+        {
+            using var gzip=new GZipStream(source,CompressionMode.Decompress,true);
+            gzip.CopyTo(target);
+            return;
+        }
+        // Do not chase the active recorder forever. Limit the copy to the
+        // file length seen on open and omit any partial final JSON line.
+        long length=source.Length;
+        byte[] buffer=new byte[65536];
+        if (name.EndsWith(".jsonl",StringComparison.OrdinalIgnoreCase) && length>0)
+        {
+            source.Position=length-1;
+            if (source.ReadByte() is not (10 or 13 or 125))
+            {
+                while (length>0)
+                {
+                    int bytes=(int)Math.Min(buffer.Length,length);
+                    source.Position=length-bytes;
+                    source.ReadExactly(buffer,0,bytes);
+                    int last=Array.LastIndexOf(buffer,(byte)10,bytes-1,bytes);
+                    length-=bytes;
+                    if (last>=0) { length+=last+1; break; }
+                }
+            }
+            source.Position=0;
+        }
+        while(length>0)
+        {
+            int n=(int)Math.Min(length,buffer.Length);
+            source.ReadExactly(buffer,0,n);
+            target.Write(buffer,0,n);
+            length-=n;
+        }
+    }
 
 	private static string SanitizeFileSegment(string value)
 	{

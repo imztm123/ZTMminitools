@@ -6,6 +6,8 @@
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Core;
@@ -29,7 +31,7 @@ internal partial class FsdEngine
 		int currentItem = Array.IndexOf(dungeonIds, farming.DungeonId);
 		if (currentItem < 0) ImGui.TextWrapped(PtUnavailable);
 		ImGui.BeginDisabled(running);
-		DrawField(L10n.Text("探索地宫", "Dungeon"), 7);
+		DrawField(L10n.Text("探索地宫", "Dungeon"), GuideIcons.Dungeon);
 		if (ImGui.Combo("##fsdDungeon", ref currentItem, labels, labels.Length))
 		{
 			FarmingSettings farmingSettings = farming;
@@ -71,7 +73,7 @@ internal partial class FsdEngine
 		}
 		FarmingMode farmingMode = farming.Mode;
 		ImGui.BeginDisabled(running);
-		DrawField(L10n.Text("探索模式", "Mode"), 7);
+		DrawField(L10n.Text("探索模式", "Mode"), GuideIcons.Mode);
 		if (ImGui.Combo("##fsdMode", ref currentModeIndex, availableLabels, availableLabels.Length) & !running)
 		{
 			farmingMode = farming.Mode = availableModes[currentModeIndex];
@@ -95,7 +97,7 @@ internal partial class FsdEngine
 		{
 			bool summit = farmingMode == FarmingMode.DeepProgression;
 			int role = (int)farming.PartyFor(farmingMode).Role;
-			DrawField(L10n.Text("队伍职责", "Party role"), 7);
+			DrawField(L10n.Text("队伍职责", "Party role"), GuideIcons.Role);
 			string[] roles = [L10n.Text("队长", "Leader"), L10n.Text("队员", "Member")];
 			if (ImGui.Combo("##teamRole", ref role, roles, roles.Length))
 			{
@@ -115,7 +117,7 @@ internal partial class FsdEngine
 					if (farming.DungeonId == 4u)
 					{
 						int currentItem3 = _fsfScenarioIndex;
-						DrawField(L10n.Text("起始层段", "Start floor"), 102);
+						DrawField(L10n.Text("起始层段", "Start floor"), GuideIcons.Floor);
 						if (ImGui.Combo("##fsdFloorset", ref currentItem3, HoardFloorsetLabels, HoardFloorsetLabels.Length))
 						{
 							_fsfScenarioIndex = currentItem3;
@@ -145,7 +147,7 @@ internal partial class FsdEngine
 								currentHoardIndex = i;
 							}
 						}
-						DrawField(L10n.Text("起始层段", "Start floor"), 102);
+						DrawField(L10n.Text("起始层段", "Start floor"), GuideIcons.Floor);
 						if (ImGui.Combo("##fsdHoardEntry", ref currentHoardIndex, hoardEntryLabels, hoardEntryLabels.Length))
 						{
 							farming.HoardStartFloor = hoardEntries[currentHoardIndex];
@@ -173,10 +175,20 @@ internal partial class FsdEngine
 			case FarmingMode.DeepProgression:
 				{
 					if (farming.TeamEnabled) break;
+					if (_ddHost?.ActiveFarming?.Session is { Plan.IsSavedClimb: true } climb)
+					{
+						int current = _currentDeepDungeonState.IsInDuty ? _currentDeepDungeonState.Floor : climb.NextFloor;
+						string slot = climb.OwnedSlot < 0 ? L10n.Text("按层数匹配", "Match by floor")
+							: L10n.Text($"存档 {climb.OwnedSlot + 1}", $"Save {climb.OwnedSlot + 1}");
+						ImGui.TextWrapped(L10n.Text($"接手登顶中 · {slot} · 第 {current} 层 → 第 {climb.Plan.MaxFloor} 层 · 保留原档",
+							$"Climbing from save · {slot} · F{current} → F{climb.Plan.MaxFloor} · Save preserved"));
+						break;
+					}
 					if (farming.IsRush(farmingMode))
 					{
 						ImGui.TextWrapped((L10n.English ? $"Start a new save on floor {FarmingPlan.SummitEntry(farming.DungeonId)} and climb to {(farming.DungeonId == 1 ? 200 : 100)} for the guaranteed reward. Each clear counts as one loop." : L10n.Chinese($"从最高入口第 {FarmingPlan.SummitEntry(farming.DungeonId)} 层新建存档，连续攻略至第 {(farming.DungeonId == 1 ? 200 : 100)} 层，刷取登顶保底奖励。每次登顶计一轮，按循环设置重开。")));
 						ImGui.TextWrapped(L10n.Text("沿用死灵术士的战斗策略。请先解锁最高入口并留出空存档槽。", "Uses solo climb combat. Unlock the highest entrance and leave a save slot free."));
+						DrawSavedClimbButton(besideEmergency: false);
 						break;
 					}
 					ImGui.TextWrapped(L10n.Text("尽量选择范围技能少的职业，并在 ACR 中关闭所有 AOE 技能，避免误拉其他怪物。", "Choose a job with few area attacks and disable all AoE skills in your rotation plugin to avoid extra pulls."));
@@ -186,14 +198,18 @@ internal partial class FsdEngine
 						ImGui.TextWrapped(L10n.Text("请同时开启「自动偏移」和「灵活动态偏移」。正统优雷卡地图较为特殊，建议探索期间有人值守。", "Enable both Auto Offset and Dynamic Offset. Eureka Orthos has unusual terrain. Stay nearby to supervise the run."));
 					if (farming.DungeonId == 1) ImGui.TextWrapped(L10n.Text("默认只开金宝箱，如需强化可在「寻宝」页开启银宝箱。", "Gold chests only by default. Enable silver chests under Loot to raise aetherpool."));
 					bool emergencyEnabled = farming.DeepProgressionEmergencyTakeoverEnabled;
-					if (ImGui.Checkbox(L10n.Text("紧急接手模式（接管当前副本内手打/掉线存档）", "Take over the current duty after manual play or a disconnect"), ref emergencyEnabled))
+					if (ImGui.Checkbox(L10n.Text("紧急接手（仅打本组）", "Take over this set only"), ref emergencyEnabled))
 					{
 						farming.DeepProgressionEmergencyTakeoverEnabled = emergencyEnabled;
 						_configuration.Save();
 						ClearStalePauseFeedback();
 					}
+					DrawSavedClimbButton(besideEmergency: true);
 					if (farming.DeepProgressionEmergencyTakeoverEnabled)
 					{
+                        if (_configuration.Strategies is { Smart: false, Rules.Count: 0, Saved.Count: > 0 })
+                            ImGui.TextWrapped(L10n.Text("紧急接手将按默认道具策略运行。当前自定义规则为 0 条，请在「辅助 → 预设管理与分享」中应用预设。",
+                                "Takeover will use default item behavior. No custom rules are active. Apply a preset under Assist → Manage and share presets."));
 						if (_currentInDeepDungeon && _currentDeepDungeonState.IsValid && _currentDeepDungeonState.IsInDuty && _currentDeepDungeonState.Floor > 0)
 						{
 							string liveDungeonName = _currentDeepDungeonState.DungeonId switch
@@ -232,7 +248,7 @@ internal partial class FsdEngine
 							currentEntryIndex = i;
 						}
 					}
-					DrawField(L10n.Text("起始层段", "Start floor"), 102);
+					DrawField(L10n.Text("起始层段", "Start floor"), GuideIcons.Floor);
 					if (ImGui.Combo("##fsdSpeedEntry", ref currentEntryIndex, entryLabels, entryLabels.Length))
 					{
 						farming.SpeedLevelingStartFloor = entries[currentEntryIndex];
@@ -251,7 +267,7 @@ internal partial class FsdEngine
 					{
 						int roleIndex = (int)farming.SpeedLevelingFixedPartyRole;
 						string[] roleLabels = new[] { L10n.Text("队长", "Leader"), L10n.Text("队员", "Member") };
-						DrawField(L10n.Text("固定队身份", "Role"), 102);
+						DrawField(L10n.Text("队伍职责", "Party role"), GuideIcons.Role);
 						if (ImGui.Combo("##fsdFixedPartyRole", ref roleIndex, roleLabels, roleLabels.Length))
 						{
 							farming.SpeedLevelingFixedPartyRole = (FixedPartyRole)roleIndex;
@@ -289,7 +305,7 @@ internal partial class FsdEngine
 		RunHost? ddHost2 = _ddHost;
 		int data = ((ddHost2 != null && ddHost2.FsdActive) ? _ddHost.TargetLoops : preferences.Cycles);
 		bool flag = ImGui.Checkbox(L10n.Text("无限循环##fsf_inf", "Unlimited##fsf_inf"), ref v);
-		if (ImGui.GetContentRegionAvail().X >= 27 * Em) ImGui.SameLine(ImGui.GetCursorPosX() + Em * 10f);
+		if (ImGui.GetContentRegionAvail().X >= 26 * Em) ImGui.SameLine(ImGui.GetCursorPosX()+Math.Max(10*Em,ImGui.GetItemRectSize().X+Em));
 		ImGui.BeginDisabled(v);
 		ImGui.SetNextItemWidth(Em * 10f);
 		bool num = flag | ImGui.InputInt(L10n.Text("循环次数##fsf_loops", "Loops##fsf_loops"), ref data);
@@ -313,16 +329,18 @@ internal partial class FsdEngine
 		FarmingMode farmingMode = _configuration.Farming.Mode;
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		ImGui.BeginDisabled(ProgressionPauseLocked);
-		if (!_configuration.Farming.TeamEnabled || farmingMode != FarmingMode.DeepProgression)
+		if ((!_configuration.Farming.TeamEnabled || farmingMode != FarmingMode.DeepProgression)
+			&& _ddHost?.ActiveFarming?.Session.Plan.IsSavedClimb != true && _checkpoint?.Plan.IsSavedClimb != true)
 			DrawCycleOptions(preferences);
 		ImGui.EndDisabled();
 		ImGui.Spacing();
 		ImGui.Separator();
-		ImGui.Spacing();
 		string folderLabel = L10n.Text("打开快照目录", "Snapshots");
 		float spacing = ImGui.GetStyle().ItemSpacing.X;
 		float folderW = ImGui.CalcTextSize(folderLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
-		float w = (ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
+		bool stackActions=ImGui.GetContentRegionAvail().X<folderW+spacing*3+Em*(L10n.English?22:18);
+		float w = stackActions ? (ImGui.GetContentRegionAvail().X-spacing)*.5f :
+			(ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
 		bool active = _ddHost?.FsdActive ?? false;
 		bool emergencyTakeoverMode = !_configuration.Farming.TeamEnabled && !_configuration.Farming.IsRush(farmingMode) && farmingMode == FarmingMode.DeepProgression && _configuration.Farming.DeepProgressionEmergencyTakeoverEnabled && !ProgressionPauseLocked;
 		string palantirBlock = GetPalantirStartupBlockMessage();
@@ -360,24 +378,17 @@ internal partial class FsdEngine
 		}
 		ImGui.EndDisabled();
 		DrawStopWarning();
+		if (!stackActions) ImGui.SameLine();
+		PollRunExport();
+        ImGui.BeginDisabled(_runExport!=null);
+        if (Bevel("##fsf_export_logs_top",_runExport==null ? L10n.Text("导出日志","Export logs") : L10n.Text("正在打包","Packing"),w))
+            BeginRunExport(null);
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(L10n.Text("打包近 3 天最新 2 份运行日志和 5 份异常快照。道具决策说明在 ZIP 的 Items 目录。","Last 2 runs and 5 incident snapshots in 3 days. Item explanations are in Items/ when available."));
 		ImGui.SameLine();
-		if (Bevel("##fsf_export_logs_top", L10n.Text("导出日志", "Export logs"), w))
-		{
-			try
-			{
-				string text = DeepDungeonRunLogExporter.ExportRecentToSnapshotDirectory(_hostIdentity);
-				_runLogExportNotice = L10n.Text("日志置于 ", "Logs in ") + text.Replace('\\', '/');
-				_runLogExportFailed = false;
-			}
-			catch (Exception value2)
-			{
-				_runLogExportNotice = L10n.Text("最近三天没有可导出的运行日志", "No run logs in the last three days");
-				_runLogExportFailed = true;
-				Service.Log.Error($"[FsdEngine] Run-log export failed: {value2}");
-			}
-		}
-		ImGui.SameLine();
-		if (ImGui.SmallButton(folderLabel + "##fsf_open_incidents"))
+		bool openFolder=stackActions ? Bevel("##fsf_open_incidents",folderLabel,w) : ImGui.SmallButton(folderLabel + "##fsf_open_incidents");
+		if (openFolder)
 		{
 			OpenIncidentSnapshotDirectory();
 		}
@@ -403,6 +414,8 @@ internal partial class FsdEngine
 			}
 			ImGui.EndDisabled();
 		}
+        if ((live!=null || CanRequestProgressionPause) && ImGui.GetContentRegionAvail().X>Em*27) ImGui.SameLine();
+        DrawRunLogHistory();
 		if (live != null)
 		{
 			string exportStatus = live.ExportStatus;
@@ -437,7 +450,7 @@ internal partial class FsdEngine
 			}
 			else
 			{
-				ImGui.TextDisabled(_runLogExportNotice);
+                ImGui.TextWrapped(_runLogExportNotice);
 			}
 		}
 		if (!string.IsNullOrEmpty(_incidentDirectoryNotice))
@@ -527,18 +540,26 @@ internal partial class FsdEngine
 					ImGui.TextWrapped(ddHost.CurrentStatus);
 				}
 			}
-			ImU8String text = new ImU8String(6, 2);
-			text.AppendLiteral(L10n.Text("完成循环：", "Loops "));
-			text.AppendFormatted(_ddHost.CompletedLoops);
-			text.AppendLiteral("/");
-			text.AppendFormatted(_ddHost.Infinite ? "∞" : ((object)_ddHost.TargetLoops));
-			ImGui.TextDisabled(text);
-			if (farmingMode == FarmingMode.DeepProgression || farmingMode == FarmingMode.SpeedLeveling || farmingMode == FarmingMode.Hoard)
+			if (_ddHost.ActiveFarming?.Session.Plan.IsSavedClimb == true)
 			{
-				ImU8String text2 = new ImU8String(5, 1);
-				text2.AppendLiteral(L10n.Text("失败重试：", "Retries "));
-				text2.AppendFormatted(_ddHost.FarmingFailures);
-				ImGui.TextDisabled(text2);
+				if (!inDungeon && !ProgressionPauseLocked && !string.IsNullOrEmpty(_ddHost.CurrentStatus))
+					ImGui.TextWrapped(_ddHost.CurrentStatus);
+			}
+			else
+			{
+				ImU8String text = new ImU8String(6, 2);
+				text.AppendLiteral(L10n.Text("完成循环：", "Loops "));
+				text.AppendFormatted(_ddHost.CompletedLoops);
+				text.AppendLiteral("/");
+				text.AppendFormatted(_ddHost.Infinite ? "∞" : ((object)_ddHost.TargetLoops));
+				ImGui.TextDisabled(text);
+				if (farmingMode == FarmingMode.DeepProgression || farmingMode == FarmingMode.SpeedLeveling || farmingMode == FarmingMode.Hoard)
+				{
+					ImU8String text2 = new ImU8String(5, 1);
+					text2.AppendLiteral(L10n.Text("失败重试：", "Retries "));
+					text2.AppendFormatted(_ddHost.FarmingFailures);
+					ImGui.TextDisabled(text2);
+				}
 			}
 			if (farmingMode == FarmingMode.HoardDiscovery)
 			{
@@ -634,6 +655,78 @@ internal partial class FsdEngine
 
 	private string _incidentDirectoryNotice;
 
+    private Task<string>? _runExport;
+    private FileInfo[]? _runHistory;
+    private void BeginRunExport(string? selected)
+    {
+        if (_runExport!=null) return;
+        string dir=DeepDungeonRunRecorder.GetLogDirectory();
+        string host=_hostIdentity;
+        _runLogExportNotice=L10n.Text("正在后台打包日志…","Packaging logs in the background…");
+        _runLogExportFailed=false;
+        _runExport=Task.Run(()=>DeepDungeonRunLogExporter.Export(dir,
+            DeepDungeonRunLogExporter.ResolveSnapshotDirectory(dir),host,DateTime.UtcNow,selected));
+    }
+
+    private void PollRunExport()
+    {
+        if (_runExport is not {IsCompleted:true} result) return;
+        _runExport=null;
+        try
+        {
+            _runLogExportNotice=L10n.Text("日志置于 ","Logs in ")+result.GetAwaiter().GetResult().Replace('\\','/');
+            _runLogExportFailed=false;
+        }
+        catch(Exception error)
+        {
+            _runLogExportFailed=true;
+            _runLogExportNotice=error is FileNotFoundException or DirectoryNotFoundException ?
+                L10n.Text("未找到对应日志，请在「历史日志」里选择其他记录。","No matching log. Try another run in History.") :
+                L10n.Text("打包失败，请检查磁盘空间及文件权限。","Export failed. Check disk space and permissions.");
+            Service.Log.Error($"[DDH] Log export: {error}");
+        }
+    }
+
+    private void DrawRunLogHistory()
+    {
+        ImGui.SetNextItemWidth(Math.Min(Em*18,ImGui.GetContentRegionAvail().X));
+        bool open=ImGui.BeginCombo("##ddhHistoryLogs",L10n.Text("历史日志 · 按时间导出","History · Export a run"),ImGuiComboFlags.HeightLarge);
+        if (!open)
+        {
+            _runHistory=null;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("运行日志保留 7 天，最多 100 份，旧记录自动压缩，容量目标 1 GiB。","Run history: 7 days, 100 runs, 1 GiB target. Older runs are compressed."));
+            return;
+        }
+        try
+        {
+            ImGui.TextColored(Gold,L10n.Text("选一条单独导出 · 本地时间","Select one run · Local time"));
+            try { _runHistory ??= RunLogArchive.List(DeepDungeonRunRecorder.GetLogDirectory()); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+            {
+                ImGui.TextWrapped(L10n.Text("无法读取日志目录","Cannot read log folder"));
+                return;
+            }
+            if (_runHistory.Length==0) ImGui.TextDisabled(L10n.Text("暂无运行日志","No logs yet"));
+            ImGui.BeginDisabled(_runExport!=null);
+            try
+            {
+                foreach (var f in _runHistory)
+                {
+                    var name=RunLogArchive.RawName(f.Name);
+                    DateTime start=DateTime.TryParseExact(name[..15],"yyyyMMdd-HHmmss",
+                        System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal,
+                        out var result) ? result.ToLocalTime() : f.LastWriteTime;
+                    string label=$"{start:MM-dd HH:mm:ss}   {f.Length/1048576.0:F2} MiB"+
+                        (f.Extension==".gz" ? L10n.Text("  已压缩","  archived") : "");
+                    if (ImGui.Selectable(label+"##"+name)) BeginRunExport(name);
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
+                }
+            }
+            finally { ImGui.EndDisabled(); }
+        }
+        finally { ImGui.EndCombo(); }
+    }
+
 	private void OpenIncidentSnapshotDirectory()
 	{
 		if (FsdIncidentDirectory.TryOpen(DeepDungeonRunRecorder.GetIncidentDirectory(), FsdIncidentDirectory.LaunchExplorer, out string error))
@@ -663,7 +756,8 @@ internal partial class FsdEngine
 		float width = ImGui.GetContentRegionAvail().X;
 		Vector2 start = ImGui.GetCursorScreenPos();
 		float rowHeight = Math.Max(ImGui.GetFrameHeight(), Em * 1.25f);
-		float height = rowHeight * 2 + Em * .44f;
+		int cols=width<Em*35 ? 2 : 3;
+		float height = rowHeight * (cols==2?3:2) + Em * .44f;
 		Vector2 end = start + new Vector2(width, height);
 		var draw = ImGui.GetWindowDrawList();
 		draw.AddRectFilled(start, end, ImGui.GetColorU32(StatBackground), Light ? 0 : Em * .35f);
@@ -678,17 +772,17 @@ internal partial class FsdEngine
 		};
 		float left = start.X + Em * .55f;
 		float top = start.Y + Em * .22f;
-		float cellWidth = (width - Em * 1.1f) / 3f;
+		float cellWidth = (width - Em * 1.1f) / cols;
 		for (int i = 0; i < cells.Length; i++)
 		{
-			ImGui.SetCursorScreenPos(new Vector2(left + i % 3 * cellWidth, top + i / 3 * rowHeight));
+			ImGui.SetCursorScreenPos(new Vector2(left + i % cols * cellWidth, top + i / cols * rowHeight));
 			ImGui.AlignTextToFramePadding();
 			ImGui.TextColored(Ivory, cells[i].Label);
 			ImGui.SameLine();
 			ImGui.TextColored(Gold, cells[i].Value);
 		}
-		float buttonY = top + rowHeight + ImGui.GetStyle().FramePadding.Y;
-		ImGui.SetCursorScreenPos(new Vector2(end.X - Em * 10.4f, buttonY));
+		float buttonY = top + (cols==2 ? 2 : 1)*rowHeight + ImGui.GetStyle().FramePadding.Y;
+		ImGui.SetCursorScreenPos(new Vector2(left+(cols-1)*cellWidth,buttonY));
 		if (ImGui.SmallButton(L10n.Text("重置统计##sessionStatsReset", "Reset##sessionStatsReset")))
 		{
 			stats.Reset();

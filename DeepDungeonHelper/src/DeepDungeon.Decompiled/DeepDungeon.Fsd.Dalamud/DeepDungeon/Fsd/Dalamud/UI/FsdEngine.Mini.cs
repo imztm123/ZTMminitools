@@ -75,23 +75,33 @@ internal partial class FsdEngine
         ImGui.TextUnformatted(L10n.Text("怪物重生 ","Respawn ")+p.Respawn);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("按本层已观察时间估算，途中接手可能有偏差。","Estimated from observed time. Joining mid-floor can shift the timer."));
         ImGui.SameLine(); ImGui.TextUnformatted(L10n.Text("  陷阱 ","  Traps ")+p.Traps);
-        ImGui.SameLine(); ImGui.TextColored(p.Open ? Gold : MutedText, L10n.Text("  传送门 ","  Gate ")+p.Passage);
+        ImGui.SameLine(); ImGui.TextColored(p.Open ? SuccessText : WarningText, L10n.Text("  传送门 ","  Gate ")+p.Passage);
         ImGui.SameLine(); ImGui.TextUnformatted(L10n.Text("  仇恨 ","  Aggro ")+p.Aggro);
         ImGui.Separator();
+        float left=ImGui.GetCursorPosX();
+        float column=MathF.Max(Em*7.9f,TextW("000   00:00")+1.5f*Em);
         ImGui.TextColored(Gold,L10n.Text("楼层计时","Floor times"));
-        ImGui.SameLine(Em*18);
+        ImGui.SameLine(left+column*2);
         ImGui.TextColored(Gold,L10n.Text("本层生效","Floor effects"));
         void Clock(int j)
         {
-            if (p.IsCurrent(j)) ImGui.TextColored(Gold,p.TimeAt(j));
+            if (p.IsCurrent(j))
+            {
+                var a=ImGui.GetCursorScreenPos();
+                var z=a+new Vector2(column-Em*.65f,Em);
+                var dl=ImGui.GetWindowDrawList();
+                dl.AddRectFilled(a-new Vector2(1,2),z+new Vector2(1,2),Tone(Gold,.15f));
+                dl.AddRectFilled(z-new Vector2(.35f*Em,.68f*Em),z-new Vector2(.09f*Em,.32f*Em),Tone(Gold));
+                ImGui.TextColored(Gold,p.TimeAt(j));
+            }
             else ImGui.TextUnformatted(p.TimeAt(j));
         }
         for (int i=0;i<6;i++)
         {
-            if (i<5) { Clock(i); ImGui.SameLine(Em*9); Clock(i+5); }
+            if (i<5) { Clock(i); ImGui.SameLine(left+column); Clock(i+5); }
             else ImGui.Dummy(new Vector2(1, ImGui.GetTextLineHeight()));
-            ImGui.SameLine(Em*18);
-            if (p.Enabled(i)) ImGui.TextColored(Gold,"+ "+p.Effects[i]);
+            ImGui.SameLine(left+column*2);
+            if (p.Enabled(i)) ImGui.TextColored(SuccessText,"+ "+p.Effects[i]);
             else ImGui.TextDisabled("– "+p.Effects[i]);
         }
     }
@@ -108,7 +118,7 @@ internal partial class FsdEngine
 		string statsText = FsdMiniPresenter.FormatStats(acquired, skipped);
 
 		ImGui.BeginGroup();
-		DrawMiniIcon(25997u);
+		DrawIcon(DetailedMini ? GuideIcons.Status : GuideIcons.Hoard);
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextColored(Gold, floorText);
 		ImGui.SameLine();
@@ -143,23 +153,5 @@ internal partial class FsdEngine
 			ImGui.SetTooltip(L10n.Text("展开主窗口", "Show main window"));
 		}
         if (DetailedMini && _floorPanel is { } p) DrawPanelRows(p);
-	}
-
-	private void DrawMiniIcon(uint icon)
-	{
-		Vector2 size = new Vector2(ImGui.GetFrameHeight());
-		var image = GetIconTexture(icon);
-		if (image != null && image.TryGetWrap(out var texture, out _) && texture != null)
-		{
-			Vector2 position = ImGui.GetCursorScreenPos();
-			ImGui.GetWindowDrawList().AddImage(texture.Handle, position, position + size, Vector2.Zero, Vector2.One, ImGui.GetColorU32(Vector4.One));
-			ImGui.Dummy(size);
-		}
-		else
-		{
-			ImGui.AlignTextToFramePadding();
-			ImGui.TextColored(Gold, "◆");
-		}
-		ImGui.SameLine();
 	}
 }

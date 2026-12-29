@@ -87,13 +87,16 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 	}
 
-	public string Name => session.Plan.EmergencyTakeover
+	public string Name => session.Plan.IsSavedClimb
+		? L10n.Text($"{DungeonShortLabel(session.Plan.DungeonId)} 从存档接手登顶（{session.NextFloor}–{session.Plan.MaxFloor} 层）",
+			$"Climb from save (F{session.NextFloor}–{session.Plan.MaxFloor})")
+		: session.Plan.EmergencyTakeover
 		? $"{DungeonShortLabel(session.Plan.DungeonId)} 紧急接手 ({session.Plan.StartFloor}–{session.Plan.StopAfterFloor ?? (session.Plan.StartFloor + 9)} 层)"
 		: $"{DungeonShortLabel(session.Plan.DungeonId)} {session.Plan.DisplayName} ({((session.Plan.SaveUse == SaveUse.Prepared) ? session.Source.Description : $"{session.NextFloor} 层")})";
 
 	public bool IsComplete => _complete;
 
-	public bool ShouldLoop => !_aborted && !session.Plan.EmergencyTakeover;
+	public bool ShouldLoop => !_aborted && !session.Plan.EmergencyTakeover && !(session.Plan.IsSavedClimb && CountsAsCycle);
 
 	public bool CountsAsCycle { get; private set; }
 
@@ -321,6 +324,13 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			if (context.Duty.IsInDuty)
 			{
+				if (context.BlockRewardExit && (context.AttemptAborted || context.DutyFailureObserved))
+				{
+					context.StatusLine = L10n.Text("终局奖励尚未核验，已停止并留在副本内，请手动确认。",
+						"Reward unverified. Stopped inside the duty for manual review.");
+					context.StatusIsError = _complete = true;
+					return;
+				}
 				if (context.AttemptAborted)
 				{
 					_aborted = true;
@@ -333,7 +343,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				{
 					if (!context.TryHoldFailedAttempt("攻略失败") && !session.Plan.EmergencyTakeover && (session.Plan.Mode == FarmingMode.DeepProgression || session.Plan.Mode == FarmingMode.SpeedLeveling || session.Plan.Mode == FarmingMode.Hoard) && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 					{
-						_recoverFailure = true;
+						_recoverFailure = !session.Plan.IsSavedClimb;
 						RequestLeave();
 					}
 				}
@@ -353,7 +363,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				return;
 			}
-			if (context.TerminalRewardsRequired && context.DutyCompletionObserved && !context.DutyFailureObserved)
+			if (context.BlockRewardExit)
 			{
 				context.StatusLine = (context.TerminalRoomObserved ? "最终奖励房尚未完成验收；探索已停止，请检查终局奖励纪录。" : "尚未观测到最终奖励房；探索已停止并保留现场，请检查终局物件与奖励。");
 				context.StatusIsError = true;
@@ -435,7 +445,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					return;
 				}
 			}
-			if (decision.DeleteOwnedSave && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
+			if (decision.DeleteOwnedSave && !session.Plan.IsSavedClimb && EurekaOrthosPolicy.AllowsSaveDeletion(session.Plan.DungeonId))
 			{
 				bool skipManualDelete = false;
 				bool reuseOpenedManualSaveList = _memberBound != null;
@@ -510,7 +520,9 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			if (decision.Error.Length > 0)
 			{
-				context.StatusLine = context.AttemptAbortReason + decision.Error + " 探索已停止。";
+				context.StatusLine = session.Plan.IsSavedClimb
+					? context.AttemptAbortReason + L10n.Text("接手登顶未正常通关，已停止并保留原存档。", "Climb stopped before completion. Your save was preserved.")
+					: context.AttemptAbortReason + decision.Error + " 探索已停止。";
 				context.StatusIsError = true;
 			}
 			else
@@ -523,7 +535,11 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				else
 				{
-					text = (decision.CountCycle ? "本轮完成；存档收尾已验证。" : $"本组通关；将接续 {session.NextFloor} 层。");
+					text = session.Plan.IsSavedClimb
+						? decision.CountCycle
+							? L10n.Text("已登顶，保留原存档。", "Summit reached. Save preserved.")
+							: L10n.Text($"本组通关，将从原存档继续第 {session.NextFloor} 层。", $"Set cleared. Continuing the same save at floor {session.NextFloor}.")
+						: (decision.CountCycle ? "本轮完成；存档收尾已验证。" : $"本组通关；将接续 {session.NextFloor} 层。");
 				}
 				statusLine = text;
 			}
@@ -535,7 +551,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private void VerifyPauseSave(RunContext ctx, int nextFloor, Func<SaveSlotSnapshot, string?> persist)
 	{
-		if (session.OwnedSlot < 0)
+		if (session.OwnedSlot < 0 && !session.Plan.IsSavedClimb)
 		{
 			FinishPause(ctx, "无法辨认本任务的存档槽位。", error: true);
 			return;
@@ -556,8 +572,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 		if (_verification == null)
 		{
-			session.Source.ConfigureForEntry(reusable: false, nextFloor, session.OwnedSlot, session.Plan.MaxFloor);
-			_verification = new DungeonEntryController(_dungeon, nextFloor, 0, session.Source, verifyOnly: true);
+			_verification = new DungeonEntryController(_dungeon, nextFloor, 0, session.PrepareSource(nextFloor), verifyOnly: true);
 			_verification.Prepare(ctx);
 		}
 		EntryResult entryResult = _verification.Update();
@@ -588,12 +603,12 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		ctx.RecordDiagnostic?.Invoke(error ? "farming-pause-failed" : "farming-pause-complete", new
 		{
 			floor = _entryFloor,
-			slot = session.OwnedSlot,
+			slot = session.Source.Pinned?.Index ?? session.OwnedSlot,
 			status = status
 		});
 	}
 
-	private static bool RejectTeam(RunContext ctx, string message)
+	private static bool RejectEntry(RunContext ctx, string message)
 	{
 		ctx.StatusIsError = true;
 		ctx.StatusLine = message;
@@ -604,25 +619,25 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 	{
 		if (_manualSaveOpener.TryReadSlots(ctx, _dungeon, out slots, out var status, out bool timedOut)) return true;
 		ctx.StatusLine = status;
-		if (timedOut) RejectTeam(ctx, "无法核对队员存档，停止并保留存档。");
+		if (timedOut) RejectEntry(ctx, "无法核对队员存档，停止并保留存档。");
 		return false;
 	}
 
 	private bool PrepareMember(RunContext ctx)
 	{
 		if (ctx.Duty.StateReadFailed || ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning) return false;
-		if (ctx.Duty.IsInDuty) return RejectTeam(ctx, "未核对队员存档，已停止。");
+		if (ctx.Duty.IsInDuty) return RejectEntry(ctx, "未核对队员存档，已停止。");
 		if (!ReadMemberSlots(ctx, out var slots)) return false;
 		_manualSaveOpener.CloseOpenedWindows();
 		if (session.OwnedSlot >= 0)
 		{
-			if (!session.PrepareSource().Observe(slots, out _, out var reason)) return RejectTeam(ctx, reason);
+			if (!session.PrepareSource().Observe(slots, out _, out var reason)) return RejectEntry(ctx, reason);
 		}
 		else
 		{
 			foreach (var slot in slots)
 				if (slot.Empty && slot.Index is 0 or 1) _emptyBefore.Add(slot.Index);
-			if (_emptyBefore.Count == 0) return RejectTeam(ctx, "队员没有空闲存档槽位。");
+			if (_emptyBefore.Count == 0) return RejectEntry(ctx, "队员没有空闲存档槽位。");
 		}
 		return _memberPrepared = true;
 	}
@@ -641,18 +656,33 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			return true;
 		}
 		_manualSaveOpener.CloseOpenedWindows();
-		return RejectTeam(ctx, "无法唯一确认本轮队员存档，停止并保留全部存档。");
+		return RejectEntry(ctx, "无法唯一确认本轮队员存档，停止并保留全部存档。");
 	}
 
 	private bool TryEnterDuty(RunContext ctx)
 	{
+		if (session.Plan.IsSavedClimb)
+		{
+			// During a zone change ContentId may temporarily read as zero.
+			// Do not inspect a save or report a character change until ready.
+			if (ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning || ctx.Duty.StateReadFailed ||
+				Service.LocalPlayer == null || Service.PlayerState.ContentId == 0)
+			{
+				ctx.StatusLine = L10n.Text("等待角色与楼层载入。", "Waiting for character and floor data.");
+				return false;
+			}
+			if (!ctx.Duty.IsInDuty && Service.PartyList.Length > 1)
+				return RejectEntry(ctx, L10n.Text("当前已组队，单人接手登顶已停止，保留原档。", "A party was formed. Solo climb stopped. Save preserved."));
+		}
 		ulong? resumeCharacter = session.ResumeCharacter;
 		if (resumeCharacter.HasValue)
 		{
 			ulong valueOrDefault = resumeCharacter.GetValueOrDefault();
 			if (Service.PlayerState.ContentId != valueOrDefault)
 			{
-				ctx.StatusLine = "继续期间角色已变更，请使用暂停时的角色重试。";
+				ctx.StatusLine = session.Plan.IsSavedClimb
+					? L10n.Text("角色已变更，接手登顶已停止。", "Character changed. Climb stopped.")
+					: "继续期间角色已变更，请使用暂停时的角色重试。";
 				ctx.StatusIsError = true;
 				return false;
 			}
@@ -668,10 +698,10 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			if (ctx.Duty.Floor <= 0 || ctx.Duty.DungeonId == 0) return false;
 			if (ctx.Duty.DungeonId != _dungeon.DutyDungeonId || ctx.Duty.Floor != session.NextFloor)
-				return RejectTeam(ctx, "队员入场地宫或层段不符，已停止。");
+				return RejectEntry(ctx, "队员入场地宫或层段不符，已停止。");
 			if (session.ConfirmResume != null)
 			{
-				if (session.ConfirmResume() is string failure) return RejectTeam(ctx, failure);
+				if (session.ConfirmResume() is string failure) return RejectEntry(ctx, failure);
 				session.MarkResumed();
 			}
 			BeginDuty(ctx, session.NextFloor);
@@ -680,7 +710,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		if (_entry == null)
 		{
 			FarmingEntryFacts facts = new FarmingEntryFacts(!ctx.Duty.StateReadFailed && !ctx.Duty.IsTransitioning && !DutyState.IsClientTransitioning, ctx.Duty.IsInDuty, ctx.Duty.DungeonId, ctx.Duty.Floor);
-			FarmingEntryDecision farmingEntryDecision = FarmingEntryPolicy.Decide(in facts, _dungeon.DutyDungeonId, session.NextFloor, session.OwnedSlot);
+			FarmingEntryDecision farmingEntryDecision = session.DecideEntry(in facts, _dungeon.DutyDungeonId);
 			ctx.StatusLine = farmingEntryDecision.Reason;
 			if (farmingEntryDecision.Action == FarmingEntryAction.Wait)
 			{
@@ -692,6 +722,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				facts = facts,
 				expectedDungeon = _dungeon.DutyDungeonId,
 				entryFloor = session.NextFloor,
+				savedClimb = session.Plan.IsSavedClimb,
 				ownedSlot = session.OwnedSlot
 			});
 			if (farmingEntryDecision.Action == FarmingEntryAction.Conflict)
@@ -708,12 +739,18 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					return false;
 				}
 				BeginDuty(ctx, session.NextFloor);
+				if (session.Plan.IsSavedClimb)
+				{
+					ctx.StatusLine = L10n.Text($"已接手第 {ctx.Duty.Floor} 层，将继续至第 {session.Plan.MaxFloor} 层。",
+						$"Took over on floor {ctx.Duty.Floor}. Climbing to floor {session.Plan.MaxFloor}.");
+					return true;
+				}
 				ctx.PreparedSaveDescription = L10n.English ? $"Resume in duty, save {session.OwnedSlot + 1}, floor {_entryFloor}" : L10n.Chinese($"原副本接续，存档 {session.OwnedSlot + 1}，起点 {_entryFloor} 层");
 				ctx.StatusLine = $"原副本接续：第 {ctx.Duty.Floor} 层。";
 				Service.Log.Info($"[Farming] Resumed existing duty: floor={ctx.Duty.Floor}, entryFloor={_entryFloor}, ownedSlot={session.OwnedSlot}, holdOnFailure={session.Plan.HoldOnFailure}");
 				return true;
 			}
-			if (session.Plan.SaveUse == SaveUse.Prepared || session.OwnedSlot >= 0)
+			if (session.Plan.IsSavedClimb || session.Plan.SaveUse == SaveUse.Prepared || session.OwnedSlot >= 0)
 			{
 				PreparedSaveBinding preparedSaveBinding = session.PrepareSource();
 				_entry = new DungeonEntryController(_dungeon, preparedSaveBinding.ExpectedFloor.GetValueOrDefault(), 0, preparedSaveBinding);
@@ -741,6 +778,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			ctx.StatusIsError = true;
 			return false;
 		}
+		if (session.Plan.IsSavedClimb && !session.AcceptClimbSlot(entryResult.Slot))
+			return RejectEntry(ctx, L10n.Text("入场存档与选定槽位不符，接手已停止。", "Entered save does not match the selected slot. Climb stopped."));
 		if (_creatingSave && !session.BindCreatedSave(entryResult.Slot))
 		{
 			ctx.StatusLine = "入场来源未由本任务建立；停止自动化，请手动退本。";

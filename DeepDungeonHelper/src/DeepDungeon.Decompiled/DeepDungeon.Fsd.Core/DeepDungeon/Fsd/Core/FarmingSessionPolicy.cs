@@ -45,6 +45,10 @@ public static class FarmingSessionPolicy
 
 	public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result, int consecutiveFailures)
 	{
+		if (plan.IsSavedClimb && (!plan.ValidSavedClimb() || !result.DutyCompleted || result.DutyFailed || result.Aborted || result.EntryFloor < plan.StartFloor))
+		{
+			return new(false, result.EntryFloor, false, false, "接手登顶未正常通关，已停止并保留原存档。");
+		}
 		if (plan.EmergencyTakeover)
 		{
 			string message = (result.DutyCompleted && !result.DutyFailed && !result.Aborted)
@@ -94,7 +98,7 @@ public static class FarmingSessionPolicy
 			{
 				return new FarmingSessionDecision(CountCycle: false, result.EntryFloor + 10, DeleteOwnedSave: false, RecoverFailure: false, string.Empty);
 			}
-			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: !plan.IsTeam, RecoverFailure: false, string.Empty);
+			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: !plan.IsTeam && !plan.IsSavedClimb, RecoverFailure: false, string.Empty);
 		}
 		if (plan.Mode == FarmingMode.SpeedLeveling)
 		{

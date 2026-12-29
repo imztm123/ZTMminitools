@@ -6,6 +6,8 @@ public static class ResultAltarPolicy
 
 	public const uint OrthosAltarBaseId = 2013285u;
 
+	public const uint PtAltarBaseId = 2014754u;
+
 	public const uint ExitBaseId = 2005809u;
 
 	public static bool TryGet(uint dungeonId, int floor, out ResultAltarProfile profile)
@@ -27,11 +29,14 @@ public static class ResultAltarPolicy
 		}
 		if (dungeonId == 4)
 		{
-			profile = new ResultAltarProfile(2014754u, ResultAltarEvidence.FreshDutyCompletion);
+			profile = new ResultAltarProfile(PtAltarBaseId, ResultAltarEvidence.FreshDutyCompletion);
 			return true;
 		}
 		return false;
 	}
+
+	public static bool UnverifiedCompletion(uint baseId, ulong dispatched, long entrySequence, long current, bool failed)
+		=> (baseId is PtAltarBaseId or OrthosAltarBaseId) && dispatched == 0 && !failed && current > entrySequence;
 
 	public static bool CanConfirm(in ResultAltarProfile profile, ulong interactedId, ulong observedId, bool targetable, long completionBefore, long completionNow, ulong exitBefore, ulong targetableExitNow, bool failed)
 	{

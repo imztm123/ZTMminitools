@@ -24,6 +24,17 @@ namespace DeepDungeon.Fsd.Dalamud.Encounter;
 public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 {
 	private bool _wideLocalArena;
+    private readonly EoGazeGuard _gaze = new();
+    private long _serenityPauseUntil;
+    // A short renewable gap in spell submissions; never cancel a cast or disable the provider.
+    internal void PauseForSerenity(long now) => Interlocked.Exchange(ref _serenityPauseUntil,now+180);
+    internal bool WaitingForSerenity => Environment.TickCount64 < Interlocked.Read(ref _serenityPauseUntil);
+    internal EoGazeGuard.Turn? GazeTurn => _gaze.Current;
+    internal MechanicExecutionController.FacingSample? GazeFacing => _execution?.Facing;
+    internal object? SwordDiagnostic => ExcaliburBlades.Snapshot(_hintModule);
+    internal ulong GazeSource => _gaze.Source;
+    internal DateTime? FearReceiptUtc => _gaze.FearReceiptUtc;
+    internal float? FacingAtReceipt => _gaze.FacingAtReceipt;
     private MechanicSession? _session;
 
 	private MechanicWorldFeed? _feed;
@@ -33,6 +44,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 	private readonly ChimeraChargeHints _chargeHints = new();
     private IDisposable? _chargeEvents;
     private readonly Pt99ArenaGuard _pt99 = new();
+    internal Eo30HeadTracker DragonHeads { get; } = new();
+    private DateTime _headRetry;
     private IDisposable? _pt99MapEffects;
     private readonly AIHints _aiHints = new AIHints();
 
@@ -248,7 +261,12 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
                 if (Pt99ArenaGuard.Active(_encounterSnapshot)) _pt99.MapEffect(op.Index, op.State);
             });
             _chargeEvents = world.Actors.CastEvent.Subscribe((actor, ev) =>
-                _chargeHints.Effect(actor.InstanceID,actor.OID,ev.Action.ID,world.CurrentTime));
+            {
+                if (world.CurrentZone == 1101) DragonHeads.Effect(actor,ev,world);
+                _chargeHints.Effect(actor.InstanceID,actor.OID,ev.Action.ID,world.CurrentTime);
+                if (ev.Action.ID==EoGazeGuard.FitterFear)
+                    _gaze.ObserveEffect(actor.InstanceID,ev.Action.ID,world.CurrentTime,Service.LocalPlayer?.Rotation);
+            });
 			_feed = new MechanicWorldFeed(_session);
 			_castLocations = new MechanicCastLocationCache();
 			_hintsBuilder = new AIHintsBuilder(_session.World, _session.BossModules, _session.ZoneModules, null);
@@ -338,8 +356,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			}
 			_session.Update();
 			UpdateZoneModuleCapture();
-			UpdateForbiddenZones();
-			UpdateExecutionRestrictions();
+			UpdateForbiddenZones(tuple.Item1, tuple.Item2);
+			UpdateExecutionRestrictions(tuple.Item1, tuple.Item2);
 			IsAvailable = true;
             if (!_firstFrameObserved)
             {
@@ -356,6 +374,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		{
 			ResetPlanningSnapshot();
 			_aiHints.Clear();
+			_gaze.Reset();
 			_execution?.Update(ExecutionRestrictions.None, DateTime.UtcNow);
 			_localHazards = null;
 			int lastForbiddenZoneCount = (LastBossForbiddenZoneCount = 0);
@@ -394,7 +413,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			Actor actor = _session?.World.Party.Player();
 			if (actor != null)
 			{
-				return _localHazards = EoHighFloorHints.Capture(_hintTerritory, _hintsCapturedAt, actor.Position, _aiHints, _wideLocalArena);
+				return _localHazards = EoHighFloorHints.Capture(_hintTerritory, _hintsCapturedAt, actor.Position, _aiHints, _wideLocalArena, _session.World);
 			}
 		}
 		return null;
@@ -478,7 +497,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		}
 	}
 
-	private void UpdateForbiddenZones()
+	private void UpdateForbiddenZones(uint dungeon, byte floor)
 	{
 		try
 		{
@@ -506,12 +525,15 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 				Potd180EncounterAdapter.BeforeHints(activeModule);
                 if (currentZone == 1108 && flag) ExcaliburBlades.Install(activeModule);
 				_session.UpdateHints(_hintsBuilder, _aiHints, 0, moveImminent: false);
+                if (currentZone == 1290 && flag && activeModule.PrimaryActor.OID is 18666 or 18667 &&
+                    _session.World.Party.Player() is { IsDead: false } local)
+                    Pt99ArenaGuard.OrderHints(_aiHints, activeModule, local, currentTime);
                 _wideLocalArena = false;
-                if (currentZone is 1107 or 1108 && !flag)
+                if (!flag && dungeon is 2 or 3 or 4 &&
+                    DeepDungeon.Fsd.Runtime.DeepDungeonFloorClassifier.Classify(dungeon,floor)==DeepDungeon.Fsd.Runtime.DeepDungeonFloorKind.Mob)
                 {
-                    var current = ReadStableDeepDungeonFloor();
-                    if (EoHighFloorHints.Applies(currentZone,current.Dungeon,current.Floor,flag))
-                        _wideLocalArena = EoHighFloorHints.Inject(_aiHints,_session.World);
+                    _wideLocalArena=EoHighFloorHints.InjectFloor(_aiHints,_session.World,dungeon,
+                        EoHighFloorHints.Applies(currentZone,dungeon,floor,flag));
                 }
 				_localHazards = null;
 				_hintsCapturedAt = currentTime;
@@ -522,7 +544,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 					Service.Log.Debug($"[Encounter] forbidden zones: {count}");
 				}
 				LastBossForbiddenZoneCount = ((activeModule?.StateMachine.ActivePhase != null) ? count : 0);
-				UpdatePlanningSnapshot();
+				UpdatePlanningSnapshot(dungeon,floor);
 			}
 		}
 		catch (Exception ex)
@@ -576,6 +598,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 
 	public void Reset()
 	{
+        Interlocked.Exchange(ref _serenityPauseUntil,0);
 		Detach();
 		try
 		{
@@ -711,6 +734,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		{
 			Service.Log.Warning("[Encounter] session dispose error: " + ex4.Message);
 		}
+		_gaze.Reset();
 		_session = null;
 		_feed = null;
 		ResetPlanningSnapshot();
@@ -766,7 +790,24 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		}
 	}
 
-	internal unsafe void OnRawActionEffect(uint actorId, Character* casterPtr, Vector3* targetPos, ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds)
+	internal readonly Runtime.DeathEvidence DamageEvidence = new();
+
+    private void ObserveDamage(uint source, byte type, uint action, uint player, ulong[] effects)
+    {
+        try
+        {
+            int amount = 0;
+            foreach (ulong effect in effects) amount += Runtime.DeathEvidence.Damage(effect);
+            if (amount == 0) return;
+            var caster = _session?.World.Actors.Find(source);
+            bool hostile = source != player && type == (byte)GameActionType.Action &&
+                caster is { Type: ActorType.Enemy, IsAlly:false };
+            DamageEvidence.Hit(player, hostile, caster?.NameID ?? 0, action, amount, Environment.TickCount64);
+        }
+        catch { DamageEvidence.Reset(); } // Optional attribution must not fault the mechanic host.
+    }
+
+    internal unsafe void OnRawActionEffect(uint actorId, Character* casterPtr, Vector3* targetPos, ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds)
 	{
 		if (_feed == null || header == null)
 		{
@@ -828,6 +869,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 					continue;
 				}
 				ulong[] rawEffects = mechanicActionEffectTarget.RawEffects;
+                if (num2 != 0) ObserveDamage(actorId, (byte)header->ActionType, header->ActionId, num2, rawEffects);
 				for (int l = 0; l < rawEffects.Length; l++)
 				{
 					if ((byte)rawEffects[l] == 31)
@@ -942,7 +984,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		}
 	}
 
-	private void UpdateExecutionRestrictions()
+	private void UpdateExecutionRestrictions(uint dungeon, byte floor)
 	{
 		ExecutionRestrictions executionRestrictions = ExecutionRestrictions.None;
 		DateTime utcNow = DateTime.UtcNow;
@@ -957,11 +999,15 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			executionRestrictions |= _session.GetExecutionRestrictions(actor);
 			executionRestrictions |= MechanicExecutionState.FromHints(_aiHints, utcNow);
 		}
-		if (_execution == null)
-		{
-			_execution = new MechanicExecutionController(this);
-		}
-		_execution.Update(executionRestrictions, utcNow);
+        if (actor == null || actor.IsDead || _session == null || dungeon != 3 ||
+            _session.World.CurrentZone != (ushort)Service.ClientState.TerritoryType ||
+            (executionRestrictions & ExecutionRestrictions.Movement) != 0)
+            _gaze.Reset();
+        else
+            _gaze.Update(_session.World, dungeon, floor, _hasBossHints, actor.Position, actor.Rotation.Rad,
+                _session.World.CurrentTime, _aiHints, _hintsCapturedAt);
+        _execution ??= new MechanicExecutionController(this);
+        _execution.Update(executionRestrictions, utcNow, GazeTurn?.Heading);
 	}
 
 	public EncounterPlanningSnapshot? GetEncounterSnapshot()
@@ -969,7 +1015,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		return _encounterSnapshot;
 	}
 
-	private void UpdatePlanningSnapshot()
+	private void UpdatePlanningSnapshot(uint dungeon, byte floor)
 	{
 		if (_session == null)
 		{
@@ -989,6 +1035,17 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_planningBuilder = new EncounterHintSnapshotBuilder();
 		}
 		_encounterSnapshot = _planningBuilder.Capture(_session, _aiHints);
+        // Optional sampling must never disable the base encounter session.
+        if (_session.World.CurrentTime >= _headRetry)
+        {
+            try { DragonHeads.Capture(_session.World, _encounterSnapshot, dungeon, floor); }
+            catch (Exception error)
+            {
+                DragonHeads.Reset();
+                _headRetry = _session.World.CurrentTime.AddSeconds(5);
+                Service.Log.Warning($"[EO30] Head tracking unavailable. Keeping normal hints. {error.Message}");
+            }
+        }
 		if (_encounterSnapshot is { Territory: 1290 } pt99)
             _encounterSnapshot = _pt99.Protect(pt99);
         else if (_encounterSnapshot is { Territory: 1103, BossOID: 15772 } special &&
@@ -1011,6 +1068,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 
 	private void ResetPlanningSnapshot()
 	{
+        DragonHeads.Reset();
+        _headRetry = default;
 		_planningBuilder?.Reset();
 		_encounterSnapshot = null;
 	}

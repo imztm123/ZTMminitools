@@ -31,8 +31,11 @@ internal sealed class PreparedSaveBinding
 		}
 	}
 
-	public PreparedSaveBinding(bool reusable = false, int? expectedFloor = null, int? requiredSlot = null, int maxFloor = 100)
+	private readonly bool _savedClimb;
+
+	public PreparedSaveBinding(bool reusable = false, int? expectedFloor = null, int? requiredSlot = null, int maxFloor = 100, bool savedClimb = false)
 	{
+		_savedClimb = savedClimb;
 		ConfigureForEntry(reusable, expectedFloor, requiredSlot, maxFloor);
 	}
 
@@ -57,7 +60,15 @@ internal sealed class PreparedSaveBinding
 
 	public bool Observe(IReadOnlyList<SaveSlotSnapshot> slots, out SaveSlotSnapshot source, out string error)
 	{
-		if (!PreparedSavePolicy.TryResolve(slots, Reusable ? Pinned : ((SaveSlotSnapshot?)null), Reusable, ExpectedFloor, out source, out error, RequiredSlot, MaxFloor))
+		int? required = RequiredSlot;
+		if (_savedClimb)
+		{
+			source = default;
+			if (!SavedClimbPolicy.Match(slots, ExpectedFloor, required ?? Pinned?.Index, MaxFloor, out int index, out error))
+				return false;
+			required = index;
+		}
+		if (!PreparedSavePolicy.TryResolve(slots, Reusable ? Pinned : ((SaveSlotSnapshot?)null), Reusable, ExpectedFloor, out source, out error, required, MaxFloor))
 		{
 			return false;
 		}
@@ -81,6 +92,11 @@ internal sealed class PreparedSaveBinding
 		if (pinned.HasValue)
 		{
 			SaveSlotSnapshot valueOrDefault = pinned.GetValueOrDefault();
+			if (_savedClimb && valueOrDefault.StartFloor == source.StartFloor && valueOrDefault != source)
+			{
+				error = L10n.Text("存档在入场前发生变化，已停止。", "The save changed before entry. Stopped.");
+				return false;
+			}
 			if (source.Identity != valueOrDefault.Identity || ((!ExpectedFloor.HasValue || valueOrDefault.StartFloor == ExpectedFloor.Value) && source.Progress != valueOrDefault.Progress))
 			{
 				error = "来源存档内容已变更；已停止。";

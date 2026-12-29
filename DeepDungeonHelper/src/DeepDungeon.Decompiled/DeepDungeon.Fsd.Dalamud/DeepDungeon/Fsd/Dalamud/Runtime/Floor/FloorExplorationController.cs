@@ -135,8 +135,8 @@ internal sealed class FloorExplorationController : IDisposable
         EnsureCoordScope(dd);
         if (!_zaghnal.Tick(dd->Floor, player.Position, _navBitmap, _navigation, RecordReplayEvent)) return false;
         _coordRecoveryController?.Suspend();
+        // Escape owns movement, not damage. TickCombatChannel rechecks live enmity.
         _ctx.ClearingTargetId = null;
-        _ctx.CombatAssist.Suspend();
         return true;
     }
 
@@ -439,7 +439,7 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return _ctx?.Encounters.Read(0uL).Encounter;
 		}
-		return _ctx?.Encounters.Read(0uL).LocalHazards;
+		return _zaghnal.ProtectLocalPlan(_ctx?.Encounters.Read(0uL).LocalHazards);
 	}
 
 	private unsafe ChestOffsetRaiseGateResult EvaluateChestDynamicOffsetAt(Vector3 playerPosition, Vector3 chestPosition)
@@ -480,6 +480,10 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			_navigation = new NavigationSurface(() => _navBitmap, RecordReplayEvent, ReadNavigationSnapshot)
 			{
+				DragonHeads = Kind == FloorRuntimeKind.Boss && Floor == 30 && DungeonId == 3
+					? (_ctx?.Encounters as EncounterMechanicHost)?.DragonHeads : null,
+				BlastGuard = _zaghnal.AllowsCommand,
+				SightEvidence = () => Kind == FloorRuntimeKind.Normal ? ObjectEvidence.Current : null,
 				AttackSuspended = () =>
 				{
 					_coordRecoveryController?.Suspend();
@@ -618,6 +622,7 @@ internal sealed class FloorExplorationController : IDisposable
             _ctx.ClearingTargetId = priority.GameObjectId;
             return new EnemyChaseTarget(priority.GameObjectId, priority.Position);
         }
+		var previousChase = _chaseHelper.LastTarget;
 		EnemyChaseTarget? enemyChaseTarget = _chaseHelper.GetClearingTarget(_ctx, _scopeDd, NormalGraph, LastObservedRoomIndex, position, out var acquisitionFailure, allowNew, canEngage);
 		if ((!enemyChaseTarget.HasValue & allowNew) && (acquisitionFailure == EnemyChaseAcquisitionFailure.PlayerRoomUnavailable || acquisitionFailure == EnemyChaseAcquisitionFailure.TargetRoomUnavailable))
 		{
@@ -654,10 +659,17 @@ internal sealed class FloorExplorationController : IDisposable
 		if (acquisitionFailure != _lastChaseAcquisitionFailure)
 		{
 			_lastChaseAcquisitionFailure = acquisitionFailure;
+            var prior = previousChase is { } priorChase ? Service.GameObjects.SearchById(priorChase.GameObjectId) as IBattleChara : null;
 			RecordReplayEvent("clearing-target-observation", new
 			{
 				floor = Floor,
-				reason = acquisitionFailure.ToString()
+				reason = acquisitionFailure.ToString(),
+                targetId = enemyChaseTarget?.GameObjectId,
+                previousTargetId = previousChase?.GameObjectId,
+                previousVisible = previousChase.HasValue ? prior != null : (bool?)null,
+                previousNameId = (prior as IBattleNpc)?.NameId,
+                previousTargetable = prior?.IsTargetable,
+                previousDead = prior?.IsDead
 			});
 		}
 		if (!enemyChaseTarget.HasValue && acquisitionFailure != EnemyChaseAcquisitionFailure.None)
@@ -861,10 +873,10 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		EnsureCoordScope(dd);
 		SyncLiveRunOptions(dd);
-		if (_ctx?.FarmingPlan?.TeamMember != true)
-		{
-			TryUseImmediateIntuition(dd);
-			if (ShouldRunGeneralTick()) TryUseGeneralAutoPomander(dd);
+        if (_ctx?.FarmingPlan?.TeamMember != true)
+        {
+            if (ShouldRunGeneralTick()) TryUseGeneralAutoPomander(dd);
+            else if (!Service.Condition[ConditionFlag.InCombat] && CurrentInteractionAttempt == null) TryUseImmediateIntuition(dd);
 		}
 		_normalActivity = new FloorActivity(_ctx?.Duty.PassageOpen ?? false, Service.Condition[ConditionFlag.InCombat]);
 		_siteSearch?.SetActivity(in _normalActivity);
@@ -1380,7 +1392,16 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		if (_ctx.FarmingPlan?.TeamMember != true && EntryIncenseWindowOpen() && !_ctx.Duty.PassageOpen && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0))
+        // An entry incense locks items for three seconds. Give a usable
+        // Intuition the first slot before committing to a passage shortcut.
+        if (Items.Smart && DungeonId==4 && _ctx.FarmingPlan is {Mode:FarmingMode.Hoard,TeamMember:false,BandedEnabled:true} &&
+            !_nativeIntuitionActive && !FloorItemExecutor.HoardAlreadyKnown(_ctx.Knowledge?.Floor) &&
+            dd->DeepDungeonBanId!=1 && CanAttemptPomanderUse() && IsPomanderAvailableForFloorUse(13) &&
+            FloorsetHoardDistributionPolicy.AllowsHoardPomander(DeepDungeonFloorsetTracker.GetCurrentOpportunity(DungeonId,Floor)))
+        {
+            if (TryUsePomander(13,dd,"entry intuition")) return;
+        }
+		if (_ctx.FarmingPlan?.TeamMember != true && !(Items.Smart && _ctx.FarmingPlan?.Mode == FarmingMode.DeepProgression) && EntryIncenseWindowOpen() && !_ctx.Duty.PassageOpen && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0))
 		{
 			if (ItemUse.Pending != null || !CanAttemptPomanderUse())
 			{
@@ -1394,8 +1415,11 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		if (_ctx.FarmingPlan?.TeamMember != true)
 		{
-			TryUseImmediateIntuition(dd);
-			TryUseFloorInitPomander(dd);
+            if (!Items.TrySmartNormal(dd,Survey,emergencyOnly:false))
+            {
+                TryUseImmediateIntuition(dd);
+                TryUseFloorInitPomander(dd);
+            }
 		}
 		PendingFloorItemUse pending = ItemUse.Pending;
 		if (pending != null && pending.BlocksFloorSetup)
@@ -1579,10 +1603,10 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return ChestOvercapProgress.PolicySkipped;
 			}
-			if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse())
-			{
-				TryUsePomander(valueOrDefault, scopeDd, "gold overcap relief (" + DescribePomanderSlot(valueOrDefault) + ")", FloorItemUsePurpose.GoldChestOvercap);
-			}
+			if (!Items.MayRetryChest(attempt.EntityId,valueOrDefault)) return ChestOvercapProgress.PolicySkipped;
+            if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() && !Service.Condition[ConditionFlag.InCombat] &&
+                TryUsePomander(valueOrDefault, scopeDd, "gold overcap relief (" + DescribePomanderSlot(valueOrDefault) + ")", FloorItemUsePurpose.GoldChestOvercap))
+                Items.RecordChestSpend(attempt.EntityId,valueOrDefault);
 		}
 		else
 		{
@@ -1599,7 +1623,7 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return ChestOvercapProgress.Waiting;
 			}
-			if (attempt.SilverReliefIssued) return ChestOvercapProgress.Waiting;
+			if (attempt.SilverReliefIssued || Service.Condition[ConditionFlag.InCombat]) return ChestOvercapProgress.Waiting;
 			byte b = SelectSilverOvercapStone(scopeDd);
 			if (b == 0)
 			{
@@ -1759,7 +1783,7 @@ internal sealed class FloorExplorationController : IDisposable
 			ChatSaysNoHoard: floorKnowledge?.ChatSaysNoHoard ?? false,
 			ExactHoardPositionKnown: floorKnowledge?.ExactHoardPosition.HasValue ?? false,
 			IntuitionUsable: canUsePomanders && IsPomanderAvailableForFloorUse(FloorInitPlanner.IntuitionPomanderSlotIndex),
-			SerenityUsable: IsPomanderAvailableForFloorUse(FloorInitPlanner.SerenityPomanderSlotIndex),
+			SerenityUsable: (!canUsePomanders || !Items.Smart) && Items.CanCleanse(dd),
 			SightUsable: canUsePomanders && IsPomanderAvailableForFloorUse(FloorInitPlanner.SightPomanderSlotIndex),
 			SightActive: _pomanderManager.IsActive(FloorInitPlanner.SightPomanderSlotIndex),
 			SightUseBlocked: IsSightUseBlocked());
@@ -1777,36 +1801,27 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return;
 		}
-		ChestInteractionAttempt currentInteractionAttempt = CurrentInteractionAttempt;
-		if (currentInteractionAttempt == null)
-		{
-			goto IL_0031;
-		}
-		uint? pendingGoldOvercapSlotIndex = currentInteractionAttempt.PendingGoldOvercapSlotIndex;
-		if (!pendingGoldOvercapSlotIndex.HasValue)
-		{
-			uint? pendingSilverOvercapStoneRowId = currentInteractionAttempt.PendingSilverOvercapStoneRowId;
-			if (!pendingSilverOvercapStoneRowId.HasValue)
-			{
-				goto IL_0031;
-			}
-		}
-		bool flag = true;
-		goto IL_0034;
-		IL_0031:
-		flag = false;
-		goto IL_0034;
-		IL_0034:
-		if (flag)
-		{
-			return;
-		}
-		if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId)
-			&& TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex, dd, "EO storms (3+ aggroed mobs)", FloorItemUsePurpose.EurekaOrthosStormsEmergency))
-		{
-			return;
-		}
-		if (Items.TryConfigured(dd, survey: Survey)) return;
+        var attempt = CurrentInteractionAttempt;
+        bool overflow = attempt?.PendingGoldOvercapSlotIndex.HasValue == true ||
+            attempt?.PendingSilverOvercapStoneRowId.HasValue == true;
+        if (overflow && !SmartItemPolicy.OvercapCanYield(ItemUse.Pending != null,Service.Condition[ConditionFlag.InCombat],
+            EnemyChaseHelper.CountAggroedHostiles(),Items.Smart && Items.Policy.Urgent)) return;
+        if (ItemUse.Pending != null) return;
+
+        // Combat interrupts an unissued relief request. Keep the original chest
+        // and do not issue a second item while waiting for confirmation.
+        if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId) &&
+            TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex,dd,"EO storms (3+ aggroed mobs)",
+                FloorItemUsePurpose.EurekaOrthosStormsEmergency)) return;
+        if (Items.TrySmartNormal(dd,Survey,emergencyOnly:overflow)) return;
+        if (overflow)
+        {
+            if (Items.TryConfigured(dd,survey:Survey,emergencyOnly:true)) return;
+            if (HasLocalPlayerStatus(1087)) TryUsePomander(7,dd,"combat purity during chest relief");
+            return;
+        }
+        TryUseImmediateIntuition(dd);
+        if (Items.TryConfigured(dd, survey: Survey)) return;
 		if (_ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery)
 		{
 			TryUseHoardDiscoveryPomander(dd);
@@ -1818,7 +1833,7 @@ internal sealed class FloorExplorationController : IDisposable
 			return;
 		}
 		FloorKnowledge floorKnowledge = _ctx?.Knowledge?.Floor;
-		flag = floorKnowledge == null || HasFoundHoardThisFloor(floorKnowledge) || floorKnowledge.ChatSaysNoHoard || floorKnowledge.InheritedNoHoardInferred;
+		bool flag = floorKnowledge == null || HasFoundHoardThisFloor(floorKnowledge) || floorKnowledge.ChatSaysNoHoard || floorKnowledge.InheritedNoHoardInferred;
 		if (!flag)
 		{
 			HoardEvidenceState evidenceState = floorKnowledge.EvidenceState;
@@ -1864,7 +1879,7 @@ internal sealed class FloorExplorationController : IDisposable
 			StrengthUsable = (flag && CombatBuffUsable(2u)),
 			SteelUsable = (flag && CombatBuffUsable(3u)),
 			PurityUsable = (flag && IsPomanderAvailableForFloorUse(7u)),
-			SerenityUsable = (flag && IsPomanderAvailableForFloorUse(10u)),
+			SerenityUsable = hasHarmfulFloorEffect && Items.CanCleanse(dd),
 			RaisingUsable = (flag && IsPomanderAvailableForFloorUse(14u)),
 			AffluenceActive = _pomanderManager.IsActive(4u),
 			RaisingActive = _pomanderManager.IsActive(14u),
@@ -1872,7 +1887,7 @@ internal sealed class FloorExplorationController : IDisposable
 			HasSteelStatus = HasLocalPlayerStatus(1100u),
 			HasCurseStatus = HasLocalPlayerStatus(1087u),
 			HasHarmfulFloorEffect = hasHarmfulFloorEffect,
-			NextFloorIsMob = !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)),
+			NextFloorIsMob = SmartItemPolicy.HasNextMob(dd->DeepDungeonId,dd->Floor,_ctx?.FarmingPlan?.Mode),
 			SpeedLeveling = _ctx?.FarmingPlan?.Mode == FarmingMode.SpeedLeveling,
 			SafetyUsable = (flag && IsPomanderAvailableForFloorUse(0u)),
 			SafetyActive = _pomanderManager.IsActive(0u),
@@ -1896,7 +1911,7 @@ internal sealed class FloorExplorationController : IDisposable
 			StrengthUsable = CombatBuffUsable(2u, allowStatusOverlap),
 			SteelUsable = CombatBuffUsable(3u, allowStatusOverlap),
 			PurityUsable = IsPomanderAvailableForFloorUse(7u),
-			SerenityUsable = IsPomanderAvailableForFloorUse(10u),
+			SerenityUsable = hasHarmfulFloorEffect && ptr2!=null && Items.CanCleanse(ptr2),
 			RaisingUsable = IsPomanderAvailableForFloorUse(14u),
 			AffluenceActive = _pomanderManager.IsActive(4u),
 			RaisingActive = _pomanderManager.IsActive(14u),
@@ -1911,7 +1926,7 @@ internal sealed class FloorExplorationController : IDisposable
 			FlightActive = _pomanderManager.IsActive(5u),
 			FortuneActive = _pomanderManager.IsActive(8u),
 			HasHasteStatus = (_pomanderManager.IsActive(11u) || HasLocalPlayerStatus(4718u)),
-			NextFloorIsMob = (ptr2 != null && !DeepDungeonHelper.IsBossFloor(ptr2->DeepDungeonId, (byte)(ptr2->Floor + 1))),
+			NextFloorIsMob = ptr2 != null && SmartItemPolicy.HasNextMob(ptr2->DeepDungeonId,ptr2->Floor,_ctx?.FarmingPlan?.Mode),
 			PassageOpen = (_ctx?.Duty.PassageOpen ?? false),
 			SpeedLeveling = _ctx?.FarmingPlan?.Mode == FarmingMode.SpeedLeveling,
 			SafetyUsable = IsPomanderAvailableForFloorUse(0u),
@@ -1945,7 +1960,7 @@ internal sealed class FloorExplorationController : IDisposable
 		if (_chatWatchers != null && !IsPomanderBlockedForFloor(slotIndex) && SnapshotRunOptions().BandedEnabled)
 		{
 			FloorKnowledge? floor = _ctx.Knowledge.Floor;
-			if ((floor == null || !floor.HoardAcquired) && FloorsetHoardDistributionPolicy.AllowsHoardPomander(DeepDungeonFloorsetTracker.GetCurrentOpportunity(_ctx?.Duty.DungeonId ?? 4u, _ctx?.Duty.Floor ?? 0)))
+			if (!FloorItemExecutor.HoardAlreadyKnown(floor, sight:slotIndex==1) && FloorsetHoardDistributionPolicy.AllowsHoardPomander(DeepDungeonFloorsetTracker.GetCurrentOpportunity(_ctx?.Duty.DungeonId ?? 4u, _ctx?.Duty.Floor ?? 0)))
 			{
 				return slotIndex switch
 				{
@@ -2133,6 +2148,9 @@ internal sealed class FloorExplorationController : IDisposable
 		RecordReplayEvent("floor-item-use-confirmed", new
 		{
 			floor = dd->Floor,
+            explanation = FsdEngine.ItemConfirmationLine(dd->DeepDungeonId,dd->Floor,
+                (int)pending.Key.ItemId+(pending.Key.Kind==FloorItemUseKind.Stone ? 100 : 0),
+                pending.CountBeforeDispatch,currentCount),
 			kind = pending.Key.Kind.ToString(),
 			itemId = pending.Key.ItemId,
 			purpose = pending.Purpose.ToString(),
@@ -2241,7 +2259,7 @@ internal sealed class FloorExplorationController : IDisposable
 		int num2 = 0;
 		for (int num3 = dd->Floor + 1; num3 <= num; num3++)
 		{
-			if (!DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)num3))
+			if (DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId,num3)==DeepDungeonFloorKind.Mob)
 			{
 				num2++;
 			}
@@ -2413,7 +2431,8 @@ internal sealed class FloorExplorationController : IDisposable
 					bool intuitionActive = _nativeIntuitionActive || _pomanderManager.IsActive(FloorInitPlanner.IntuitionPomanderSlotIndex);
 					bool usedIntuition = floor?.HasCurrentFloorIntuitionUse ?? false;
 					bool canStillUseIntuition = canUsePomanders && !intuitionActive && !usedIntuition && IsPomanderAvailableForFloorUse(FloorInitPlanner.IntuitionPomanderSlotIndex);
-					bool canStillClearBan = !canUsePomanders && !intuitionActive && !usedIntuition && IsPomanderAvailableForFloorUse(FloorInitPlanner.SerenityPomanderSlotIndex);
+					bool canStillClearBan = !canUsePomanders && !intuitionActive && !usedIntuition &&
+                        Items.WaitForDiscoveryCleanse(Items.CanCleanse(dd),Environment.TickCount64);
 					bool deferAbort = HoardDiscoveryPomanderPolicy.ShouldDeferUnreliableAbort(
 						hasPendingItemUse: ItemUse.Pending != null,
 						awaitingInheritedIntuition: Survey.AwaitingInheritedIntuition,
@@ -2554,7 +2573,8 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return true;
 		}
-		if (!SpeedLevelingPolicy.AllowsFloorClearOnOpenPassage(_ctx?.FarmingPlan?.Mode, _ctx?.Duty.PassageOpen ?? false))
+		if (Items.Smart || _ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery ||
+            _ctx?.Duty.PassageOpen == true || DeepDungeonHelper.IsPassageOpen(dd))
 		{
 			return false;
 		}
@@ -2599,32 +2619,6 @@ internal sealed class FloorExplorationController : IDisposable
 		goto IL_00b3;
 	}
 
-	internal unsafe bool TryUseSpeedLevelingDemiclone(InstanceContentDeepDungeon* dd)
-	{
-		if (dd == null || dd->DeepDungeonId != EurekaOrthosPolicy.DungeonId || Kind != FloorRuntimeKind.Normal || _ctx?.FarmingPlan?.Mode != FarmingMode.SpeedLeveling)
-		{
-			return false;
-		}
-		PendingFloorItemUse? pending = ItemUse.Pending;
-		if (IsSpeedLevelingDemiclonePending(pending))
-		{
-			return true;
-		}
-		if (pending != null || HasLocalPlayerStatus(3489u) || !SpeedLevelingPolicy.AllowsFloorClearOnOpenPassage(_ctx?.FarmingPlan?.Mode, _ctx?.Duty.PassageOpen ?? false))
-		{
-			return false;
-		}
-		FloorKnowledge? floor = _ctx?.Knowledge?.Floor;
-		bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed(1u) || floor.WasStoneUseConfirmed(2u) || floor.WasStoneUseConfirmed(3u));
-		bool friendly = FloorItemExecutor.IsFriendlyDemiclonePresent();
-		byte selected = EurekaOrthosPolicy.SelectSpeedLevelingDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending: false, friendly, id => Items.IsStoneUnavailable(id));
-		if (selected == 0)
-		{
-			return false;
-		}
-		return TryDispatchFloorStone(selected, dd, "speed leveling demiclone summon", FloorItemUsePurpose.SpeedLevelingDemiclone);
-	}
-
 	internal static bool IsSpeedLevelingDemiclonePending(PendingFloorItemUse? pending)
 	{
 		return pending != null && pending.Key.Kind == FloorItemUseKind.Stone && pending.Purpose == FloorItemUsePurpose.SpeedLevelingDemiclone;
@@ -2652,10 +2646,13 @@ internal sealed class FloorExplorationController : IDisposable
 	{
 		if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId))
 		{
+            if (_ctx.FarmingPlan?.Mode == FarmingMode.SpeedLeveling) return 0;
 			FloorKnowledge? floor = _ctx?.Knowledge.Floor;
 			bool anyConfirmed = floor != null && (floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneUno) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneDoga) || floor.WasStoneUseConfirmed((uint)EurekaOrthosPolicy.DemicloneOnion));
 			FloorItemExecutor? items = Items;
-			return EurekaOrthosPolicy.SelectSilverOvercapDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, SiteSearchBoundary.ReadStoneCount(dd), anyConfirmed, FloorItemExecutor.IsFriendlyDemiclonePresent(), HasLocalPlayerStatus(3489u), id => items != null && items.IsStoneUnavailable(id));
+            int[] stock = [0, FloorItemExecutor.CountStock(dd,101), FloorItemExecutor.CountStock(dd,102), FloorItemExecutor.CountStock(dd,103)];
+			return EurekaOrthosPolicy.SelectSilverOvercapDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, SiteSearchBoundary.ReadStoneCount(dd), anyConfirmed, FloorItemExecutor.IsFriendlyDemiclonePresent(), HasLocalPlayerStatus(3489u), id => items != null && (items.IsStoneUnavailable(id) || items.Smart &&
+                items.Policy.Climb && stock[id] <= items.Policy.StoneKeep(id,stock[id],stock[1]+stock[2]+stock[3],stock[3])));
 		}
 		if (dd->DeepDungeonId == 2)
 		{
@@ -2663,13 +2660,18 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return 0;
 			}
+			if (Items.Smart && Items.ClearedHoH) return 0;
+            if (Items.Smart)
+                return SmartItemPolicy.Magicite(dd->Magicite, Items.Policy.Climb && dd->Floor < 90, false, Items.IsStoneUnavailable);
 			return FindAvailableHohMagicite(dd);
 		}
 		if (dd->DeepDungeonId != 4)
 		{
 			return 0;
 		}
-		if (SilverChestOvercapPolicy.Decide(SiteSearchBoundary.ReadStoneCount(dd), GetStoneCountAvailableForFloorUse(3) > 0, DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId)) != SilverChestOvercapDecision.UseSerenityIncense)
+		if (Items.Smart && (HasLocalPlayerStatus(4584) ||
+            Items.Policy.Climb && FloorItemExecutor.CountStock(dd,103)<=1)) return 0;
+        if (SilverChestOvercapPolicy.Decide(SiteSearchBoundary.ReadStoneCount(dd), GetStoneCountAvailableForFloorUse(3) > 0, DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId)) != SilverChestOvercapDecision.UseSerenityIncense)
 		{
 			return 0;
 		}

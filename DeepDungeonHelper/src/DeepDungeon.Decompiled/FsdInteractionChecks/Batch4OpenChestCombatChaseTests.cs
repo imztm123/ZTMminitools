@@ -144,6 +144,109 @@ public sealed class Batch4OpenChestCombatChaseTests
 		return new OpenChestOp(new ChestInteractionTarget(waypoint, FloorChestKind.Banded), default(SiteWorkToken), 1, null, entry);
 	}
 
+    private static readonly Vector3 RoomCenter = new(-299.8572f, 0, 379.6748f);
+    private static readonly Vector3 Bridge = new(-298, 0, 351);
+    private static readonly EnemyChaseTarget Distant = new(1073762939, new Vector3(-222.75f, 0, 461.94f));
+    private static readonly OpAuthority Drive = new(true, 0.1f, 0f);
+    private static FloorFacts BridgeFacts => Facts(Bridge) with { Floor = 81, RoomIndex = 17 };
+    private static FakeNativeBoundary NewPatrol() => new()
+    {
+        SearchResult = new(true, new QuotaSearchRoom(17, RoomCenter)), Proactive = true
+    };
+
+    private static void LoseTarget(ChaseMobsOp op, FakeNativeBoundary native, FloorFacts facts,
+        EnemyChaseTarget target, double seconds)
+    {
+        native.Chase = target;
+        op.Tick(facts, native, T0.AddSeconds(seconds), Drive);
+        Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+        native.Chase = null;
+        op.Tick(facts, native, T0.AddSeconds(seconds + 0.70), Drive);
+    }
+
+    [Fact]
+    public void Floor81_bridge_reacquisition_does_not_reverse_another_patrol()
+    {
+        var log = new System.Collections.Generic.List<string>();
+        var op = new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage, (key, _) => log.Add(key));
+        var b = NewPatrol();
+        LoseTarget(op, b, BridgeFacts, Distant, 0);
+        Assert.Equal(RoomCenter, Assert.IsType<GoToVerb>(op.Claim.Verb).Dest);
+        LoseTarget(op, b, BridgeFacts, Distant, 1.61);
+        b.Chase = Distant;
+        op.Tick(BridgeFacts, b, T0.AddSeconds(3.6), Drive);
+        Assert.False(b.LastAllowNewTargets);
+        Assert.Equal(RoomCenter, Assert.IsType<GoToVerb>(op.Claim.Verb).Dest);
+        var arrived = BridgeFacts with { PlayerPosition = RoomCenter };
+        op.Tick(arrived, b, T0.AddSeconds(5), Drive);
+        Assert.Null(b.CompletedRoom);
+        op.Tick(arrived, b, T0.AddSeconds(6.1), Drive);
+        Assert.Equal(17, b.CompletedRoom);
+        Assert.True(b.Reached);
+        Assert.Equal(new[] { "quota-search-commit", "quota-search-complete" }, log);
+        op.Tick(arrived, b, T0.AddSeconds(6.2), Drive);
+        Assert.True(b.LastAllowNewTargets);
+        Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+    }
+
+    [Theory]
+    [InlineData(17, 1, 135, 2)]
+    [InlineData(18, 1073762939, 135, 2)]
+    [InlineData(17, 1073762939, 25, 2)]
+    [InlineData(17, 1073762939, 135, 10)]
+    public void No_commit_for_different_target_room_short_range_or_late_loss(int room, uint id, float distance, double gap)
+    {
+        var op = new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage);
+        var b = NewPatrol();
+        var facts = BridgeFacts with { RoomIndex = room };
+        LoseTarget(op, b, BridgeFacts, Distant, 0);
+        LoseTarget(op, b, facts, new(id, Bridge + distance * Vector3.UnitX), gap);
+        b.Chase = Distant;
+        op.Tick(facts, b, T0.AddSeconds(gap + 1), Drive);
+        Assert.True(b.LastAllowNewTargets);
+        Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+    }
+
+    [Theory]
+    [InlineData("combat")]
+    [InlineData("passage")]
+    [InlineData("timeout")]
+    [InlineData("suspend")]
+    [InlineData("unavailable")]
+    [InlineData("exhausted")]
+    [InlineData("early-aggro")]
+    public void Patrol_yields_to_real_aggro_passage_and_bounded_fallback(string reason)
+    {
+        var op = new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage);
+        var b = NewPatrol();
+        LoseTarget(op, b, BridgeFacts, Distant, 0);
+        if (reason is "unavailable" or "exhausted") b.SearchResult = new(reason == "exhausted", null);
+        LoseTarget(op, b, BridgeFacts, Distant, 2);
+        b.Chase = Distant;
+        if (reason == "passage")
+        {
+            Assert.Equal(OpStatus.Succeeded, op.Tick(BridgeFacts with { PassageOpen = true }, b, T0.AddSeconds(3), Drive));
+            Assert.Null(op.Claim.Verb);
+            return;
+        }
+        if (reason is "combat" or "early-aggro")
+        {
+            b.Proactive = false;
+            b.Chase = new EnemyChaseTarget(42, Bridge);
+            op.Tick(BridgeFacts with { InCombat = reason == "combat" }, b, T0.AddSeconds(3), Drive);
+            Assert.False(b.LastAllowNewTargets);
+            var attack = Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+            Assert.Equal(42UL, attack.TargetId);
+            Assert.False(attack.IsProactivePull);
+            return;
+        }
+        if (reason == "suspend") op.OnSuspended();
+        op.Tick(BridgeFacts, b, T0.AddSeconds(reason == "timeout" ? 18 : 3), Drive);
+        Assert.True(b.LastAllowNewTargets);
+        Assert.Equal(reason == "exhausted", b.UsedFallback);
+        Assert.IsType<AttackTargetVerb>(op.Claim.Verb);
+    }
+
 	private static FloorFacts Facts(Vector3 playerPosition, bool inCombat = false, bool dead = false)
 	{
 		return new FloorFacts(1, 0, new Observation<int>(0, T0, 1L), playerPosition, ActorPose.Ordinary(playerPosition, dead, inCombat), inCombat, dead, false, null);
@@ -151,6 +254,18 @@ public sealed class Batch4OpenChestCombatChaseTests
 
 	private sealed class FakeNativeBoundary : INativeBoundary
 	{
+        internal bool Proactive, Reached, UsedFallback;
+        internal int? CompletedRoom;
+        internal QuotaSearchResult SearchResult;
+
+        public QuotaSearchResult NextQuotaSearchRoom(Vector3 position) => SearchResult;
+        public void CompleteQuotaSearchRoom(int room, bool reached) => (CompletedRoom, Reached) = (room, reached);
+        public EnemyChaseTarget? ChaseAfterQuotaSearch(Vector3 position)
+        {
+            UsedFallback = true;
+            return ChaseTarget(position, true);
+        }
+
 		internal EnemyChaseTarget? Chase { get; set; }
 
 		internal int ChaseCalls { get; private set; }
@@ -200,7 +315,7 @@ public sealed class Batch4OpenChestCombatChaseTests
 		{
 			ChaseCalls++;
 			LastAllowNewTargets = allowNewTargets;
-			return Chase;
+			return Proactive && !allowNewTargets ? null : Chase;
 		}
 	}
 }

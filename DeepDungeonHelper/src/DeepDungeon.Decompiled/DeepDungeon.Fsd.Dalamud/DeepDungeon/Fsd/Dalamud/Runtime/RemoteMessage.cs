@@ -8,6 +8,16 @@ internal enum RemoteEvent { Error, Complete, Death, Loop, Report, FloorSoon, Rai
 
 internal sealed record RemoteMessage(string Subject, string Text)
 {
+    internal static RemoteMessage? Summit(RemoteNotificationSettings settings, uint dungeon, int floor)
+    {
+        if (!settings.Enabled || !settings.SummitReached ||
+            DeepDungeonFloorClassifier.Classify(dungeon, floor) != DeepDungeonFloorKind.Result) return null;
+        var area = FsdEngine.ResolveActivityDungeonName(dungeon);
+        return new(L10n.Text("恭喜登顶！", "Summit reached!"),
+            L10n.Text($"恭喜抵达{area}第 {floor} 层！请回到游戏确认终局交互和奖励。如角色停在途中，请手动接管。",
+                $"Congratulations! You've reached floor {floor} of {area}. Check the final interaction and rewards in game. Take over if movement stalls."));
+    }
+
 	internal static RemoteMessage Test => new(L10n.Text("测试消息", "Test message"), L10n.Text("远程通知测试成功。此消息由你在插件内手动触发。", "Notification test successful. Sent manually from your plugin."));
 
 	// Never send raw status lines, arbitrary exception text, targets, names or log fragments.
@@ -31,7 +41,7 @@ internal sealed record RemoteMessage(string Subject, string Text)
 	}
 
 	internal static RemoteMessage Create(RemoteEvent kind, HarvestRecord? record, FsdActivitySnapshot activity,
-		uint dungeon, string reason = "", string status = "")
+		uint dungeon, string reason = "", string status = "", DeathCause? cause = null)
 	{
 		int.TryParse(reason, out int targetFloor);
 		string area = record?.Area ?? FsdEngine.ResolveActivityDungeonName(dungeon) ?? L10n.Text("深层迷宫", "Deep dungeon");
@@ -48,8 +58,8 @@ internal sealed record RemoteMessage(string Subject, string Text)
 			RemoteEvent.Error => new(L10n.Text("需要你的帮助", "Help needed"), place + (L10n.English ? $"Reason: {StopReason(reason, status)}\n" : L10n.Chinese($"停止原因：{StopReason(reason, status)}\n")) + stats + L10n.Text("探索已停止，请及时检查。", "Run stopped. Check the game.")),
 			RemoteEvent.Complete => new(L10n.Text("探索完成", "Run complete"), place + stats + L10n.Text("愿你此行满载而归。", "May you return laden with treasure.")),
 			RemoteEvent.FloorSoon => new(L10n.Text("即将进入指定楼层", "Approaching floor"), place + stats + (targetFloor is >= 1 and <= 200 ? (L10n.English ? $"Next floor: {targetFloor}" : L10n.Chinese($"即将进入第 {targetFloor} 层")) : "")),
-            RemoteEvent.Raised => new(L10n.Text("触发重生", "Raising activated"), place + stats + L10n.Text("角色已重生，请留意后续探索。", "Your character has revived.")),
-            RemoteEvent.Death => new(L10n.Text("角色死亡", "KO"), place + stats + L10n.Text("请检查角色状态。", "Check your character.")),
+            RemoteEvent.Raised => new(L10n.Text("触发重生", "Raising activated"), place + stats + DeathCause.Line(cause) + L10n.Text("角色已重生，请留意后续探索。", "Your character has revived. Keep an eye on the run.")),
+            RemoteEvent.Death => new(L10n.Text("角色死亡", "KO"), place + stats + DeathCause.Line(cause) + L10n.Text("请检查角色状态。", "Check your character.")),
 			RemoteEvent.Loop => new(L10n.Text("本轮探索完成", "Loop complete"), (place + stats).TrimEnd()),
 			_ => new(L10n.Text("探索简报", "Run report"), (place + (L10n.English ? $"Action: {FsdActivityPresenter.Label(activity)}\n" : L10n.Chinese($"当前动作：{FsdActivityPresenter.Label(activity)}\n")) + stats).TrimEnd())
 		};
@@ -71,15 +81,18 @@ internal sealed class RemoteRun(int completed)
 		_stopped = true;
 		if (!s.Enabled) return null;
 		if (kind == RunNotificationKind.ErrorStopped)
-			return s.ErrorStop ? RemoteEvent.Error : _pendingDeath ? RemoteEvent.Death : null;
+			return s.ErrorStop ? RemoteEvent.Error : _pendingDeath && s.Death ? RemoteEvent.Death : null;
 		if (s.Completed) return RemoteEvent.Complete;
 		return s.EachLoop ? RemoteEvent.Loop : null;
 	}
 
-	internal void Death(RemoteNotificationSettings s, long sequence)
+	internal DeathCause? LastDeath { get; private set; }
+
+	internal void Death(RemoteNotificationSettings s, long sequence, DeathCause? cause = null)
 	{
 		if (_stopped || sequence <= _death) return;
 		_death = sequence;
+		LastDeath = cause;
 		_pendingDeath = s.Enabled && s.Death;
 	}
 

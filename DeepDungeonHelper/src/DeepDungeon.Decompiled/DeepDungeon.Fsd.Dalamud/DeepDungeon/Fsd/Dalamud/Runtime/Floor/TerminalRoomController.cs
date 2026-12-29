@@ -29,11 +29,16 @@ internal sealed class TerminalRoomController
 
 	private readonly Action<byte, string> DestroyFloorRuntime;
 
-	private readonly Func<Vector3, Vector3> ResolvePassageWalkingPosition;
+	private readonly TerminalNavigation _routes;
+    private const string GroundLease = "terminal:ground";
+    private bool _ownsGround, _active;
+    private DateTime _roomBusySince;
+    private DateTime _altarAccessibleAt;
+    private DateTime _altarDispatchedAt;
 
 	private readonly HashSet<ulong> _resultOpened = new HashSet<ulong>();
 
-	private IGameObject? _resultChest;
+	private (ulong Id, uint EntityId, uint BaseId)? _resultChest;
 
 	private DateTime _resultNextTick;
 
@@ -46,6 +51,10 @@ internal sealed class TerminalRoomController
 	private DateTime _resultInteractedAt;
 
 	private bool _resultEntered;
+	private long _roomSequence;
+	private ulong _boundAltar;
+	private bool _altarEvidence;
+	private readonly TerminalRewardReceipt _reward = new();
 
 	private ulong _resultAltarInteractedId;
 
@@ -63,7 +72,6 @@ internal sealed class TerminalRoomController
 
 	private Vector3 _potdRewardPosition;
 
-	private int? _potdRewardCountBefore;
 
 	private long _potdRewardCompletionBefore;
 
@@ -74,6 +82,8 @@ internal sealed class TerminalRoomController
 	private DateTime _potdAtRewardRegion;
 
 	private DateTime _terminalTransferStarted;
+    private DateTime _ptPortalMissingSince;
+    private DateTime _ptLandedAt;
 
 	private DateTime _terminalTransferNextTick;
 
@@ -98,19 +108,72 @@ internal sealed class TerminalRoomController
 		}
 	}
 
-	public TerminalRoomController(RunContext context, NavigationHelper navigation, Action<string> setStatus, Action<string, object> record, Action<byte, string> endFloor, Func<Vector3, Vector3> walkingPosition)
+	public TerminalRoomController(RunContext context, NavigationHelper navigation, Action<string> setStatus, Action<string, object> record, Action<byte, string> endFloor)
 	{
 		_ctx = context;
 		_navHelper = navigation;
 		_setStatus = setStatus;
 		RecordReplayEvent = record;
 		DestroyFloorRuntime = endFloor;
-		ResolvePassageWalkingPosition = walkingPosition;
+		_routes = new TerminalNavigation(record, context);
 	}
 
-	public unsafe void UpdateResultRoom()
+    internal void Suspend()
+    {
+        if (!_active) return;
+        _active = false;
+        _routes.Cancel();
+        if (!_ownsGround) return;
+        _ownsGround = false;
+        FixedPartyOffsetBridge.Release(GroundLease);
+    }
+
+    private static TerminalTarget Target(TerminalLeg leg, IGameObject obj, uint expected,
+        Vector3? fallback = null, uint? itemId = null) =>
+        new(leg, obj?.BaseId ?? expected, obj?.Position ?? fallback, obj?.GameObjectId ?? 0,
+            obj?.Name.TextValue, obj?.IsTargetable, itemId);
+
+    private bool Arrived(TerminalTarget target, DateTime now, Vector3 player, string description, string wait = null)
+    {
+        _active = true;
+        target = target with { DungeonId = _ctx.Duty.DungeonId, Floor = _ctx.Duty.Floor };
+        float offset = CombatPositionNavigation.CurrentYOffset;
+        if (wait == null && target.Position.HasValue && CombatPositionNavigation.HasYOffset(offset) && !_ownsGround)
+        {
+            // A manual offset may survive an otherwise zero-offset boss/result floor.
+            // Do not change the user's settings. Require an observed zero on a later tick.
+            FixedPartyOffsetBridge.Acquire(GroundLease);
+            _ownsGround = true;
+        }
+        var step = _routes.Tick(target, now, player, offset, wait);
+        if (step == TerminalStep.Expired)
+        {
+            // Once an interaction was dispatched, retain the independent evidence deadline.
+            if ((target.Leg == TerminalLeg.Altar && _altarDispatchedAt != default) ||
+                (target.Leg == TerminalLeg.Chest && _resultInteractedAt != default))
+                return false;
+            StopResultReview($"{_ctx.Duty.Floor}层：{description}导航持续失败（{_routes.State}）；已保留现场。", now);
+            return false;
+        }
+        if (wait == null)
+            Status = _ctx.StatusLine = _routes.Walking
+                ? L10n.Text("正在沿已检查的地面分段接近奖励。", "Approaching the reward in checked steps.")
+                : step == TerminalStep.Waiting
+                ? $"{_ctx.Duty.Floor}层：等待{description}导航" : $"{_ctx.Duty.Floor}层：前往{description}";
+        return step == TerminalStep.Arrived;
+    }
+
+	public unsafe void UpdateResultRoom(Action<uint, int> onSummitReached)
 	{
 		RunContext ctx = _ctx;
+		// Refresh every frame, independently of the 500 ms object poll.
+		_routes.RefreshWalk();
+		if (_routes.Manual)
+		{
+			StopResultReview(L10n.Text("已手动接管，终局奖励未核验，请确认后自行退本。",
+				"Manual control detected. Reward unverified. Check it before leaving."), DateTime.UtcNow);
+			return;
+		}
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		if (localPlayer == null)
 		{
@@ -126,8 +189,11 @@ internal sealed class TerminalRoomController
 		{
 			DestroyFloorRuntime(ctx.Duty.Floor, "result-room");
 			_resultEntered = true;
-			ctx.TerminalRoomObserved = true;
+			ctx.TerminalRoomObserved = ctx.TerminalRewardsRequired = true;
 			_resultStarted = utcNow;
+            _roomSequence = ctx.DutyCompletionSequence;
+            // One controller per run. Notify even when projection or reward handling never succeeds.
+            onSummitReached?.Invoke(ctx.Duty.DungeonId, ctx.Duty.Floor);
 			RecordReplayEvent("result-room-entered", new
 			{
 				floor = ctx.Duty.Floor,
@@ -172,10 +238,16 @@ internal sealed class TerminalRoomController
 		}
 		else
 		{
-			if (Service.Condition[ConditionFlag.InCombat] || localPlayer.IsCasting)
-			{
-				return;
-			}
+            if (Service.Condition[ConditionFlag.InCombat] || localPlayer.IsCasting)
+            {
+                if (_roomBusySince == default) _roomBusySince = utcNow;
+                Status = ctx.StatusLine = $"{ctx.Duty.Floor}层：等待战斗或读条结束";
+                Arrived(new(TerminalLeg.Room, 0, null), utcNow, localPlayer.Position, "终局房间", "combat-or-cast");
+                if (TerminalTiming.ApproachExpired(_roomBusySince, default, utcNow))
+                    StopResultReview($"{ctx.Duty.Floor}层：终局房间持续处于战斗或读条状态；已保留现场。", utcNow);
+                return;
+            }
+            _roomBusySince = default;
 			if (Potd200RewardPolicy.IsTerminal(ctx.Duty.DungeonId, ctx.Duty.Floor))
 			{
 				UpdatePotd200(utcNow);
@@ -186,14 +258,20 @@ internal sealed class TerminalRoomController
 				UpdateResultAltar(profile, utcNow);
 				return;
 			}
-			if (_resultChest != null)
-			{
-				IGameObject gameObject = Service.GameObjects.FirstOrDefault((IGameObject obj) => obj.GameObjectId == _resultChest.GameObjectId && obj.EntityId == _resultChest.EntityId && obj.BaseId == _resultChest.BaseId);
-				if (gameObject == null)
-				{
-					StopResultReview("奖励箱在确认原生开启状态前消失；请验收100层物件与奖励。", utcNow);
-					return;
-				}
+            IGameObject chest = null;
+            if (_resultChest is { } bound)
+            {
+                bool expired = TerminalTiming.InteractionExpired(_resultChestStarted, default, _resultInteractedAt, utcNow);
+                IGameObject gameObject = Service.GameObjects.FirstOrDefault(obj =>
+                    obj.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Treasure &&
+                    obj.GameObjectId == bound.Id && obj.EntityId == bound.EntityId && obj.BaseId == bound.BaseId);
+                if (gameObject == null || gameObject.Address == 0)
+                {
+                    Arrived(new(TerminalLeg.Chest, bound.BaseId, null, bound.Id), utcNow, localPlayer.Position, "奖励箱", "bound-chest-missing");
+                    if (expired) StopResultReview("奖励箱在确认原生开启状态前消失；请验收100层物件与奖励。", utcNow);
+                    return;
+                }
+                chest = gameObject;
 				Treasure* address = (Treasure*)gameObject.Address;
 				if (_resultInteractedAt != default(DateTime) && (int)address->State >= 2)
 				{
@@ -207,10 +285,11 @@ internal sealed class TerminalRoomController
 					});
 					Service.Log.Info($"[ResultRoom] Reward coffer opened id={gameObject.GameObjectId}, baseId={gameObject.BaseId}, state={address->State}; inventory receipt/exit still require live verification");
 					_resultChest = null;
+                    chest = null;
 					_resultInteractedAt = default;
 					_resultStarted = utcNow;
 				}
-				else if ((utcNow - ((_resultInteractedAt == default(DateTime)) ? _resultChestStarted : _resultInteractedAt)).TotalSeconds > 60.0)
+				else if (expired)
 				{
 					StopResultReview("奖励箱导航／开启逾时；已保留100层现场。", utcNow);
 					return;
@@ -221,7 +300,7 @@ internal sealed class TerminalRoomController
 				float num = float.MaxValue;
 				foreach (IGameObject gameObject2 in Service.GameObjects)
 				{
-					if (gameObject2.ObjectKind != global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Treasure || !gameObject2.IsTargetable || _resultOpened.Contains(gameObject2.GameObjectId))
+					if (gameObject2.ObjectKind != global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Treasure || gameObject2.Address == 0 || !gameObject2.IsTargetable || _resultOpened.Contains(gameObject2.GameObjectId))
 					{
 						continue;
 					}
@@ -232,14 +311,16 @@ internal sealed class TerminalRoomController
 						if (num2 < num)
 						{
 							num = num2;
-							_resultChest = gameObject2;
+							chest = gameObject2;
+                            _resultChest = (chest.GameObjectId, chest.EntityId, chest.BaseId);
 						}
 					}
 				}
 				if (_resultChest == null)
 				{
 					Status = "100层：等待奖励箱物件";
-					if ((utcNow - _resultStarted).TotalSeconds >= 10.0)
+                    Arrived(new(TerminalLeg.Chest, 0, null), utcNow, localPlayer.Position, "奖励箱", "waiting-chest");
+                    if ((utcNow - _resultStarted).TotalSeconds >= TerminalTiming.ChestSpawnSeconds)
 					{
 						StopResultReview($"100层已确认开启 {_resultOpened.Count} 个奖励箱；请验收奖励与出口，探索已停止并保留现场。", utcNow);
 					}
@@ -247,27 +328,12 @@ internal sealed class TerminalRoomController
 				}
 				_resultChestStarted = utcNow;
 			}
-			NavigationState navigationState = _navHelper.Navigate(_resultChest.Position, localPlayer.Position, 2.5f);
-			Status = $"100层：前往奖励箱 {_resultChest.BaseId}";
-			switch (navigationState)
-			{
-			case NavigationState.StuckGiveUp:
-			case NavigationState.Failed:
-				StopResultReview("奖励房导航失败；请验收100层地图。", utcNow);
-				break;
-			case NavigationState.Arrived:
-				if (!(utcNow < _resultNextInteract))
-				{
-					_resultNextInteract = utcNow.Add(InteractionTiming.GetRetryInterval());
-					GameInteraction.InteractWith(_resultChest, 3f, force: false, out string failure, out bool dispatched);
-					if (dispatched && _resultInteractedAt == default(DateTime))
-					{
-						_resultInteractedAt = utcNow;
-					}
-					RecordReplayEvent("result-chest-interaction", new { _resultChest.GameObjectId, _resultChest.BaseId, dispatched, failure });
-				}
-				break;
-			}
+            if (chest == null || !Arrived(Target(TerminalLeg.Chest, chest, chest.BaseId), utcNow, localPlayer.Position,
+                "奖励箱", !chest.IsTargetable ? "chest-not-targetable" : null) || utcNow < _resultNextInteract) return;
+            _resultNextInteract = utcNow.Add(InteractionTiming.GetRetryInterval());
+            GameInteraction.InteractWith(chest, 3f, force: false, out string failure, out bool dispatched);
+            if (dispatched && _resultInteractedAt == default) _resultInteractedAt = utcNow;
+            RecordReplayEvent("result-chest-interaction", new { chest.GameObjectId, chest.BaseId, dispatched, failure });
 		}
 	}
 
@@ -280,88 +346,118 @@ internal sealed class TerminalRoomController
 			return;
 		}
 		IGameObject gameObject = Service.GameObjects.FirstOrDefault((IGameObject obj) => obj.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && obj.BaseId == profile.BaseId);
-		IGameObject gameObject2 = Service.GameObjects.FirstOrDefault((IGameObject obj) => obj.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && obj.BaseId == 2005809 && obj.IsTargetable);
-		if (gameObject != null && ResultAltarPolicy.CanConfirm(in profile, _resultAltarInteractedId, gameObject.GameObjectId, gameObject.IsTargetable, _resultAltarCompletionBefore, ctx.DutyCompletionSequence, _resultExitBefore, gameObject2?.GameObjectId ?? 0, ctx.DutyFailureObserved))
+		IGameObject gameObject2 = Service.GameObjects.FirstOrDefault((IGameObject obj) => obj.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && obj.BaseId == ResultAltarPolicy.ExitBaseId && obj.IsTargetable);
+		if (ctx.DutyFailureObserved)
+		{
+			StopResultReview("100层已收到失败事件，停止祭坛交互。", now);
+			return;
+		}
+		if (ResultAltarPolicy.UnverifiedCompletion(profile.BaseId, _resultAltarInteractedId,
+			_roomSequence, ctx.DutyCompletionSequence, ctx.DutyFailureObserved))
+		{
+			StopResultReview(L10n.Text("观察到外部完成事件，DDH 未核验祭坛奖励。已保留存档，请手动确认。",
+				"External completion detected. Altar reward unverified. Save preserved for manual review."), now);
+			return;
+		}
+		if (gameObject != null)
+		{
+			if (_boundAltar != 0 && _boundAltar != gameObject.GameObjectId)
+			{
+				StopResultReview("终局物件实例已变更，未核验奖励，请手动确认。", now);
+				return;
+			}
+			_boundAltar = gameObject.GameObjectId;
+			// Keep a witnessed transition if the object despawns before the inventory refresh.
+			_altarEvidence |= ResultAltarPolicy.CanConfirm(in profile, _resultAltarInteractedId, _boundAltar,
+				gameObject.IsTargetable, _resultAltarCompletionBefore, ctx.DutyCompletionSequence,
+				_resultExitBefore, gameObject2?.GameObjectId ?? 0, ctx.DutyFailureObserved);
+		}
+		bool credited = _resultAltarInteractedId != 0 && _reward.Increased(profile.RewardItem,
+			_resultAltarInteractedId, DeepDungeonLootTracker.LoadedRewardCount(profile.RewardItem), ctx.DutyFailureObserved);
+		if (_altarEvidence && credited)
 		{
 			_resultAltarComplete = true;
 			bool flag = ctx.Duty.DungeonId == DungeonCatalog.HeavenOnHigh.DutyDungeonId || (ctx.FarmingPlan?.HoldAfterClear ?? false);
 			FinishResult(flag);
 			RecordReplayEvent("result-altar-completed", new
 			{
-				GameObjectId = gameObject.GameObjectId,
-				BaseId = gameObject.BaseId,
+				GameObjectId = _resultAltarInteractedId,
+				profile.BaseId, profile.RewardItem, countBefore = _reward.Before, countAfter = _reward.After, delta = _reward.Delta,
 				before = _resultAltarCompletionBefore,
 				after = ctx.DutyCompletionSequence,
 				evidence = profile.Evidence.ToString(),
 				exitBefore = _resultExitBefore,
 				exitNow = gameObject2?.GameObjectId
 			});
-			Service.Log.Info($"[ResultRoom] Dungeon {ctx.Duty.DungeonId} altar {gameObject.BaseId} confirmed by {profile.Evidence}; stayInDuty={flag}.");
+			Service.Log.Info($"[ResultRoom] Dungeon {ctx.Duty.DungeonId} altar {profile.BaseId} item={profile.RewardItem} delta={_reward.Delta} confirmed by {profile.Evidence}; stayInDuty={flag}.");
 		}
-		else if ((now - _resultStarted).TotalSeconds > 60.0)
+        else if (TerminalTiming.InteractionExpired(_resultStarted, _altarAccessibleAt, _altarDispatchedAt, now))
+        {
+            StopResultReview("100层祭坛导航／完成确认逾时；已保留现场。", now);
+        }
+		else if (gameObject == null || !gameObject.IsTargetable || _resultAltarInteractedId != 0)
 		{
-			StopResultReview("100层祭坛导航／完成确认逾时；已保留现场。", now);
-		}
-		else if (gameObject == null || !gameObject.IsTargetable)
-		{
-			Status = "100层：等待祭坛物件／完成事件";
-		}
-		else if (_resultAltarInteractedId != 0L && gameObject.GameObjectId != _resultAltarInteractedId)
-		{
-			StopResultReview("100层祭坛身份在互动后改变；已保留现场。", now);
+			Status = ctx.StatusLine = _resultAltarInteractedId == 0 ? "100层：等待终局物件"
+				: L10n.Text("等待奖励数量增加及完成凭据，未确认前不会退本。", "Waiting for the item increase and completion evidence. Staying in the duty.");
+			Arrived(Target(TerminalLeg.Altar, gameObject, profile.BaseId), now, localPlayer.Position, "祭坛",
+				_resultAltarInteractedId == 0 ? "waiting-altar" : "waiting-completion");
 		}
 		else
 		{
-			if (Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent] || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent])
-			{
-				return;
-			}
-			NavigationState navigationState = _navHelper.Navigate(ResolvePassageWalkingPosition(gameObject.Position), localPlayer.Position, 2.5f);
-			string statusLine = (Status = "100层：前往小型祭坛");
-			ctx.StatusLine = statusLine;
-			switch (navigationState)
-			{
-			case NavigationState.StuckGiveUp:
-			case NavigationState.Failed:
-				StopResultReview("100层祭坛导航失败；已保留现场。", now);
-				break;
-			case NavigationState.Arrived:
-			{
-				if (now < _resultNextInteract)
-				{
-					break;
-				}
+            bool occupied = Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent] || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent];
+            if (!occupied && _altarAccessibleAt == default) _altarAccessibleAt = now;
+            // Warm the baseline on approach, then sample again on the click tick.
+            // Do not waste a brief in-range window waiting for the second bag sample.
+            bool baseline = !occupied && PrepareReceipt(profile.RewardItem, gameObject.GameObjectId, now);
+            string name = gameObject.Name.TextValue;
+            if (Arrived(Target(TerminalLeg.Altar, gameObject, profile.BaseId), now, localPlayer.Position,
+                string.IsNullOrWhiteSpace(name) ? "终局物件" : name, occupied ? "occupied" : null))
+            {
+				if (!baseline) { WaitingForInventory(); return; }
+				if (now < _resultNextInteract) return;
 				_resultNextInteract = now.Add(InteractionTiming.GetRetryInterval());
 				long dutyCompletionSequence = ctx.DutyCompletionSequence;
 				ulong resultExitBefore = gameObject2?.GameObjectId ?? 0;
 				GameInteraction.InteractWith(gameObject, 3f, force: false, out string failure, out bool dispatched);
 				if (dispatched)
 				{
-					if (_resultAltarInteractedId == 0L)
-					{
-						_resultAltarInteractedId = gameObject.GameObjectId;
-						_resultAltarCompletionBefore = dutyCompletionSequence;
-						_resultExitBefore = resultExitBefore;
-					}
+					_resultAltarInteractedId = gameObject.GameObjectId;
+					_altarDispatchedAt = now;
+					_resultAltarCompletionBefore = dutyCompletionSequence;
+					_resultExitBefore = resultExitBefore;
 					_navHelper.Cancel();
 				}
+				else if (failure is "horizontal-range-rejected" or "native-interaction-range-rejected")
+					_routes.RejectInteraction();
 				RecordReplayEvent("result-altar-interaction", new
 				{
 					GameObjectId = gameObject.GameObjectId,
 					BaseId = gameObject.BaseId,
 					dispatched = dispatched,
 					failure = failure,
+					profile.RewardItem, countBefore = _reward.Before,
 					completionBefore = dutyCompletionSequence
 				});
 				Service.Log.Info($"[ResultRoom] Dungeon {ctx.Duty.DungeonId} altar interaction: id={gameObject.GameObjectId}, dispatched={dispatched}, reason={failure}; awaiting {profile.Evidence}.");
-				break;
-			}
 			}
 		}
 	}
 
+	private bool PrepareReceipt(uint item, ulong actor, DateTime now) =>
+		_reward.Prepare(item, actor, DeepDungeonLootTracker.LoadedRewardCount(item), now);
+
+	private void WaitingForInventory() =>
+		Status = _ctx.StatusLine = L10n.Text("正在核对领奖前的背包数量。", "Checking inventory before claiming the reward.");
+
 	private void FinishResult(bool stayInDuty)
 	{
+		if (_reward.Delta is not > 0 || _ctx.DutyFailureObserved)
+		{
+			StopResultReview("未确认本次奖励增加，保留现场。", DateTime.UtcNow);
+			return;
+		}
+		_ctx.TerminalRewardVerified = true;
+        Suspend();
 		_navHelper.Cancel();
 		_ctx.Navigator.CancelAll();
 		_ctx.TerminalRewardsRequired = false;
@@ -377,6 +473,10 @@ internal sealed class TerminalRoomController
 
 	private void StopResultReview(string message, DateTime now)
 	{
+        _routes.Final(message, now);
+		RecordReplayEvent("terminal-reward-unverified", new { _reward.Actor, _reward.Item,
+			_reward.Before, _reward.After, _reward.Delta, _altarEvidence, message });
+        Suspend();
 		_navHelper.Cancel();
 		RunContext ctx = _ctx;
 		string statusLine = (Status = message);
@@ -437,25 +537,36 @@ internal sealed class TerminalRoomController
 				}
 			}
 		}
-		bool flag;
-		int count;
-		int num3;
-		if (_potdRewardDispatchedAt != default(DateTime))
-		{
-			flag = DeepDungeonLootTracker.TryGetItemCount(_potdRewardProfile.ItemId, out count, out string _);
-			if (flag)
-			{
-				int? potdRewardCountBefore = _potdRewardCountBefore;
-				if (potdRewardCountBefore.HasValue)
-				{
-					int valueOrDefault = potdRewardCountBefore.GetValueOrDefault();
-					num3 = ((count > valueOrDefault) ? 1 : 0);
-					goto IL_0135;
-				}
-			}
-			num3 = 0;
-			goto IL_0135;
-		}
+        if (_potdRewardDispatchedAt != default)
+        {
+            Arrived(Target(TerminalLeg.PotdReward, gameObject, _potdRewardProfile.BaseId, _potdRewardPosition,
+                _potdRewardProfile.ItemId), now, localPlayer.Position, "奖励", "waiting-reward-confirmation");
+            int? after = DeepDungeonLootTracker.LoadedRewardCount(_potdRewardProfile.ItemId);
+            if (_reward.Increased(_potdRewardProfile.ItemId, _potdRewardId, after, _ctx.DutyFailureObserved) &&
+				Potd200RewardPolicy.CanConfirm(_reward.Before, after, gameObject is { IsTargetable: false },
+                _potdRewardCompletionBefore, _ctx.DutyCompletionSequence, _ctx.DutyFailureObserved))
+            {
+                _resultOpened.Add(_potdRewardId);
+                RecordReplayEvent("result-reward-received", new
+                {
+                    actorId = _potdRewardId,
+                    _potdRewardProfile.BaseId,
+                    _potdRewardProfile.ItemId,
+                    before = _reward.Before, delta = _reward.Delta,
+                    after,
+                    completionBefore = _potdRewardCompletionBefore,
+                    completionNow = _ctx.DutyCompletionSequence,
+                    evidence = "inventory-increase"
+                });
+                _potdRewardId = 0;
+                _potdRewardDispatchedAt = default;
+            }
+            else if ((now - _potdRewardDispatchedAt).TotalSeconds > TerminalTiming.ConfirmationSeconds)
+            {
+                StopResultReview("200层：尚未确认奖励领取；已保留现场。", now);
+            }
+            return;
+        }
 		if (_potdRewardId == 0L && gameObject != null)
 		{
 			_potdRewardId = gameObject.GameObjectId;
@@ -479,7 +590,7 @@ internal sealed class TerminalRoomController
 		}
 		if (_potdRewardId != 0L)
 		{
-			if ((now - _potdRewardBoundAt).TotalSeconds > 180.0)
+			if ((now - _potdRewardBoundAt).TotalSeconds > TerminalTiming.RewardApproachSeconds)
 			{
 				StopResultReview("200层：奖励物件接近逾时；已保留现场。", now);
 				return;
@@ -488,26 +599,27 @@ internal sealed class TerminalRoomController
 			{
 				_potdRewardPosition = gameObject.Position;
 			}
-			NavigationState navigationState = _navHelper.Navigate(_potdRewardPosition, localPlayer.Position, 2.5f);
-			string error = (Status = (_ctx.StatusLine = $"200层：前往奖励 {_potdRewardProfile.BaseId}"));
-			if (navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed)
+            bool occupied = Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.OccupiedInQuestEvent] || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent];
+            bool baseline = !occupied && gameObject is { IsTargetable: true } && PrepareReceipt(_potdRewardProfile.ItemId, _potdRewardId, now);
+            if (!Arrived(Target(TerminalLeg.PotdReward, gameObject, _potdRewardProfile.BaseId, _potdRewardPosition,
+                _potdRewardProfile.ItemId), now, localPlayer.Position, "奖励", occupied ? "occupied" : null)) return;
+            if (gameObject != null && gameObject.IsTargetable && now >= _resultNextInteract && !occupied)
 			{
-				StopResultReview("200层：奖励导航失败；已保留现场。", now);
-			}
-			if (gameObject != null && gameObject.IsTargetable && navigationState == NavigationState.Arrived && !(now < _resultNextInteract) && !Service.Condition[ConditionFlag.OccupiedInEvent] && !Service.Condition[ConditionFlag.OccupiedInQuestEvent] && !Service.Condition[ConditionFlag.OccupiedInCutSceneEvent])
-			{
-				int? num4 = (DeepDungeonLootTracker.TryGetItemCount(_potdRewardProfile.ItemId, out int count2, out error) ? new int?(count2) : ((int?)null));
+				if (!baseline) { WaitingForInventory(); return; }
+				int? num4 = _reward.Before;
 				long dutyCompletionSequence = _ctx.DutyCompletionSequence;
 				_resultNextInteract = now.Add(InteractionTiming.GetRetryInterval());
 				GameInteraction.InteractWith(gameObject, 3f, force: false, out string failure, out bool dispatched);
 				if (dispatched)
 				{
-					_potdRewardCountBefore = num4;
+
 					_potdRewardCompletionBefore = dutyCompletionSequence;
 					_potdRewardDispatchedAt = now;
 					_navHelper.Cancel();
 					Status = (_ctx.StatusLine = "200层：等待领奖确认");
 				}
+				else if (failure is "horizontal-range-rejected" or "native-interaction-range-rejected")
+					_routes.RejectInteraction();
 				RecordReplayEvent("result-reward-interaction", new
 				{
 					GameObjectId = gameObject.GameObjectId,
@@ -526,53 +638,20 @@ internal sealed class TerminalRoomController
 			FinishResult(stayInDuty: true);
 			return;
 		}
-		NavigationState navigationState2 = _navHelper.Navigate(Potd200RewardPolicy.Approach, localPlayer.Position, new NavigationRange(8f, NavigationDistanceMetric.Spatial));
-		Status = (_ctx.StatusLine = "200层：沿终局阶梯前往奖励区，等待物件载入");
-		switch (navigationState2)
-		{
-		case NavigationState.StuckGiveUp:
-		case NavigationState.Failed:
-			StopResultReview("200层：终局阶梯导航失败；已保留现场。", now);
-			break;
-		default:
-			_potdAtRewardRegion = default;
-			break;
-		case NavigationState.Arrived:
-			if (_potdAtRewardRegion == default(DateTime))
-			{
-				_potdAtRewardRegion = now;
-			}
-			if ((now - _potdAtRewardRegion).TotalSeconds > 45.0)
-			{
-				StopResultReview("200层：已到奖励区，仍未观察到可领取奖励；已保留现场。", now);
-			}
-			break;
-		}
-		return;
-		IL_0135:
-		bool flag2 = (byte)num3 != 0;
-		bool flag3 = gameObject != null && !gameObject.IsTargetable && _ctx.DutyCompletionSequence > _potdRewardCompletionBefore;
-		if (!_ctx.DutyFailureObserved && (flag2 | flag3))
-		{
-			_resultOpened.Add(_potdRewardId);
-			RecordReplayEvent("result-reward-received", new
-			{
-				actorId = _potdRewardId,
-				BaseId = _potdRewardProfile.BaseId,
-				ItemId = _potdRewardProfile.ItemId,
-				before = _potdRewardCountBefore,
-				after = (flag ? new int?(count) : ((int?)null)),
-				completionBefore = _potdRewardCompletionBefore,
-				completionNow = _ctx.DutyCompletionSequence,
-				evidence = (flag2 ? "inventory-increase" : "duty-completion-and-reward-consumed")
-			});
-			_potdRewardId = 0uL;
-			_potdRewardDispatchedAt = default;
-		}
-		else if ((now - _potdRewardDispatchedAt).TotalSeconds > 60.0)
-		{
-			StopResultReview("200层：尚未确认奖励领取；已保留现场。", now);
-		}
+        if (_potdAtRewardRegion == default && (now - _resultStarted).TotalSeconds > TerminalTiming.StairsSeconds)
+        {
+            StopResultReview("200层：终局阶梯接近逾时；已保留现场。", now);
+            return;
+        }
+        bool arrived = Arrived(new(TerminalLeg.PotdStairs, 0, Potd200RewardPolicy.Approach), now, localPlayer.Position,
+            "终局阶梯奖励区", _potdAtRewardRegion != default ? "waiting-reward" : null);
+        if (arrived && _potdAtRewardRegion == default) _potdAtRewardRegion = now;
+        if (_potdAtRewardRegion != default)
+        {
+            Status = _ctx.StatusLine = "200层：已到奖励区，等待物件载入";
+            if ((now - _potdAtRewardRegion).TotalSeconds > TerminalTiming.RewardSpawnSeconds)
+                StopResultReview("200层：已到奖励区，仍未观察到可领取奖励；已保留现场。", now);
+        }
 	}
 
 	public unsafe bool TryUpdatePt99ResultTransfer(InstanceContentDeepDungeon* dd)
@@ -584,25 +663,21 @@ internal sealed class TerminalRoomController
 		DateTime utcNow = DateTime.UtcNow;
 		if (utcNow < _terminalTransferNextTick)
 		{
-			return _terminalTransferStarted != default(DateTime);
+			return _terminalTransferStarted != default || _ptPortalMissingSince != default;
 		}
 		_terminalTransferNextTick = utcNow.AddMilliseconds(500.0);
 		IGameObject gameObject = null;
 		IGameObject gameObject2 = null;
 		foreach (IGameObject gameObject3 in Service.GameObjects)
 		{
-			if (gameObject3.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && gameObject3.BaseId == 2014940 && gameObject3.IsTargetable)
+			if (gameObject3.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && gameObject3.BaseId == Pt99TransitionPolicy.ResultPortalBaseId && gameObject3.IsTargetable)
 			{
 				gameObject = gameObject3;
 			}
-			else if (gameObject3.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && gameObject3.BaseId == 2014756)
+			else if (gameObject3.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && gameObject3.BaseId == Pt99TransitionPolicy.PassageBaseId)
 			{
 				gameObject2 = gameObject3;
 			}
-		}
-		if (gameObject == null && _terminalTransferStarted == default(DateTime))
-		{
-			return false;
 		}
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		if (localPlayer == null)
@@ -611,10 +686,16 @@ internal sealed class TerminalRoomController
 		}
 		if (_terminalTransferStarted == default(DateTime))
 		{
-			if (gameObject == null)
-			{
-				return false;
-			}
+            if (gameObject == null)
+            {
+                if (_ptPortalMissingSince == default) _ptPortalMissingSince = utcNow;
+                Status = _ctx.StatusLine = "99层：等待终局房间传送物件";
+                Arrived(Target(TerminalLeg.PtPortal, null, Pt99TransitionPolicy.ResultPortalBaseId),
+                    utcNow, localPlayer.Position, "传送物件", "waiting-portal");
+                if (TerminalTiming.ApproachExpired(_ptPortalMissingSince, default, utcNow))
+                    StopResultReview("99层未找到终局传送物件；已保留副本。", utcNow);
+                return true;
+            }
 			DestroyFloorRuntime(dd->Floor, "pt99-result-transfer");
 			_terminalTransferStarted = utcNow;
 			Service.Log.Info($"[PT99.Transfer] Post-boss portal observed: id={gameObject.GameObjectId}, baseId={gameObject.BaseId}, position={gameObject.Position}; awaiting native floor100 after interaction.");
@@ -631,14 +712,16 @@ internal sealed class TerminalRoomController
 				}
 			});
 		}
-		if ((utcNow - _terminalTransferStarted).TotalSeconds > 60.0)
+		if (TerminalTiming.ApproachExpired(_terminalTransferStarted, _ptLandedAt, utcNow))
 		{
 			StopResultReview("99层通关后前往终局房间逾时；已保留副本，请检查传送物件。", utcNow);
 			return true;
 		}
 		if (localPlayer.IsCasting || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.Jumping] || Service.Condition[ConditionFlag.Jumping61])
 		{
-			_navHelper.Cancel();
+            Arrived(_terminalTransferLandingObserved ? Target(TerminalLeg.PtPassage, gameObject2, Pt99TransitionPolicy.PassageBaseId)
+                : Target(TerminalLeg.PtPortal, gameObject, Pt99TransitionPolicy.ResultPortalBaseId),
+                utcNow, localPlayer.Position, "传送物件", "jump-or-event");
 			return true;
 		}
 		if (gameObject2 != null && (_terminalTransferLandingObserved || Pt99TransitionPolicy.OnPassageSide((gameObject == null) ? float.PositiveInfinity : Vector3.Distance(localPlayer.Position, gameObject.Position), Vector3.Distance(localPlayer.Position, gameObject2.Position))))
@@ -646,7 +729,8 @@ internal sealed class TerminalRoomController
 			if (!_terminalTransferLandingObserved)
 			{
 				_terminalTransferLandingObserved = true;
-				_navHelper.Cancel();
+                _ptLandedAt = utcNow;
+                _routes.Cancel();
 				Service.Log.Info($"[PT99.Transfer] Jump landing observed at {localPlayer.Position}; approaching passage {gameObject2.GameObjectId} at {gameObject2.Position}.");
 				RecordReplayEvent("pt99-result-jump-landing", new
 				{
@@ -666,27 +750,20 @@ internal sealed class TerminalRoomController
 					}
 				});
 			}
-			NavigationState navigationState = _navHelper.Navigate(ResolvePassageWalkingPosition(gameObject2.Position), localPlayer.Position, 0.5f);
-			Status = (_ctx.StatusLine = "99层已通关：跨越峡谷后前往传送装置，等待100层");
-			if (navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed)
-			{
-				StopResultReview("99层跨越峡谷后的传送装置导航失败；已保留副本。", utcNow);
-			}
-			return true;
-		}
-		if (gameObject == null || _terminalTransferLandingObserved)
-		{
-			return true;
-		}
-		NavigationState navigationState2 = _navHelper.Navigate(gameObject.Position, localPlayer.Position, 2.5f);
-		Status = (_ctx.StatusLine = "99层已通关：前往终局房间传送物件");
-		switch (navigationState2)
-		{
-		case NavigationState.StuckGiveUp:
-		case NavigationState.Failed:
-			StopResultReview("99层终局房间传送物件导航失败；已保留副本。", utcNow);
-			return true;
-		case NavigationState.Arrived:
+            if (Arrived(Target(TerminalLeg.PtPassage, gameObject2, Pt99TransitionPolicy.PassageBaseId),
+                utcNow, localPlayer.Position, "跨越峡谷后的传送装置"))
+                Status = _ctx.StatusLine = "99层已通关：已到达传送装置，等待100层";
+            return true;
+        }
+        if (_terminalTransferLandingObserved)
+        {
+            Arrived(Target(TerminalLeg.PtPassage, null, Pt99TransitionPolicy.PassageBaseId),
+                utcNow, localPlayer.Position, "传送装置", "waiting-passage");
+            return true;
+        }
+        if (Arrived(Target(TerminalLeg.PtPortal, gameObject, Pt99TransitionPolicy.ResultPortalBaseId),
+            utcNow, localPlayer.Position, "终局房间传送物件") && gameObject != null)
+        {
 			if (!(utcNow < _terminalTransferNextInteract))
 			{
 				_terminalTransferNextInteract = utcNow.Add(InteractionTiming.GetRetryInterval());
@@ -699,10 +776,8 @@ internal sealed class TerminalRoomController
 				RecordReplayEvent("pt99-result-portal-interaction", new { gameObject.GameObjectId, gameObject.BaseId, dispatched, failure });
 				return true;
 			}
-			goto default;
-		default:
-			return true;
 		}
+        return true;
 	}
 
 	public unsafe bool TryUpdateEo99ResultTransfer(InstanceContentDeepDungeon* dd)
@@ -741,6 +816,9 @@ internal sealed class TerminalRoomController
 				});
 			}
 			Status = _ctx.StatusLine = "99层传送已开启，等待终局传送装置。";
+            if (Service.LocalPlayer is { } player)
+                Arrived(Target(TerminalLeg.EoPassage, null, Eo99TransitionPolicy.PassageBaseId),
+                    utcNow, player.Position, "终局传送装置", "waiting-passage");
 			if (Eo99TransitionPolicy.WaitExpired(_eoTerminalTransferStarted, _eoPassageMissingSince, utcNow))
 				StopResultReview("99层未找到终局传送装置，已保留副本，请手动检查。", utcNow);
 			return true;
@@ -774,29 +852,21 @@ internal sealed class TerminalRoomController
 				}
 			});
 		}
-		if ((utcNow - _eoTerminalTransferStarted).TotalSeconds > 60.0)
+		if (Eo99TransitionPolicy.WaitExpired(_eoTerminalTransferStarted, default, utcNow))
 		{
 			StopResultReview("99层通关后前往终局房间逾时；已保留副本，请检查传送装置。", utcNow);
 			return true;
 		}
 		if (localPlayer.IsCasting || Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Service.Condition[ConditionFlag.OccupiedInEvent] || Service.Condition[ConditionFlag.Jumping] || Service.Condition[ConditionFlag.Jumping61])
 		{
-			_navHelper.Cancel();
-			return true;
-		}
-		NavigationState navigationState = _navHelper.Navigate(ResolvePassageWalkingPosition(gameObject.Position), localPlayer.Position, 0.5f);
-		Status = (ctx.StatusLine = "99层已通关：前往传送装置，等待100层");
-		if (navigationState == NavigationState.StuckGiveUp || navigationState == NavigationState.Failed)
-		{
-			if (_eoTerminalTransferStarted != default(DateTime))
-			{
-				Service.Log.Warning($"[EO] 99->100 passage navigation failed state={navigationState}; keeping duty for review.");
-			}
-			StopResultReview("99层终局传送装置导航失败；已保留副本。", utcNow);
-			return true;
-		}
-		if (navigationState == NavigationState.Arrived)
-		{
+            Arrived(Target(TerminalLeg.EoPassage, gameObject, Eo99TransitionPolicy.PassageBaseId),
+                utcNow, localPlayer.Position, "终局传送装置", "jump-or-event");
+            return true;
+        }
+        if (Arrived(Target(TerminalLeg.EoPassage, gameObject, Eo99TransitionPolicy.PassageBaseId),
+            utcNow, localPlayer.Position, "传送装置"))
+        {
+            Status = ctx.StatusLine = "99层已通关：已到达传送装置，等待100层";
 			if (_eoTerminalTransferArrivedAt == default(DateTime))
 			{
 				_eoTerminalTransferArrivedAt = utcNow;

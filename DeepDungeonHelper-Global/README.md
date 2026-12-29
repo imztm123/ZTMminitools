@@ -1,8 +1,17 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.3.7 · Dalamud API 15 · English game client**
+**Global build 1.0.3.8 · Dalamud API 15 · English game client**
 
-This build has been compiled against global Dalamud 15.0.5.0 and verified in the live global client. Use with supervision on high floors; boss mechanics and third-party IPC depend on your own setup.
+Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.3.8
+
+- Resume a solo climb from an existing save or the current floor. The separate single-set takeover stops after the current set.
+- Review your setup, browse five built-in presets and organize your own presets. V6 supports descriptions and imports V1–V5 presets. Select Apply after importing to activate a preset.
+- Smart item use now holds supplies for later floors and bosses. In Orthos, save two demiclones through floor 90, use the surplus in combat on floors 91–98 and prioritize Onion Knight on floor 99. Custom rules support floor effect combinations, ranged threats, shared inventory and per-floor groups.
+- Improved boss pulls, movement during overlapping dragon heads and wing attacks on Orthos floor 30, high-floor gaze and blade mechanics, and escape routes on Pilgrim’s Traverse floor 99.
+- Summit navigation retries with alternative approaches. DDH checks for an increase in the reward item count before leaving. If it cannot verify the reward, it stops for manual review. Summit notifications trigger on reaching the final floor.
+- Updated all three themes, feature search, coffer icons, grip exchanges and KO notifications. Review recent item decisions and export a run by date. Local community notices can be turned off in notification settings.
 
 ## Changes in 1.0.3.7
 
@@ -38,14 +47,14 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.3.7-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.3.8-global.zip).
 
 ## Install
 
 1. Add this URL under Dalamud Settings → Experimental → Custom Plugin Repositories.
    `https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json`
 2. Install **DeepDungeonHelper（深宫引路人国际服版）**. The global and CN builds use the same internal ID. Enable only one repository and one version in each launcher profile.
-3. Enter `/ddh`. Check the Guide tab for Palantir and rotation requirements. Use `/ddh stop` to stop. The language button next to Lock theme switches between English and Chinese.
+3. Enter `/ddh`. Check the Guide tab for Palantir and rotation requirements. Use `/ddh stop` to stop. Use the language button next to Lock theme to choose English, Simplified Chinese or Traditional Chinese.
 
 Navigation prefers Navex, then vnavmesh, then supported direct movements. Direct movement cannot route around obstacles. In Eureka Orthos, enable both automatic and dynamic offset and stay nearby.
 
@@ -53,12 +62,12 @@ Remote notifications are off by default. Settings → Remote notifications suppo
 
 [Discord](https://discord.gg/9p9yw6bqPb) · [Shared source](../DeepDungeonHelper/src) · [License](../DeepDungeonHelper/LICENSE) · [Build dependencies and attribution](../DeepDungeonHelper/README.md)
 
-Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:DalamudLibPath=<path-to-global-Dalamud>` and the project dependencies. Use a clean rebuild when changing editions.
+Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:DalamudLibPath=<path-to-global-Dalamud>` and the project dependencies. This release uses the pinned Global library pair selected by `-p:DDHGlobalDrTest=true`. Use a clean rebuild when changing editions.
 
 ## 国际服版说明
 
-本次同步国服 1.0.3.5。新增四宫独立移动辅助、新版迷你状态条、功能搜索、繁体中文界面与正统优雷卡 91–98 层 22 个小怪技能避障；优化隐藏宝藏拾取、金宝箱漏开、魔陶器策略、80 层 BOSS 原型卡利亚及 93–95 层正统扎戈斧龙处理；修复组队暗号被屏蔽、聚魔柄兑换延迟和迷你状态条显示。国际服版已可正常使用。
+本次同步国服 1.0.3.7。新增指定层接手登顶、启动审查与五套内置预设。优化四宫登顶资源保留、正统优雷卡龙头及高层机制、妖宫 99 层开怪与四宫领奖核验。更新三套主题、预设管理、远程通知、聚魔柄兑换和历史日志。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `748d854de90bbdcb4aceeb410434a0836b764c411e21a1451195a49d983d940a`
+SHA-256 `fa32dad4d7ee48465101dda6def38e89a4ad42c674c374cd757ba372bdfb4e37`

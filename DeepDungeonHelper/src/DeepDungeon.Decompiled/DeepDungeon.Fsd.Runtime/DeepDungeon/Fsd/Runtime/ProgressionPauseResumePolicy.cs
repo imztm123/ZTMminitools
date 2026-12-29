@@ -82,7 +82,9 @@ public static class ProgressionPauseResumePolicy
 		if (currentMode == pausedPlan.Mode)
 		{
 			int currentStartFloor = ResolveCurrentStartFloor(currentMode, currentDungeonId, farming, currentSettings);
-			if (currentStartFloor != pausedPlan.StartFloor)
+			// The starting floor of a borrowed save belongs to its checkpoint,
+			// not the normal new-run entrance in the selected solo mode.
+			if (pausedPlan.IsSavedClimb ? !pausedPlan.ValidSavedClimb() : currentStartFloor != pausedPlan.StartFloor)
 			{
 				mismatches.Add($"起始层段（暂停时：第 {pausedPlan.StartFloor} 层，当前：第 {currentStartFloor} 层）");
 			}

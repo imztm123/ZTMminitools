@@ -38,7 +38,9 @@ internal partial class FsdEngine
 		int num = -1;
 		Vector2 cursorPos = ImGui.GetCursorPos();
 		Vector2 cursorScreenPos = ImGui.GetCursorScreenPos();
-		float unit = showActions ? 1f : Math.Clamp((ImGui.GetContentRegionAvail().X - Em * 2) / 422f, .7f, Math.Max(.7f, Em / 10f));
+		float roomWidth=ImGui.GetContentRegionAvail().X;
+		bool stackItems=!showActions && roomWidth<Em*24;
+		float unit = showActions ? 1f : Math.Clamp((roomWidth - Em * 2) / (stackItems ? 210f : 422f), .7f, Math.Max(.7f, Em / 10f));
 		Vector2 size = new Vector2(204f, 204f) * unit;
 		int localPlayerRoomIndex = RoomGraph.GetLocalPlayerRoomIndex(deepDungeon);
 		ImGui.BeginGroup();
@@ -277,7 +279,7 @@ internal partial class FsdEngine
 		ImGui.SetCursorPos(cursorPos);
 		ImGui.Dummy(size);
 		ImGui.EndGroup();
-		ImGui.SameLine(0f, 16f * ImGuiHelpers.GlobalScale);
+		if (!stackItems) ImGui.SameLine(0f, 16f * ImGuiHelpers.GlobalScale);
 		ImGui.BeginGroup();
 		if (showActions)
 		{

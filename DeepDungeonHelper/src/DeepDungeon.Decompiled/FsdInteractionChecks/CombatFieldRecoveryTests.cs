@@ -154,8 +154,10 @@ public sealed class CombatFieldRecoveryTests
     {
         Assert.False(Eo99TransitionPolicy.WaitExpired(default,default,Now));
         Assert.False(Eo99TransitionPolicy.WaitExpired(default,Now,Now.AddSeconds(59)));
-        Assert.True(Eo99TransitionPolicy.WaitExpired(default,Now,Now.AddSeconds(60)));
-        Assert.True(Eo99TransitionPolicy.WaitExpired(Now,Now.AddSeconds(50),Now.AddSeconds(60)));
+        Assert.False(Eo99TransitionPolicy.WaitExpired(default,Now,Now.AddSeconds(119)));
+        Assert.True(Eo99TransitionPolicy.WaitExpired(default,Now,Now.AddSeconds(120)));
+        Assert.False(Eo99TransitionPolicy.WaitExpired(Now,Now.AddSeconds(50),Now.AddSeconds(60)));
+        Assert.True(Eo99TransitionPolicy.WaitExpired(Now,Now.AddSeconds(110),Now.AddSeconds(120)));
         Assert.True(ResultAltarPolicy.TryGet(3,100,out var profile));
         Assert.Equal(2013285u, profile.BaseId);
         Assert.False(ResultAltarPolicy.CanConfirm(in profile,42,42,false,1,1,0,0,false));

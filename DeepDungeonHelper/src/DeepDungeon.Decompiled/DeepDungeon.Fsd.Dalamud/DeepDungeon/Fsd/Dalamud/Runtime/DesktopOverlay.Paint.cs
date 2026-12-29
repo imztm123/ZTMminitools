@@ -51,6 +51,22 @@ internal sealed partial class DesktopOverlay
 			try
 			{
 				SetTextColor(dc, Color(color));
+				// Fit localized names before allowing ellipsis. Do not resize
+				// the draggable window or change its saved desktop position.
+				Rect bounds = rect;
+				DrawTextW(dc, value, -1, ref bounds, 0x20 | 0x400 | 0x800);
+				int measured = bounds.Right - bounds.Left;
+				if (measured > rect.Right-rect.Left && size > 11)
+				{
+					int smaller = Math.Max(11, size * (rect.Right-rect.Left) / measured);
+					var fitted = CreateFontW(-Scale(smaller),0,0,0,bold?700:400,0,0,0,1,0,0,4,0,"Microsoft YaHei UI");
+					if (fitted!=0)
+					{
+						SelectObject(dc,fitted);
+						DeleteObject(font);
+						font=fitted;
+					}
+				}
 				DrawTextW(dc, value, -1, ref rect, (uint)(0x8024 | 0x800 | align)); // ellipsis, single line, vertically centered
 			}
 			finally { SelectObject(dc, prev); DeleteObject(font); }
@@ -78,18 +94,34 @@ internal sealed partial class DesktopOverlay
 				Box(x, h-3-d, 3, d+1, c.Outline);
 			}
 		}
-		// Small brass-bound chest, drawn at the monitor's DPI.
-		const int ink = 0x281C17;
-		int metal = wild ? 0xE9C78B : 0xFFD77A;
-		Box(11, 9, 21, 17, ink);
-		Box(13, 11, 17, 13, wild ? 0x9B582A : block ? 0x9C591E : 0x7561A7);
-		Box(13, 11, 17, 2, metal);
-		Box(15, 13, 2, 11, metal);
-		Box(26, 13, 2, 11, metal);
-		Box(11, 16, 21, 2, ink);
-		Box(19, 15, 5, 6, ink);
-		Box(20, 16, 3, 4, metal);
-		if (!block && !wild) { Box(32, 5, 1, 7, metal); Box(29, 8, 7, 1, metal); }
+		if (f.Panel != null)
+		{
+			// Stairs and a pennant for climbs. Keep the coffer for hoard runs.
+			for (int i=0;i<3;i++)
+			{
+				int x=10+i*7, y=21-i*5;
+				Box(x,y,7,26-y,c.Outline);
+				Box(x+1,y+1,6,3,c.Accent);
+			}
+			Box(24,5,2,9,c.Accent);
+			Box(26,5,7,3,c.Accent);
+			Box(26,8,4,1,c.Accent);
+		}
+		else
+		{
+			// Small brass-bound chest, drawn at the monitor's DPI.
+			const int ink = 0x281C17;
+			int metal = wild ? 0xE9C78B : 0xFFD77A;
+			Box(11, 9, 21, 17, ink);
+			Box(13, 11, 17, 13, wild ? 0x9B582A : block ? 0x9C591E : 0x7561A7);
+			Box(13, 11, 17, 2, metal);
+			Box(15, 13, 2, 11, metal);
+			Box(26, 13, 2, 11, metal);
+			Box(11, 16, 21, 2, ink);
+			Box(19, 15, 5, 6, ink);
+			Box(20, 16, 3, 4, metal);
+			if (!block && !wild) { Box(32, 5, 1, 7, metal); Box(29, 8, 7, 1, metal); }
+		}
 		Text(f.Area, 42, 2, 147, 30, 14, c.Text, 0, true);
 		Text(_stale ? L10n.Text("数据暂停刷新", "Refresh paused") : f.Status, 189, 2, 135, 30, 13, _stale || f.Error ? c.Error : c.Accent, 2, true);
 
@@ -103,7 +135,15 @@ internal sealed partial class DesktopOverlay
             Text(L10n.Text("楼层计时","Floor times"),12,85,180,20,13,c.Accent,0,true);
             Text(L10n.Text("本层生效","Floor effects"),218,85,107,20,13,c.Accent,0,true);
             for (int i=0;i<10;i++)
-                Text(p.TimeAt(i),12+i/5*99,106+i%5*21,98,21,13,p.IsCurrent(i)?c.Accent:c.Text,0,p.IsCurrent(i));
+            {
+                int x=12+i/5*99, y=106+i%5*21;
+                if (p.IsCurrent(i))
+                {
+                    Box(x-4,y,94,20,c.Header);
+                    Box(x-4,y,block?3:2,20,c.Accent);
+                }
+                Text(p.TimeAt(i),x+2,y,90,21,13,p.IsCurrent(i)?c.Accent:c.Text,0,p.IsCurrent(i));
+            }
             Box(209,90,1,120,c.Divider);
             for (int i=0;i<6;i++)
                 Text((p.Enabled(i)?"+ ":"– ")+p.Effects[i],218,105+i*18,110,18,12,p.Enabled(i)?c.Accent:c.Label,0,p.Enabled(i));

@@ -45,6 +45,8 @@ public sealed class RunContext : IDisposable
 	internal readonly FsdChestInteraction ChestInteraction;
 
 	internal ExpeditionMetrics? Metrics;
+
+    internal ItemDecision[] RecentItemDecisions = Array.Empty<ItemDecision>();
 	internal FarmingPlan? FarmingPlan;
 
 	internal Action<string, object>? RecordDiagnostic;
@@ -54,6 +56,7 @@ public sealed class RunContext : IDisposable
 	internal readonly Action? EndTemporaryZeroOffset;
 
 	private ulong _preparedCombatTarget;
+	internal ulong PreparedCombatTarget => _preparedCombatTarget;
 
 	private bool _rotationWasInCombat;
 
@@ -62,6 +65,9 @@ public sealed class RunContext : IDisposable
 	internal bool TerminalRewardsRequired;
 
 	internal bool TerminalRoomObserved;
+	internal bool TerminalRewardVerified;
+	internal bool BlockRewardExit => TerminalRewardReceipt.BlockExit(TerminalRewardVerified, TerminalRoomObserved,
+		Duty.DungeonId, Duty.Floor, TerminalRewardsRequired, DutyCompletionObserved, DutyFailureObserved);
 
 	internal bool TerminalReviewRequested;
 
@@ -130,9 +136,9 @@ public sealed class RunContext : IDisposable
 
 	public CancellationToken Token => CancellationSource.Token;
 
-	internal void PrepareCombat(ulong targetId)
+	internal void PrepareCombat(ulong targetId, bool retry = false)
 	{
-		if (!DutyCompletionObserved && targetId != 0L && targetId != _preparedCombatTarget)
+		if (!DutyCompletionObserved && targetId != 0L && (retry || targetId != _preparedCombatTarget))
 		{
 			_preparedCombatTarget = targetId;
 			CombatPreparationSequence++;
@@ -186,7 +192,10 @@ public sealed class RunContext : IDisposable
     internal bool IsPullExcluded(IBattleChara target)
 	{
 		var name = target.Name?.TextValue;
-		bool builtIn = !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, name);
+		bool builtIn = !MobPullPolicy.CanInitiate(FarmingPlan?.Mode, Duty.DungeonId, Duty.Floor, target.NameId, name)
+            || (target.NameId == 12223 && Duty.DungeonId == 3 &&
+                MobPullPolicy.AvoidUnhealableDrone(Duty.DungeonId, Duty.Floor, target.NameId,
+                    FloorExplorationController.HasLocalPlayerStatus(1094u)));
 		return Duty.IsBossFloor || Configuration == null ? builtIn :
 			Configuration.Strategies.Excluded(name, target.NameId, builtIn);
 	}
@@ -228,6 +237,9 @@ public sealed class RunContext : IDisposable
 	public void ResetAttemptState()
 	{
         Grips.BeginAttempt();
+		TerminalRewardsRequired = TerminalRoomObserved = TerminalRewardVerified = false;
+		TerminalReviewRequested = TerminalStayRequested = false;
+        _preparedCombatTarget = 0;
 		StatusIsError = false;
 		StatusLine = string.Empty;
 		DutyCompletionObserved = false;

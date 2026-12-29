@@ -15,18 +15,18 @@ using System.Security.Permissions;
 #if DDH_TW
 [assembly: AssemblyFileVersion("1.0.3.6")]
 #elif DDH_GLOBAL
-[assembly: AssemblyFileVersion("1.0.3.7")]
+[assembly: AssemblyFileVersion("1.0.3.8")]
 #else
-[assembly: AssemblyFileVersion("1.0.3.6")]
+[assembly: AssemblyFileVersion("1.0.3.7")]
 #endif
 #if DDH_TW
 [assembly: AssemblyInformationalVersion("1.0.3.6")]
 #elif DDH_GLOBAL
-[assembly: AssemblyInformationalVersion("1.0.3.7")]
+[assembly: AssemblyInformationalVersion("1.0.3.8")]
 #else
-[assembly: AssemblyInformationalVersion("1.0.3.6")]
+[assembly: AssemblyInformationalVersion("1.0.3.7")]
 #endif
-[assembly: AssemblyMetadata("ReleaseDate", "2026-12-29")]
+[assembly: AssemblyMetadata("ReleaseDate", "2026-12-30")]
 [assembly: AssemblyProduct("DeepDungeonHelper")]
 [assembly: AssemblyTitle("DeepDungeonHelper")]
 [assembly: TargetPlatform("Windows7.0")]
@@ -34,7 +34,7 @@ using System.Security.Permissions;
 #if DDH_TW
 [assembly: AssemblyVersion("1.0.3.6")]
 #elif DDH_GLOBAL
-[assembly: AssemblyVersion("1.0.3.7")]
+[assembly: AssemblyVersion("1.0.3.8")]
 #else
-[assembly: AssemblyVersion("1.0.3.6")]
+[assembly: AssemblyVersion("1.0.3.7")]
 #endif

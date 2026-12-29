@@ -351,6 +351,8 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 		_windows.Draw();
 		_application.ClearHiddenRemoteDraft();
 		_application.DrawRunSummary();
+		_application.DrawStartupReport(_configuration.AutoYAxisAdjustment, _yAxis.PartyOffsetDisabled,
+			_yAxis.GroundedByRole, _yAxis.ActualYOffset);
 	}
 
 	private void OnFrameworkUpdate(IFramework framework)

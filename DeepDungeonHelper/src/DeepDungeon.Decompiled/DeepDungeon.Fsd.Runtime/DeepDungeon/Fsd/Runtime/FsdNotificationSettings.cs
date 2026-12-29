@@ -8,6 +8,8 @@ public sealed class FsdNotificationSettings
 {
 	public RemoteNotificationSettings Remote { get; set; } = new();
 
+	public bool LocalCommunityNotice { get; set; } = true;
+
 	public bool PlaySound { get; set; }
 
 	public bool FlashTaskbarInBackground { get; set; }

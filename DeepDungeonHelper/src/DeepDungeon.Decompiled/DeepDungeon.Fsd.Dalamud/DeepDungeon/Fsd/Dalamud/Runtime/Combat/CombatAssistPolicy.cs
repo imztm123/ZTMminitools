@@ -4,7 +4,9 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
+using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
@@ -19,6 +21,32 @@ internal sealed class CombatAssistPolicy
 	private readonly ICombatTargetProvider _default = new DefaultTargetProvider();
 
 	private CombatTargetChoice _decision;
+    private readonly BossStartWatch _startWatch = new();
+    private (ulong Id, CombatReach Reach, DateTime Frame) _readyBoss;
+
+    internal void CheckBossStart(RunContext ctx, bool blocked, Func<FsdRotationProvider,FsdRotationState> read)
+    {
+        var (id, reach, frame) = _readyBoss;
+        if (blocked || ctx.DutyCompletionObserved || ctx.Duty.PassageOpen ||
+            ctx.Configuration.Rotation.Provider != FsdRotationProvider.RotationSolverReborn ||
+            id == 0 || frame != Service.Framework.LastUpdateUTC ||
+            Service.TargetManager.Target is not IBattleChara { IsDead:false, IsTargetable:true, CurrentHp:>0 } mob ||
+            mob.GameObjectId != id)
+        {
+            _startWatch.Reset();
+            return;
+        }
+        long now = Environment.TickCount64;
+        if (!_startWatch.SampleDue(id, now)) return;
+        var rotation = read(FsdRotationProvider.RotationSolverReborn);
+        if (!_startWatch.Retry(now, rotation)) return;
+        var data = new { floor = ctx.Duty.Floor, targetId = id, distance = reach.Center,
+            hitbox = reach.Hitbox, engageRange = reach.Range, adjustedDistance = reach.Adjusted,
+            rotationState = rotation.ToString(), inCombat = false };
+        ctx.RecordDiagnostic?.Invoke("combat-start-stalled", data);
+        ctx.PrepareCombat(id, retry:true);
+        ctx.RecordDiagnostic?.Invoke("combat-start-retry", data);
+    }
 
 	private DateTime _decisionFrame;
 
@@ -47,6 +75,8 @@ internal sealed class CombatAssistPolicy
 
 	internal void Suspend()
 	{
+        _readyBoss = default;
+        _startWatch.Reset();
 		if (SelectedId != 0L && Service.TargetManager.Target?.GameObjectId == SelectedId)
 		{
 			Service.TargetManager.Target = null;
@@ -155,6 +185,28 @@ internal sealed class CombatAssistPolicy
 		};
 	}
 
+    private CombatTargetChoice SelectEscapeTarget(in CombatTargetRequest request, Vector3 position)
+    {
+        const string source = "orthos-escape-aggro";
+        var hints = request.Snapshot?.Hints;
+        if (!request.InCombat || request.BossFloor || MechanicExecutionState.ActionsBlocked ||
+            hints?.HoldFire == true || hints?.ForceCancelCast == true ||
+            (hints?.Mode == BossMod.AIHints.SpecialMode.Pyretic && hints.ModeActive(DateTime.UtcNow)))
+            return new(null, source, HoldFire: true);
+
+        // Restrict even a target directive to a living enemy on our own enmity list.
+        ulong? required = null;
+        if (_encounter.TrySelect(in request, out var directive))
+        {
+            if (directive.HoldFire || directive.Target == null) return new(null, source, HoldFire: true);
+            required = directive.Target.GameObjectId;
+        }
+        var mob = PriorityAggroTargeting.Pick(request.Context, out _,
+            required.HasValue ? actor => actor.GameObjectId == required.Value : null,
+            position, request.Range, includeOrdinary: true);
+        return new(mob, source, HoldFire: mob == null);
+    }
+
 	private static void Apply(in CombatTargetChoice decision)
 	{
 		IBattleChara target = decision.Target;
@@ -171,21 +223,41 @@ internal sealed class CombatAssistPolicy
 		}
 	}
 
-	internal (Vector3 Position, float Radius)? SelectForNavigation(RunContext ctx, EncounterPlanningSnapshot snapshot)
+	private readonly Coord.BossOpening _opening = new();
+
+	internal Coord.BossNavigationTarget? SelectForNavigation(RunContext ctx, EncounterPlanningSnapshot snapshot)
 	{
 		CombatTargetChoice decision = Select(new CombatTargetRequest(ctx, BossFloor: true, Service.Condition[ConditionFlag.InCombat], ctx.Duty.PassageOpen, GetEngageRange(), snapshot));
 		Apply(in decision);
 		IBattleChara target = decision.Target;
+		bool primary = target != null && target.GameObjectId == snapshot.EncounterId && target.BaseId == snapshot.BossOID;
+		bool eligible = primary && snapshot.EncounterId != 0 && Service.LocalPlayer is { IsDead: false } &&
+			Service.TargetManager.Target?.GameObjectId == snapshot.EncounterId && target.IsTargetable &&
+			!target.IsDead && target.CurrentHp > 0 && !decision.HoldFire &&
+			!MechanicExecutionState.ActionsBlocked && !MechanicExecutionState.MovementBlocked;
+		bool engaged = Service.Condition[ConditionFlag.InCombat] || ctx.Duty.PassageOpen ||
+			ctx.DutyCompletionObserved || ctx.DutyFailureObserved || (primary && target.CurrentHp < target.MaxHp);
+		bool prepared = eligible && ctx.PreparedCombatTarget == snapshot.EncounterId;
+		var opening = _opening.Step(snapshot, Service.LocalPlayer?.Position ?? default, DateTime.UtcNow,
+			prepared, engaged, eligible ? GetEngageRange() : 0);
+		if (Coord.Pt99ArenaGuard.Active(snapshot) && _opening.Exhausted && prepared && !engaged)
+		{
+			ctx.StatusLine = L10n.Text("首领未进战，已停止接近，请检查输出并手动接管。", "Boss did not engage. Check rotation and take over.");
+			ctx.RecordDiagnostic?.Invoke("boss-opening-exhausted", new { snapshot.EncounterId, snapshot.BossOID });
+			ctx.StatusIsError = true;
+		}
 		if (target == null)
 		{
 			return null;
 		}
-		return (target.Position, target.HitboxRadius);
+		return new Coord.BossNavigationTarget(target.Position, target.HitboxRadius, opening);
 	}
 
-	public void Tick(RunContext context, bool isBossFloor, bool passageOpen, out string status, bool allowTreasureSupport = false, IBattleNpc? preventive = null)
+	public void Tick(RunContext context, bool isBossFloor, bool passageOpen, out string status, bool allowTreasureSupport = false, IBattleNpc? preventive = null,
+        FloorExplorationController? floor = null, bool evadeOnly = false)
 	{
 		status = "Select: idle";
+        _readyBoss = default;
 		try
 		{
 			IPlayerCharacter localPlayer = Service.LocalPlayer;
@@ -196,13 +268,25 @@ internal sealed class CombatAssistPolicy
 			bool flag = isBossFloor ? Service.Condition[ConditionFlag.InCombat] : CombatTargetingHelpers.CombatActive();
 			float engageRange = GetEngageRange();
 			ulong previousTarget = SelectedId;
-			CombatTargetChoice decision = !flag && !passageOpen && !isBossFloor && preventive != null
+            var snapshot = context.Encounters.Read(0uL).Encounter;
+            if (snapshot != null && snapshot.Territory != (ushort)Service.ClientState.TerritoryType) snapshot = null;
+            CombatTargetChoice decision = evadeOnly
+                ? SelectEscapeTarget(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, snapshot), localPlayer.Position)
+                : !flag && !passageOpen && !isBossFloor && preventive != null
                 ? new CombatTargetChoice(preventive, preventive.NameId == 12227 ? "orthos-fitter-prevent" : "orthos-zaghnal-prevent")
-                : SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter)
+                : SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, snapshot)
 			{
 				AllowTreasureSupport = allowTreasureSupport
 			}, localPlayer.Position);
 			IBattleChara target = decision.Target;
+            // Test the actual winning candidate, never an arbitrary nearby mob or a stale clearing ID.
+            if (!isBossFloor && !passageOpen && floor?.Items.MonitoringRanged == true &&
+                floor.Items.BeforeCombat(target,localPlayer,engageRange,flag,decision.HoldFire,floor.Survey))
+            {
+                if (!flag) Suspend();
+                status = "waiting-for-serenity";
+                return;
+            }
 			SelectedId = target?.GameObjectId ?? 0;
             TargetingHoardBlocker = decision.Source == "hoard-blocker";
             Apply(in decision);
@@ -221,13 +305,21 @@ internal sealed class CombatAssistPolicy
 			else
 			{
 				status = decision.Source + " →" + target.Name.TextValue;
-				if (!flag && (!passageOpen || decision.Source == "summit-support") && Vector2.DistanceSquared(new Vector2(localPlayer.Position.X, localPlayer.Position.Z), new Vector2(target.Position.X, target.Position.Z)) <= engageRange * engageRange)
-				{
-					context.PrepareCombat(target.GameObjectId);
-				}
+                var hints = snapshot?.Hints;
+                bool hold = decision.HoldFire || hints?.HoldFire == true || hints?.ForceCancelCast == true ||
+                    (hints?.Mode == BossMod.AIHints.SpecialMode.Pyretic && hints.ModeActive(DateTime.UtcNow));
+                var reach = CombatReach.Measure(localPlayer.Position, target.Position, target.HitboxRadius, engageRange);
+                if (reach.CanPrepare(flag, passageOpen && (isBossFloor || decision.Source != "summit-support"),
+                        hold, MechanicExecutionState.ActionsBlocked, isBossFloor && snapshot?.BossDead == true,
+                        target.IsTargetable && !target.IsDead && target.CurrentHp > 0 &&
+                        Service.TargetManager.Target?.GameObjectId == target.GameObjectId))
+                {
+                    context.PrepareCombat(target.GameObjectId);
+                    if (isBossFloor) _readyBoss = (target.GameObjectId, reach, Service.Framework.LastUpdateUTC);
+                }
 			}
 			DateTime utcNow = DateTime.UtcNow;
-			if (flag && target == null && decision.HoldFire && utcNow >= _nextHoldFireDiagnosticAt)
+			if (!evadeOnly && flag && target == null && decision.HoldFire && utcNow >= _nextHoldFireDiagnosticAt)
 			{
 				_nextHoldFireDiagnosticAt = utcNow.AddSeconds(5.0);
 				CombatSightSample sight = _holdFireHasInitialTarget

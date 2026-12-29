@@ -715,6 +715,9 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 
 	public void DrawRunSummary() => _module.DrawRunSummary();
 
+	public void DrawStartupReport(bool automatic, bool partyDisabled, bool grounded, float offset) =>
+		_module.DrawStartupReport(automatic, partyDisabled, grounded, offset);
+
 	public void ClearHiddenRemoteDraft() => _module.ClearHiddenRemoteDraft();
 
 	public void DrawGuide(Action<Action<uint>> drawHeight)

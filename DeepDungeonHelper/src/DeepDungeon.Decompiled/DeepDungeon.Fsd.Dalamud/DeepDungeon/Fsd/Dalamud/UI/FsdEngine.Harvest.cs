@@ -49,7 +49,7 @@ internal partial class FsdEngine
 		if (!enabled || !ImGui.CollapsingHeader(L10n.Text("结算显示方式", "Display options"))) return;
 		bool automatic = s.AutoShowRunSummary;
 		if (ImGui.RadioButton(L10n.Text("完成后自动显示", "Show on completion"), automatic)) { s.AutoShowRunSummary = true; s.Save(); }
-		ImGui.SameLine();
+		InlineIfFits(Em*16);
 		if (ImGui.RadioButton(L10n.Text("仅手动查看结算", "Only when clicking Run stats"), !automatic)) { s.AutoShowRunSummary = false; s.Save(); }
 		ImGui.BeginDisabled(!s.AutoShowRunSummary);
 		bool quiet = s.SuppressBackgroundSummary;
@@ -68,11 +68,15 @@ internal partial class FsdEngine
 		if (ImGui.IsItemToggledOpen()) { _history.Load(); _historyPage = 0; }
 		if (_history.Error != null) ImGui.TextColored(ErrorText, _history.Error);
 		var rows = _history.Rows;
-		if (rows.Count == 0) { ImGui.TextDisabled(L10n.Text("暂无记录。探索结束后自动保存到本地。", "No records yet. Runs are saved locally on completion.")); return; }
+		if (rows.Count == 0) { WrapColor(MutedText,L10n.Text("暂无记录。探索结束后自动保存到本地。", "No records yet. Runs are saved locally on completion.")); return; }
 		const int pageSize = 8;
 		int pages = (rows.Count + pageSize - 1) / pageSize;
 		_historyPage = Math.Clamp(_historyPage, 0, pages - 1);
-		if (ImGui.BeginTable("##harvestLog", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
+		float minWidth=Em*(L10n.English ? 49 : 41);
+		bool scroll=ImGui.GetContentRegionAvail().X<minWidth;
+		var flags=ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH;
+		if (scroll) flags|=ImGuiTableFlags.ScrollX;
+		if (ImGui.BeginTable("##harvestLog",7,flags,scroll ? new Vector2(0,Em*(Math.Min(pageSize,rows.Count)*2.1f+3)) : Vector2.Zero,scroll?minWidth:0))
 		{
 			try
 			{
@@ -91,14 +95,14 @@ internal partial class FsdEngine
 					ImGui.TableSetColumnIndex(0);
 					ImGui.TextUnformatted(r.StartedUtc.ToLocalTime().ToString("MM/dd"));
 					ImGui.TableSetColumnIndex(1);
-					ImGui.TextUnformatted(r.Area + " " + r.Segment);
+					ImGui.TextWrapped(r.Area + " " + r.Segment);
 					if (ImGui.IsItemHovered()) ImGui.SetTooltip((L10n.English ? $"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} loops · {r.Incidents} errors" : L10n.Chinese($"{r.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  v{r.Version}\n{r.ModeLabel} · {r.Outcome} · {r.Loops} 轮 · 异常 {r.Incidents} 次")));
 					ImGui.TableSetColumnIndex(2);
 					if (r.Climb != null && _configuration.ShowRunSummary)
                 {
                     if (ImGui.Selectable(r.ModeLabel + "##battle" + i)) OpenHarvest(r);
                 }
-                else ImGui.TextUnformatted(r.ModeLabel);
+                else ImGui.TextWrapped(r.ModeLabel);
 					if (ImGui.IsItemHovered()) ImGui.SetTooltip(r.ModeLabel);
 					ImGui.TableSetColumnIndex(3);
 					ImGui.TextUnformatted(r.Clock);
@@ -115,10 +119,10 @@ internal partial class FsdEngine
 		long found = _history.TotalFound;
 		TimeSpan total = _history.TotalDuration;
 		TimeSpan duration = _history.HoardDuration;
-		ImGui.TextColored(Gold, L10n.English
+		WrapColor(Gold, L10n.English
 			? $"Total {found:N0} hoards   Average {SessionStatsTracker.Rate(found, duration)}/h"
 			: L10n.Chinese($"累计宝藏 {found:N0} 个　平均 {SessionStatsTracker.Rate(found, duration)} 个/小时"));
-		ImGui.TextColored(Gold, L10n.English
+		WrapColor(Gold, L10n.English
 			? $"Hoard time {(int)duration.TotalHours} h {duration.Minutes} min   Total time {(int)total.TotalHours} h {total.Minutes} min"
 			: L10n.Chinese($"挖宝有效时长 {(int)duration.TotalHours} 小时 {duration.Minutes} 分　总使用时长 {(int)total.TotalHours} 小时 {total.Minutes} 分"));
 		if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("仅获得宝藏的记录计入挖宝有效时长和平均效率。总使用时长包含所有探索记录。", "Only runs with hoards count toward hoard time and the average. Total time includes all runs."));
@@ -129,23 +133,23 @@ internal partial class FsdEngine
 			ImGui.TextUnformatted($"{_historyPage + 1} / {pages}");
 			ImGui.SameLine();
 			if (ImGui.SmallButton(L10n.Text("下一页##history", "Next##history"))) _historyPage = Math.Min(pages - 1, _historyPage + 1);
-			ImGui.SameLine();
+			InlineIfFits(Em*7);
 		}
 		if (ImGui.SmallButton(L10n.Text("导出 CSV", "Export CSV"))) _exportPath = _history.Export();
-		ImGui.SameLine();
+		InlineIfFits(Em*11);
 		if (!_confirmClear)
 		{
-			if (ImGui.SmallButton(L10n.Text("清空记录", "Clear history"))) _confirmClear = true;
+			if (Danger(L10n.Text("清空记录", "Clear history"))) _confirmClear = true;
 		}
 		else
 		{
-			if (ImGui.SmallButton(L10n.Text("确认清空全部历史", "Confirm clear all")) && _history.Save(null))
+			if (Danger(L10n.Text("确认清空全部历史", "Confirm clear all")) && _history.Save(null))
 			{
 				_confirmClear = false;
 				_lastHarvest = _summary = null;
 				_exportPath = null;
 			}
-			ImGui.SameLine();
+			InlineIfFits(Em*6);
 			if (ImGui.SmallButton(L10n.Text("取消##clearHistory", "Cancel##clearHistory"))) _confirmClear = false;
 		}
 		if (_exportPath != null)
@@ -212,7 +216,7 @@ internal partial class FsdEngine
 		using var theme = new GuideTheme.Scope();
 		var viewport = ImGui.GetMainViewport();
 		ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * .5f, ImGuiCond.Appearing, new Vector2(.5f));
-		ImGui.SetNextWindowSize(new Vector2(Em * (r.Climb == null ? 26 : 30), 0), ImGuiCond.Always);
+		ImGui.SetNextWindowSize(new Vector2(Math.Min(viewport.WorkSize.X-2*Em,Em * (r.Climb == null ? 27 : 31)), 0), ImGuiCond.Always);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(1.3f, .85f) * Em);
 		ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, Light ? 0f : Em * .55f);
 		try
@@ -226,8 +230,9 @@ internal partial class FsdEngine
 			{
 				ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Em);
 				ImGui.TextColored(Ivory, key);
-				ImGui.SameLine(ImGui.GetWindowWidth() - ImGui.CalcTextSize(value).X - Em * 2.3f);
-				ImGui.TextColored(highlight ? Gold : Ivory, value);
+				float right = ImGui.GetWindowWidth() - TextW(value) - Em * 2.3f;
+				if (right > ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + Em*.5f) ImGui.SameLine(right);
+				WrapColor(highlight ? Gold : Ivory, value);
 			}
 			Row(L10n.Text("探索区域", "Area"), r.Area + " · " + r.Segment);
 			Row(L10n.Text("探索模式", "Mode"), r.ModeLabel);

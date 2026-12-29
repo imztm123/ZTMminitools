@@ -56,11 +56,11 @@ internal partial class FsdEngine
         if (record?.Climb is { } c)
         {
             Section(active ? L10n.Text("本次探索战绩","Current run") : L10n.Text("最近探索战绩","Last run"));
-            ImGui.TextColored(Gold, $"{record.Area}   {c.Floor} / {c.Target}    ·    {record.Clock}    ·    {JobLabel(c.Attempts.LastOrDefault()?.Job ?? 0)}");
+            WrapColor(Gold, $"{record.Area}   {c.Floor} / {c.Target}    ·    {record.Clock}    ·    {JobLabel(c.Attempts.LastOrDefault()?.Job ?? 0)}");
             if (settings.ShowRunSummary)
             {
-                ImGui.SameLine();
-                if (ImGui.SmallButton(L10n.Text("查看结算","Summary"))) OpenHarvest(record);
+            InlineIfFits(Em*6);
+            if (ImGui.SmallButton(L10n.Text("查看结算","Summary"))) OpenHarvest(record);
             }
             ImGui.TextWrapped(L10n.English ? $"Kills {c.Kills}    Coffers {c.Chests}    Items {c.Items}    Potions {c.Potions}    Traps {c.Traps}    Raises {c.Raises}" :
                 L10n.Chinese($"击杀 {c.Kills}　开箱 {c.Chests}　魔陶器 {c.Items}　恢复药 {c.Potions}　陷阱 {c.Traps}　重生 {c.Raises}"));
@@ -103,7 +103,7 @@ internal partial class FsdEngine
         using var theme = new GuideTheme.Scope();
         var party = Service.PartyList;
         int count = party.Length;
-        ImGui.SetNextWindowSize(new Vector2(Em * 29,0),ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(Math.Min(Em*31,ImGui.GetMainViewport().WorkSize.X-2*Em),0),ImGuiCond.Always);
         bool open = true;
         try
         {
@@ -143,7 +143,15 @@ internal partial class FsdEngine
                         ImGui.TableNextColumn();
                         ImGui.TextUnformatted(((uint)party.PartyLeaderIndex >= (uint)count ? L10n.Text("未知","Unknown") : i == (int)party.PartyLeaderIndex ? L10n.Text("队长","Lead") : L10n.Text("队员","Member")) + (self ? " *" : $" {i+1}"));
                         ImGui.TableNextColumn(); ImGui.TextUnformatted(JobLabel(pc?.ClassJob.RowId ?? member?.ClassJob.RowId ?? 0));
-                        ImGui.TableNextColumn(); ImGui.TextColored(pc?.IsDead==true ? ErrorText : Ivory,pc is { MaxHp: >0 } ? $"{100.0*pc.CurrentHp/pc.MaxHp:0}%" : "—");
+                        ImGui.TableNextColumn();
+                    if (pc is { MaxHp: >0 })
+                    {
+                        float hp=Math.Clamp((float)pc.CurrentHp/pc.MaxHp,0,1);
+                        ImGui.PushStyleColor(ImGuiCol.PlotHistogram,hp<=.35f ? Rgb(Light?0xe19884:0x883f50) : Rgb(Light?0x9fbc87:0x285a4b));
+                        try { ImGui.ProgressBar(hp,new Vector2(-1,Em*1.18f),$"{hp*100:0}%"); }
+                        finally { ImGui.PopStyleColor(); }
+                    }
+                    else ImGui.TextDisabled("—");
                         ImGui.TableNextColumn(); ImGui.TextWrapped(action);
                     }
                 } finally { ImGui.EndTable(); }

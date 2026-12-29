@@ -120,7 +120,7 @@ internal sealed class FloorObjectEvidenceTracker : IDisposable
 		{
 			1u => baseId == 2007186, 
 			2u => baseId == 2009504, 
-			3u => false, 
+			3u => baseId == 2013284,
 			4u => baseId == 2014939, 
 			_ => false, 
 		};

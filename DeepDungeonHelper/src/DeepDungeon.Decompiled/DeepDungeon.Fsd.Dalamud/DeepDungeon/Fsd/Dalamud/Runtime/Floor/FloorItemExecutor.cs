@@ -15,7 +15,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 
-internal sealed class FloorItemExecutor : IDisposable
+internal sealed partial class FloorItemExecutor : IDisposable
 {
 	private readonly RunContext _ctx;
 
@@ -83,47 +83,145 @@ internal sealed class FloorItemExecutor : IDisposable
 	}
 
 	private int _customUsed;
+    private int _usedGroups, _pendingGroup;
+    private Func<int,int>? _readInventory;
 
-    private ItemRule? Rule(uint slot)
+    private unsafe int ReadPhysicalStock(int slot)
+    {
+        if (_ctx.Duty.IsTransitioning) return -1;
+        var framework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework.Instance();
+        if (framework == null) return -1;
+        var dd = framework->GetInstanceContentDeepDungeon();
+        if (dd == null || dd->Floor != _ctx.Duty.Floor || dd->DeepDungeonId != _ctx.Duty.DungeonId) return -1;
+        return CountStock(dd, slot);
+    }
+
+    internal static unsafe int CountStock(InstanceContentDeepDungeon* dd, int slot)
+    {
+        if (dd == null || !StockGate.ValidReference(dd->DeepDungeonId,slot)) return -1;
+        if (slot < 16) return slot < dd->Items.Length ? dd->Items[slot].Count : -1;
+        int count = 0;
+        foreach (byte id in dd->Magicite)
+            if (id > 0 && id <= StrategyBook.StoneTypes(dd->DeepDungeonId) &&
+                (slot == StrategyBook.StoneBase || slot == StrategyBook.StoneBase + id)) count++;
+        return count;
+    }
+
+    private ItemRule? Rule(uint slot, bool? combat = null, int? enemies = null, Func<int>? countEnemies = null,
+        FloorEffectIds? observedEffects = null)
     {
         var plan = _ctx?.FarmingPlan;
         if (plan == null || _ctx.Configuration?.Strategies is not { Smart: false } book) return null;
-        return book.Find(plan.DungeonId, StrategyBook.ModeKey(plan.Mode, plan.FixedParty.Enabled, plan.SummitRush), _ctx.Duty.Floor, slot);
+        var duty = _ctx.Duty;
+        var scope = book.Find(plan.DungeonId, StrategyBook.ModeKey(plan.Mode, plan.FixedParty.Enabled, plan.SummitRush),
+            duty.Floor, slot, out bool multiple);
+        if (scope == null) return null;
+        if (!multiple)
+        {
+            if (scope.GroupUsed(_usedGroups)) return StrategyBook.Blocked;
+            return Vitals.Matches(scope.Situation,duty.PassageOpen) && scope.MeetsThreat(duty.IsBossFloor,CurrentThreat) &&
+                (scope.Stock == null || scope.MeetsInventory(_readInventory ??= ReadPhysicalStock)) ? scope : StrategyBook.Blocked;
+        }
+        // A changed floor effect can change which reserve wins. Wait one update
+        // for the fresh snapshot rather than spending against the previous tier.
+        if (observedEffects.HasValue && observedEffects.Value != duty.FloorEffects) return StrategyBook.Blocked;
+        bool stone = StrategyBook.IsStone((int)slot);
+        int bit = stone ? 16 + (int)slot - StrategyBook.StoneBase : (int)slot;
+        if ((_customUsed & (1 << bit)) != 0 &&
+            !(duty.DungeonId == 3 && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex)) return StrategyBook.Blocked;
+        var selected = book.SelectInScope(scope, duty.IsBossFloor, combat ?? (Service.Condition?[ConditionFlag.InCombat] == true),
+            plan.Mode == FarmingMode.Hoard, duty.PassageOpen, duty.FloorEffects, enemies,
+            countEnemies ?? EnemyChaseHelper.CountAggroedHostiles, CurrentThreat, _readInventory ??= ReadPhysicalStock, Vitals);
+        return selected.GroupUsed(_usedGroups) ? StrategyBook.Blocked : selected;
     }
 
     private bool AllowedByRule(uint slot)
     {
         var rule = Rule(slot);
-        if (rule == null) return true;
+        if (rule == null)
+        {
+            if (!Smart) return true;
+            if (_ctx.FarmingPlan?.Mode==FarmingMode.Aetherpool && slot is 4 or 5 or 6 or 8 or 14) return false;
+            if (slot==14)
+            {
+                int stock14=_pomanderManager.GetCount(slot);
+                int keep=Policy.Reserve(14);
+                if (stock14>0 && stock14<=keep) Explain(14,stock14,keep,ItemReason.Reserve,null,"raising");
+                return stock14>keep;
+            }
+            return true;
+        }
         int stock = _pomanderManager.GetCount(slot);
-        if (!rule.AllowsStock(stock)) return false;
+        if (!rule.AllowsStock(stock))
+        {
+            if (stock>0) Explain((int)slot,stock,ReferenceEquals(rule,StrategyBook.Blocked) ? 0:rule.Reserve,
+                ReferenceEquals(rule,StrategyBook.Blocked) || rule.Priority==0 || rule.Trigger==ItemTrigger.Never
+                    ? ItemReason.Conditions : ItemReason.Reserve,rule,"configured");
+            return false;
+        }
         bool storm = _ctx.Duty.DungeonId == 3 && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex;
         if (!storm && rule.Trigger != ItemTrigger.Default && (_customUsed & (1 << (int)slot)) != 0) return false;
         return rule.Allows(stock, _ctx.Duty.IsBossFloor,
             Service.Condition[ConditionFlag.InCombat], _ctx.FarmingPlan?.Mode == FarmingMode.Hoard,
-            rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0, _ctx.Duty.PassageOpen);
+            rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0, _ctx.Duty.PassageOpen, _ctx.Duty.FloorEffects, CurrentThreat,Vitals);
     }
 
-    internal bool StoneRuleAllows(byte id, int stock, bool combat, int enemies)
+    internal bool StoneRuleAllows(byte id, int stock, bool? combat = null, int? enemies = null)
     {
-        var rule = Rule((uint)(StrategyBook.StoneBase + id));
+        var rule = Rule((uint)(StrategyBook.StoneBase + id),combat,enemies);
         if (rule == null) return true;
+        if (rule.WhenOwned is { } alternate)
+        {
+            if (_ctx.Duty.IsTransitioning || _ctx.Duty.DungeonId != rule.Dungeon ||
+                !alternate.Valid(rule.Dungeon, rule.Slot))
+                return false;
+            // Raw inventory includes the protected last copy of the other type.
+            int otherCount = _pomanderManager.GetStoneCount((byte)(alternate.OtherSlot - StrategyBook.StoneBase));
+            if (!rule.AllowsStock(stock,otherCount))
+            {
+                if (stock>0) Explain(100+id,stock,rule.ReserveFor(otherCount),ItemReason.Reserve,rule,"linked");
+                return false;
+            }
+        }
+        else if (!rule.AllowsStock(stock))
+        {
+            if (stock>0) Explain(100+id,stock,rule.Reserve,ReferenceEquals(rule,StrategyBook.Blocked)
+                ? ItemReason.Conditions : ItemReason.Reserve,rule,"stone");
+            return false;
+        }
         if (rule.Trigger != ItemTrigger.Default && (_customUsed & (1 << (16 + id))) != 0) return false;
-        return rule.Allows(stock, _ctx.Duty.IsBossFloor, combat, _ctx.FarmingPlan?.Mode == FarmingMode.Hoard, enemies, _ctx.Duty.PassageOpen);
+        return rule.Triggered(_ctx.Duty.IsBossFloor,
+            combat ?? (rule.Trigger == ItemTrigger.Combat && Service.Condition[ConditionFlag.InCombat]),
+            _ctx.FarmingPlan?.Mode == FarmingMode.Hoard,
+            enemies ?? (rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0),
+            _ctx.Duty.PassageOpen, _ctx.Duty.FloorEffects, CurrentThreat,Vitals);
     }
 
-    private bool StoneAllowed(byte id, int stock)
+    internal static bool CheckLinkedStoneStock(ItemRule rule, byte id, uint dungeon, ReadOnlySpan<byte> inventory,
+        out int stock, out int otherCount)
     {
-        var rule = Rule((uint)(StrategyBook.StoneBase + id));
-        if (rule == null) return true;
-        if (!rule.AllowsStock(stock)) return false;
-        return StoneRuleAllows(id, stock, rule.Trigger == ItemTrigger.Combat && Service.Condition[ConditionFlag.InCombat],
-            rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0);
+        stock = otherCount = 0;
+        if (rule.WhenOwned is not { } alternate || rule.Dungeon != dungeon ||
+            rule.Slot != StrategyBook.StoneBase + id || !alternate.Valid(rule.Dungeon,rule.Slot)) return false;
+        foreach (byte type in inventory)
+        {
+            if (type == id) stock++;
+            if (type == alternate.OtherSlot - StrategyBook.StoneBase) otherCount++;
+        }
+        return rule.AllowsStock(stock, otherCount);
     }
+
+    // Recheck the live director at dispatch. Serenity can clear the effect
+    // between a floor snapshot and a queued use, including chest overflow.
+    private unsafe bool MatchesCurrentEffect(ItemRule rule, InstanceContentDeepDungeon* dd) =>
+        !_ctx.Duty.IsTransitioning && !_ctx.Duty.IsBossFloor &&
+        _ctx.FarmingPlan?.DungeonId == dd->DeepDungeonId && _ctx.Duty.Floor == dd->Floor &&
+        rule.MatchesEffects(DutyState.ReadFloorEffects(dd));
 
     private unsafe bool TryConfiguredStone(InstanceContentDeepDungeon* dd, byte id, FloorSurveyController? survey)
     {
-        if (_ctx.Duty.PassageOpen || GetStoneCountAvailableForFloorUse(id) <= 0) return false;
+        if (_ctx.Duty.PassageOpen || DeepDungeonHelper.IsPassageOpen(dd) ||
+            _ctx.FarmingPlan?.Mode == FarmingMode.HoardDiscovery || GetStoneCountAvailableForFloorUse(id) <= 0) return false;
         bool boss = _ctx.Duty.IsBossFloor;
         var floor = _ctx.Knowledge?.Floor;
         FloorItemUsePurpose purpose;
@@ -152,18 +250,38 @@ internal sealed class FloorItemExecutor : IDisposable
                 break;
             default: return false;
         }
-        return TryDispatchFloorStone(id,dd,"custom strategy",purpose);
+        string reason = !Smart ? "custom strategy" : dd->DeepDungeonId switch
+        {
+            2 => boss ? "smart boss magicite" : "smart floor clear",
+            3 => boss ? "smart boss demiclone" : "smart surplus demiclone",
+            4 when id==2 => Policy.Dangerous ? "smart crowded jump" : "smart time pressure",
+            4 when id==1 => "smart poisonfruit",
+            _ => "smart special item"
+        };
+        return TryDispatchFloorStone(id,dd,reason,purpose);
     }
 
-    internal unsafe bool TryConfigured(InstanceContentDeepDungeon* dd, bool stonesOnly = false, FloorSurveyController? survey = null)
+    internal unsafe bool TryConfigured(InstanceContentDeepDungeon* dd, bool stonesOnly = false, FloorSurveyController? survey = null,
+        bool pullOnly = false, bool emergencyOnly = false)
     {
         if (_ctx?.Configuration?.Strategies is not { Smart: false } book || book.Rules.Count == 0 ||
             dd == null || !CanAttemptPomanderUse() || _ctx.FarmingPlan is not { } plan ||
-            !FixedPartyItemPolicy.AllowsAutomaticFloorItems(plan.FixedParty)) return false;
+            plan.Mode == FarmingMode.HoardDiscovery || !FixedPartyItemPolicy.AllowsAutomaticFloorItems(plan.FixedParty)) return false;
+        int mode = StrategyBook.ModeKey(plan.Mode,plan.FixedParty.Enabled,plan.SummitRush);
         for (int priority = 9; priority > 0; --priority)
         foreach (var rule in book.Rules)
         {
+            if (rule.Mode != 0 && rule.Mode != mode || rule.Dungeon != 0 && rule.Dungeon != dd->DeepDungeonId ||
+                dd->Floor < rule.First || dd->Floor > rule.Last) continue;
             if (rule.Priority != priority || rule.Trigger is ItemTrigger.Default or ItemTrigger.Never) continue;
+            if (rule.GroupUsed(_usedGroups))
+            {
+                Explain(rule.Slot,CountStock(dd,rule.Slot),rule.Reserve,ItemReason.ClosedGroup,rule,"group");
+                continue;
+            }
+            if (emergencyOnly && rule.Trigger != ItemTrigger.Emergency &&
+                !(rule.Slot is 3 or 7 or 10 or 14 && rule.Priority >= 7)) continue;
+            if (pullOnly && rule.Threat?.Kind is not (ThreatKind.BeforePull or ThreatKind.Unavoidable)) continue;
             uint slot = (uint)rule.Slot;
             if (StrategyBook.IsStone(rule.Slot))
             {
@@ -171,10 +289,16 @@ internal sealed class FloorItemExecutor : IDisposable
                     TryConfiguredStone(dd,(byte)(rule.Slot - StrategyBook.StoneBase),survey)) return true;
                 continue;
             }
-            if (stonesOnly || slot >= dd->Items.Length || !dd->Items[rule.Slot].IsUsable
-                || dd->Items[rule.Slot].IsActive || dd->Items[rule.Slot].Count <= rule.Reserve
-                || (plan.IsEurekaOrthos && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex)
-                || !ReferenceEquals(Rule(slot), rule)) continue;
+            if (stonesOnly || slot >= dd->Items.Length || dd->Items[rule.Slot].IsActive ||
+                (plan.IsEurekaOrthos && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex) ||
+                !ReferenceEquals(Rule(slot), rule)) continue;
+            int stock = dd->Items[rule.Slot].Count;
+            if (!dd->Items[rule.Slot].IsUsable || stock <= rule.Reserve)
+            {
+                if (stock>0) Explain(rule.Slot,stock,rule.Reserve,stock<=rule.Reserve ?
+                    ItemReason.Reserve : ItemReason.Blocked,rule,"configured");
+                continue;
+            }
             if (slot == FloorInitPlanner.IntuitionPomanderSlotIndex)
             {
                 var floor = _ctx.Knowledge?.Floor;
@@ -218,14 +342,14 @@ internal sealed class FloorItemExecutor : IDisposable
 	}
 
 	public bool IsStoneUnavailable(byte id) => IsStoneBlockedForFloor(id) ||
-        (Rule((uint)(StrategyBook.StoneBase + id)) != null && !StoneAllowed(id,_pomanderManager.GetStoneCount(id)));
+        (Rule((uint)(StrategyBook.StoneBase + id)) != null && !StoneRuleAllows(id,_pomanderManager.GetStoneCount(id)));
 
     public int GetStoneCountAvailableForFloorUse(byte stoneId)
 	{
 		if (!IsStoneBlockedForFloor(stoneId))
 		{
 			int stock = _pomanderManager.GetStoneCount(stoneId);
-            return stock > 0 && StoneAllowed(stoneId,stock) ? stock : 0;
+            return stock > 0 && StoneRuleAllows(stoneId,stock) ? stock : 0;
 		}
 		return 0;
 	}
@@ -234,15 +358,18 @@ internal sealed class FloorItemExecutor : IDisposable
 		FloorItemUsePurpose purpose, bool bossFloor, FixedPartyOptions party, long nowMs, Func<int> countAggroed)
 	{
 		if (_disposed || dd == null || !FixedPartyItemPolicy.AllowsAutomaticFloorItems(party)) return false;
-		var rule = Rule(slot);
+        var rule = Rule(slot, countEnemies: countAggroed, observedEffects: DutyState.ReadFloorEffects(dd));
         if (PassageBlocks(slot, _ctx?.Duty.PassageOpen == true)) return false;
         if (rule != null && (slot >= dd->Items.Length || !rule.AllowsStock(dd->Items[(int)slot].Count) ||
             (rule.Trigger == ItemTrigger.PassageOpen && !DeepDungeonHelper.IsPassageOpen(dd)))) return false;
+        bool effectRule = rule != null && ItemRule.IsFloorEffect(rule.Trigger);
+        if (effectRule && (bossFloor || !MatchesCurrentEffect(rule!, dd))) return false;
         if (purpose != FloorItemUsePurpose.EurekaOrthosStormsEmergency)
 		{
 			return CanUsePomanderOnFloor(slot, dd, slot == 5 && mode == FarmingMode.DeepProgression &&
                 rule?.Trigger == ItemTrigger.Floor ? null : mode,
-                rule is { Trigger: not (ItemTrigger.Default or ItemTrigger.Never) } && !bossFloor);
+                (rule is { Trigger: not (ItemTrigger.Default or ItemTrigger.Never) } || Smart && slot==11) && !bossFloor,
+                allowSealedSerenity: !bossFloor && (effectRule || rule == null || rule.Trigger == ItemTrigger.Default));
 		}
 
 		// Only a dedicated emergency request may bypass the ordinary EO whitelist.
@@ -261,15 +388,17 @@ internal sealed class FloorItemExecutor : IDisposable
 			item.Count, item.IsUsable, item.IsActive, cooldown, pending, dd->DeepDungeonBanId, party);
 	}
 
-	internal static unsafe bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode = null, bool configured = false)
+	internal static unsafe bool CanUsePomanderOnFloor(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode = null, bool configured = false, bool allowSealedSerenity = false)
     {
         if (dd == null) return false;
         bool orthosOverride = configured && dd->DeepDungeonId == 3 && slot is 11 or 15 &&
             mode is not (FarmingMode.HoardDiscovery or FarmingMode.SpeedLeveling);
 		return !PassageBlocks(slot, DeepDungeonHelper.IsPassageOpen(dd))
 			&& (orthosOverride || EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, mode))
-			&& DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId)
-			&& DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(slot, !DeepDungeonHelper.IsBossFloor(dd->DeepDungeonId, (byte)(dd->Floor + 1)));
+            && (DeepDungeonFloorItemUsePolicy.CanUsePomanders(dd->DeepDungeonBanId)
+                || (allowSealedSerenity && slot == FloorInitPlanner.SerenityPomanderSlotIndex
+                    && slot < dd->Items.Length && dd->Items[(int)slot].Count > 0 && dd->Items[(int)slot].IsUsable))
+			&& DeepDungeonFloorItemUsePolicy.AllowsNextFloorEffect(slot, SmartItemPolicy.HasNextMob(dd->DeepDungeonId,dd->Floor,mode));
 	}
 
 	internal static EurekaOrthosStonePurpose ToOrthosStonePurpose(FloorItemUsePurpose purpose)
@@ -307,11 +436,18 @@ internal sealed class FloorItemExecutor : IDisposable
 		var plan = _ctx?.FarmingPlan;
 		if (!CanDispatchPomander(slotIndex, dd, plan?.Mode, purpose, _ctx?.Duty.IsBossFloor ?? false,
 				plan?.FixedParty ?? FixedPartyOptions.Disabled, Environment.TickCount64, EnemyChaseHelper.CountAggroedHostiles)
-			|| !CanAttemptPomanderUse() || !IsPomanderAvailableForFloorUse(slotIndex))
+			|| !CanAttemptPomanderUse() || !IsPomanderAvailableForFloorUse(slotIndex) || !StillMatchesThreat(slotIndex))
 		{
 			return false;
 		}
-		int count = _pomanderManager.GetCount(slotIndex);
+		int count = dd->Items[(int)slotIndex].Count;
+        if (Smart && slotIndex==10 && MonitoringRanged) SampleRangedThreats(refresh:true);
+        if (count <= 0 || !SmartPomanderAllowed(dd,slotIndex,count)) return false;
+        if (slotIndex == 14 && dd->Items[14].IsActive) return false;
+        if (slotIndex == 13 && (HoardAlreadyKnown(_ctx?.Knowledge?.Floor) ||
+            dd->Items[(int)slotIndex].IsActive)) return false;
+        var chosen = Rule(slotIndex);
+        if (ReferenceEquals(chosen, StrategyBook.Blocked)) return false;
 		long sightLogSequenceBeforeDispatch = _chatWatchers?.SightLogSequence ?? 0;
 		long mazerootLogSequenceBeforeDispatch = _chatWatchers?.MazerootLogSequence ?? 0;
 		if (slotIndex == 13)
@@ -329,8 +465,10 @@ internal sealed class FloorItemExecutor : IDisposable
 		if (_pomanderManager.Use(slotIndex))
 		{
 			DateTime utcNow2 = DateTime.UtcNow;
+            _pendingGroup = chosen?.UseGroup ?? 0;
 			bool blocksFloorSetup = _phase == FloorPhase.FloorSetup && (slotIndex == 1 || slotIndex == 13);
 			PendingFloorItemUse pendingFloorItemUse = Session.Begin(new FloorItemUseKey(FloorItemUseKind.Pomander, slotIndex), purpose, count, utcNow2, reason, blocksFloorSetup, sightLogSequenceBeforeDispatch, mazerootLogSequenceBeforeDispatch, num);
+			Explain((int)slotIndex, count, chosen?.Reserve ?? SmartReserve(dd,(int)slotIndex), ItemReason.Sent, chosen,reason);
 			Service.Log.Info($"[FloorPhase] Dispatched pomander slot {slotIndex} request ({reason}) on floor {dd->Floor}; awaiting confirmation");
 			RecordReplayEvent("floor-item-use-dispatched", new
 			{
@@ -341,6 +479,8 @@ internal sealed class FloorItemExecutor : IDisposable
 				attempt = pendingFloorItemUse.AttemptNumber,
 				reason = reason,
 				countBeforeDispatch = count,
+                group = _pendingGroup, stockCheck = chosen?.Stock,
+                threat = ThreatLog(slotIndex),
 				intuitionAttemptId = num
 			});
 			if (slotIndex == 13)
@@ -361,11 +501,14 @@ internal sealed class FloorItemExecutor : IDisposable
 
 	public unsafe bool TryDispatchFloorStone(byte stoneId, InstanceContentDeepDungeon* dd, string reason, FloorItemUsePurpose purpose)
 	{
-		if (IsFixedPartyMember())
+        if (dd == null || _ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery) return false;
+        if ((purpose==FloorItemUsePurpose.FloorClear || dd->DeepDungeonId==4 && stoneId!=3) &&
+            (_ctx?.Duty.PassageOpen==true || DeepDungeonHelper.IsPassageOpen(dd))) return false;
+        if (IsFixedPartyMember())
 		{
 			return false;
 		}
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, ToOrthosStonePurpose(purpose), _ctx?.FarmingPlan?.Mode))
+		if (!EurekaOrthosPolicy.AllowsAutomaticStone(dd->DeepDungeonId, stoneId, ToOrthosStonePurpose(purpose), _ctx?.FarmingPlan?.Mode))
 		{
 			return false;
 		}
@@ -373,7 +516,24 @@ internal sealed class FloorItemExecutor : IDisposable
 		{
 			return false;
 		}
-		int stoneCount = _pomanderManager.GetStoneCount(stoneId);
+        if (!StillMatchesThreat((uint)(StrategyBook.StoneBase + stoneId))) return false;
+        var rule = Rule((uint)(StrategyBook.StoneBase + stoneId),observedEffects: DutyState.ReadFloorEffects(dd));
+        if (ReferenceEquals(rule,StrategyBook.Blocked)) return false;
+        // The entry survey and chest recovery can run before the general item queue.
+        // Respect an explicit higher-priority Serenity in the same exclusion group.
+        if (dd->DeepDungeonId == 4 && stoneId == 1 && rule is { UseGroup: > 0 } &&
+            Rule(10) is { } cleanse && cleanse.UseGroup == rule.UseGroup && cleanse.Priority > rule.Priority &&
+            IsPomanderAvailableForFloorUse(10) && !DeepDungeonHelper.IsPassageOpen(dd)) return false;
+        if (rule != null && ItemRule.IsFloorEffect(rule.Trigger) && !MatchesCurrentEffect(rule, dd)) return false;
+        int stoneCount, otherCount = 0;
+        if (rule?.WhenOwned != null)
+        {
+            if (_ctx.Duty.IsTransitioning || dd->Floor != _ctx.Duty.Floor ||
+                !CheckLinkedStoneStock(rule,stoneId,dd->DeepDungeonId,dd->Magicite,out stoneCount,out otherCount))
+                return false;
+        }
+        else stoneCount = CountStock(dd,StrategyBook.StoneBase+stoneId);
+        if (stoneCount < 1 || !SmartStoneAllowed(dd,stoneId,stoneCount)) return false;
 		long sightLogSequenceBeforeDispatch = _chatWatchers?.SightLogSequence ?? 0;
 		long mazerootLogSequenceBeforeDispatch = _chatWatchers?.MazerootLogSequence ?? 0;
 		if (!_pomanderManager.UseStone(stoneId))
@@ -381,7 +541,11 @@ internal sealed class FloorItemExecutor : IDisposable
 			return false;
 		}
 		DateTime utcNow = DateTime.UtcNow;
+        _pendingGroup = rule?.UseGroup ?? 0;
+        if (dd->DeepDungeonId == 4 && stoneId == 2 && (Smart || rule?.Threat is { MinimumNearby: >= 2 }))
+            _waitForPassageUntil = Environment.TickCount64 + 2000;
 		PendingFloorItemUse pendingFloorItemUse = Session.Begin(new FloorItemUseKey(FloorItemUseKind.Stone, stoneId), purpose, stoneCount, utcNow, reason, _phase == FloorPhase.FloorSetup && purpose == FloorItemUsePurpose.NaturalReveal, sightLogSequenceBeforeDispatch, mazerootLogSequenceBeforeDispatch, 0L);
+		Explain(100+stoneId,stoneCount,rule?.ReserveFor(otherCount) ?? SmartReserve(dd,100+stoneId),ItemReason.Sent,rule,reason);
 		Service.Log.Info($"[FloorPhase] Dispatched stone {stoneId} request ({reason}) in dungeon {dd->DeepDungeonId} floor {dd->Floor}; awaiting confirmation");
 		RecordReplayEvent("floor-item-use-dispatched", new
 		{
@@ -391,7 +555,12 @@ internal sealed class FloorItemExecutor : IDisposable
 			purpose = pendingFloorItemUse.Purpose.ToString(),
 			attempt = pendingFloorItemUse.AttemptNumber,
 			reason = reason,
-			countBeforeDispatch = stoneCount
+			countBeforeDispatch = stoneCount,
+            group = _pendingGroup, stockCheck = rule?.Stock,
+            reserve = rule?.ReserveFor(otherCount),
+            threat = ThreatLog((uint)(StrategyBook.StoneBase + stoneId)),
+            otherSlot = rule?.WhenOwned?.OtherSlot,
+            otherCount = rule?.WhenOwned == null ? (int?)null : otherCount
 		});
 		return true;
 	}
@@ -414,7 +583,11 @@ internal sealed class FloorItemExecutor : IDisposable
 		{
 			return null;
 		}
-		int currentCount = ((pending.Key.Kind == FloorItemUseKind.Pomander) ? _pomanderManager.GetCount(pending.Key.ItemId) : _pomanderManager.GetStoneCount((byte)pending.Key.ItemId));
+		// Do not mistake a failed second lookup for spending the last copy.
+        if (dd == null || _ctx?.Duty == null || _ctx.Duty.IsTransitioning ||
+            _ctx.Duty.DungeonId != dd->DeepDungeonId || _ctx.Duty.Floor != dd->Floor) return null;
+        int currentCount = CountStock(dd, (int)pending.Key.ItemId +
+            (pending.Key.Kind == FloorItemUseKind.Stone ? StrategyBook.StoneBase : 0));
 		int num;
 		if (!pending.AuthoritativeConfirmationObserved)
 		{
@@ -458,6 +631,8 @@ internal sealed class FloorItemExecutor : IDisposable
 			RecordUnconfirmedFloorItemUse(dd, pending, currentCount, exhausted: true);
 			CancelPendingIntuitionAttempt(pending);
 			Session.Exhaust(pending, DateTime.UtcNow);
+            Explain((int)pending.Key.ItemId + (pending.Key.Kind==FloorItemUseKind.Stone ? 100:0),
+                currentCount,0,ItemReason.NoConfirmation,null,pending.Reason);
 			return new FloorItemUseResolution(pending, floorItemUseConfirmationDecisionKind, currentCount);
 		default:
 			return null;
@@ -468,6 +643,8 @@ internal sealed class FloorItemExecutor : IDisposable
 	{
 		if (Session.Pending != pending) return;
 		Session.Confirm(pending);
+        if (_pendingGroup > 0) _usedGroups |= 1 << _pendingGroup;
+        _pendingGroup = 0;
         if (pending.Key.Kind == FloorItemUseKind.Stone && pending.Key.ItemId is >= 1 and <= 4)
             _customUsed |= 1 << (16 + (int)pending.Key.ItemId);
         if (pending.Key.Kind == FloorItemUseKind.Pomander)

@@ -14,13 +14,14 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
 internal sealed class DeepDungeonRunRecorder : IDisposable
 {
-	internal const int MaxRetainedRunLogFiles = 10;
+	private StreamWriter? _itemSummary;
+    private bool _summaryFailed;
 
 	internal const int IncidentSnapshotCapacity = 280;
 
-	internal const int MaxRetainedIncidentSnapshots = 20;
+	internal const int MaxRetainedIncidentSnapshots = 60;
 
-	internal const int MaxIncidentSnapshotsPerSession = 5;
+	internal const int MaxIncidentSnapshotsPerSession = 10;
 
 	private readonly string _filePath;
 
@@ -78,8 +79,7 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		{
 			AutoFlush = true
 		};
-		RetainApplicableRunLogFiles(text, _filePath);
-		try { RetainIncidentExportPackages(GetIncidentDirectory(text), 3); } catch { }
+        RunLogArchive.Queue(text, _filePath);
 	}
 
 	public static string GetLogDirectory()
@@ -99,6 +99,12 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 
 	internal static void RetainApplicableRunLogFiles(string logDirectory, string activeFilePath, string searchPattern = "*.jsonl")
 	{
+        if (searchPattern == "*.jsonl")
+        {
+            RunLogArchive.Maintain(logDirectory,activeFilePath,DateTime.UtcNow);
+            return;
+        }
+        // The raw map-evidence journal has its own separate retention budget.
 		string[] files = Directory.GetFiles(logDirectory, searchPattern);
 		string fullPath = Path.GetFullPath(activeFilePath);
 		DateTime cutoff = DateTime.UtcNow.AddHours(-24);
@@ -127,20 +133,6 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			{
 				array[k].Delete();
 			}
-		}
-	}
-
-	internal static void RetainIncidentExportPackages(string incidentDirectory, int maxPackages = 3)
-	{
-		if (string.IsNullOrWhiteSpace(incidentDirectory) || !Directory.Exists(incidentDirectory) || maxPackages < 1)
-		{
-			return;
-		}
-		DirectoryInfo[] dirs = new DirectoryInfo(incidentDirectory).GetDirectories("*运行日志-*");
-		Array.Sort(dirs, (left, right) => right.LastWriteTimeUtc.CompareTo(left.LastWriteTimeUtc));
-		for (int i = maxPackages; i < dirs.Length; i++)
-		{
-			try { dirs[i].Delete(recursive: true); } catch { }
 		}
 	}
 
@@ -175,9 +167,8 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		}
 		else if (eventType is "coord-tick" or "coord-encounter")
 		{
-			string fingerprint = string.Join("|", new[] { "op", "opState", "head", "navFailure", "room", "inCombat", "objective", "status", "work", "failure", "attack", "targetId", "holding", "searching", "roomIndex", "inCombat" }
+			string fingerprint = string.Join("|", new[] { "op", "opState", "head", "navFailure", "room", "inCombat", "objective", "status", "work", "failure", "attack", "targetId", "holding", "searching", "roomIndex" }
 				.Select(key => fields != null && fields.TryGetValue(key, out object? v) ? key + "=" + JsonSerializer.Serialize(v) : key + "="));
-			if (fields != null && fields.TryGetValue("attack", out object? attack)) fingerprint += "|attack=" + JsonSerializer.Serialize(attack);
 			if (_writeState.TryGetValue(eventType, out var state) && state.Key == fingerprint && (nowUtc - state.AtUtc).TotalMilliseconds < 2000) return;
 			_writeState[eventType] = (fingerprint, nowUtc, string.Empty);
 		}
@@ -204,6 +195,21 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			data = fields ?? data
 		}, _jsonOptions);
 		_writer.WriteLine(value);
+        if (!_summaryFailed && (eventType is "item-decision" or "floor-item-use-confirmed") &&
+            fields != null && fields.TryGetValue("explanation",out var line) && line is string human)
+        {
+            try
+            {
+                _itemSummary ??= new StreamWriter(new FileStream(RunLogArchive.SummaryPath(_filePath),
+                    FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(true)) { AutoFlush=true };
+                _itemSummary.WriteLine($"[{nowUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}] {human}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _summaryFailed=true;
+                Service.Log?.Warning($"DDH item summary unavailable: {e.Message}");
+            }
+        }
 		lock (_incidentLock)
 		{
 			if (_incidentBuffer.Count >= IncidentSnapshotCapacity)
@@ -244,7 +250,7 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			snapshot = _incidentBuffer.ToArray();
 			timestampUtc = DateTime.UtcNow;
 		}
-		string fileName = timestampUtc.ToString("yyyyMMdd-HHmmss") + "-" + SanitizeFileSegment(incidentKind) + "-f" + floor + ".jsonl";
+		string fileName = timestampUtc.ToString("yyyyMMdd-HHmmssfff") + "-" + SanitizeFileSegment(incidentKind) + "-f" + floor + ".jsonl";
 		string filePath = Path.Combine(_incidentDirectory, fileName);
 		IncidentSnapshotHeader header = new IncidentSnapshotHeader(timestampUtc, _hostVersion, incidentKind, floor, summary, metadata);
 		try
@@ -303,13 +309,17 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		}
 	}
 
+    internal static bool IsIncidentName(string name) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name,@"^[0-9]{8}-[0-9]{6,9}-.+-f[0-9]+\.jsonl$");
+
 	internal static void RetainIncidentSnapshots(string incidentDirectory, int maxFiles = MaxRetainedIncidentSnapshots)
 	{
 		if (string.IsNullOrWhiteSpace(incidentDirectory) || maxFiles < 1 || !Directory.Exists(incidentDirectory))
 		{
 			return;
 		}
-		string[] files = Directory.GetFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly);
+		string[] files = Directory.GetFiles(incidentDirectory, "*.jsonl", SearchOption.TopDirectoryOnly)
+            .Where(file=>IsIncidentName(Path.GetFileName(file))).ToArray();
 		if (files.Length <= maxFiles)
 		{
 			return;
@@ -341,6 +351,7 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 			return;
 		}
 		_disposed = true;
+        try { _itemSummary?.Dispose(); } catch (IOException) { }
 		try
 		{
 			_writer.Dispose();

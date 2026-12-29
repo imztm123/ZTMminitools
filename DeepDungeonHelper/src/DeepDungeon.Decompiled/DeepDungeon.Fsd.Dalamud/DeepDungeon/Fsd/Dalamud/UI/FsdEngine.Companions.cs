@@ -209,7 +209,7 @@ internal partial class FsdEngine
 			var item = ItemManager.GetOrRegister(DungeonCatalog.All[j].RecoveryPotionItemId);
 			DrawIcon(item.Icon);
 			ImGui.AlignTextToFramePadding();
-			ImGui.TextUnformatted(item.IsValid ? _recoveryPotionNames[j] : DungeonCatalog.All[j].RecoveryPotionItemId switch
+			ImGui.TextWrapped(item.IsValid ? _recoveryPotionNames[j] : DungeonCatalog.All[j].RecoveryPotionItemId switch
 			{
 				20309 => L10n.Text("生者秘药", "Sustaining"),
 				23163 => L10n.Text("天之秘药", "Empyrean"),
@@ -241,7 +241,7 @@ internal partial class FsdEngine
 		ImGui.TableSetColumnIndex(0);
 		DrawIcon(ItemManager.GetOrRegister(_stockGenericId).Icon);
 		ImGui.AlignTextToFramePadding();
-		ImGui.TextUnformatted(GenericRecoveryPotionCatalog.GetOption(_stockGenericId).Name + L10n.Text("（含 HQ）", "(incl. HQ)"));
+		ImGui.TextWrapped(GenericRecoveryPotionCatalog.GetOption(_stockGenericId).Name + L10n.Text("（含 HQ）", " (incl. HQ)"));
 		ImGui.TableSetColumnIndex(1);
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextColored(_stockGenericCount < (_configuration.WarnGenericPotion ? _configuration.GenericPotionMinimum : 20)

@@ -44,6 +44,7 @@ internal sealed class FloorBossController : IDisposable
 	private readonly DirectMovementController _preparationHold = new DirectMovementController("boss preparation");
 
 	private bool _preparing;
+    private long _prepareUntil;
 
 	private readonly Func<string, FloorObjectiveKind, bool> _requireMovementPermission;
 
@@ -204,12 +205,15 @@ internal sealed class FloorBossController : IDisposable
 		finally
 		{
 			_preparing = false;
+        _prepareUntil = 0;
 			_preparationHold.SuppressInput = false;
 		}
 	}
 
 	public unsafe void Update(InstanceContentDeepDungeon* dd)
 	{
+        if (_floor == 30 && dd->DeepDungeonId == 3 && _ctx.Encounters is EncounterMechanicHost host)
+            host.DragonHeads.Drain(_recordReplayEvent);
 		if (_movementFailure != null || _movementStrategy == null)
 		{
 			SuspendMovement();
@@ -325,7 +329,12 @@ internal sealed class FloorBossController : IDisposable
 					IPlayerCharacter? localPlayer2 = Service.LocalPlayer;
 					if ((localPlayer2 == null || !localPlayer2.IsCasting) && !Service.Condition[ConditionFlag.Casting] && (ptr == null || !(ptr->AnimationLock > 0f)))
 					{
-						num = (TryMaintainBossBuffs(dd) ? 1 : 0);
+						// A confirmed use clears Pending before the shared cooldown ends.
+                        // Keep the preparation window bounded even if a request is refused.
+                        long now = Environment.TickCount64;
+                        if (_prepareUntil == 0) _prepareUntil = now + 13000;
+                        bool waiting = _preparing && DateTime.UtcNow < _items.Session.NextUseAtUtc;
+                        num = now < _prepareUntil && (waiting || TryMaintainBossBuffs(dd)) ? 1 : 0;
 						goto IL_0092;
 					}
 				}
@@ -515,14 +524,24 @@ internal sealed class FloorBossController : IDisposable
 		IBossMovementStrategy? movementStrategy = _movementStrategy;
 		if (movementStrategy != null && movementStrategy.SuppressCombatItems && Service.Condition[ConditionFlag.InCombat])
 		{
-            // Only a user-selected HoH magicite may run during orbit, never the buff rotation.
-            return dd->DeepDungeonId == 2 && _items.TryConfigured(dd, stonesOnly: true);
+            // Only a magicite may interrupt orbit. Never stop moving for buffs.
+            return dd->DeepDungeonId == 2 && (_items.TrySmartBossStone(dd,true) || _items.TryConfigured(dd, stonesOnly: true));
 		}
 		if (!_items.CanAttemptPomanderUse())
 		{
 			return false;
 		}
 		if (_items.TryConfigured(dd)) return true;
+        if (_items.Smart && _ctx.FarmingPlan?.Mode == FarmingMode.DeepProgression)
+        {
+            if (_items.TrySmartBossStone(dd,Service.Condition[ConditionFlag.InCombat])) return true;
+            if (_items.WaitingForOdin(dd)) return false;
+            if (_items.TrySmartPom(dd,14,"boss raising")) return true;
+            if (dd->DeepDungeonId==4 && dd->Floor==99 &&
+                ItemPolicy.AllowsBossSerenity(_items.GetStoneCountAvailableForFloorUse(3),true,
+                    LocalStatusRemaining(4584u,true),_ctx.Knowledge.Floor?.WasStoneUseConfirmed(3u) ?? false) &&
+                _items.TryDispatchFloorStone(3,dd,"final boss barkbalm",FloorItemUsePurpose.BossSerenity)) return true;
+        }
 		if (CombatBuffUsable(3u) && FarmingItemPolicy.NeedsBossRefresh(LocalStatusRemaining(1100u)) && _items.TryUsePomander(3u, dd, "boss steel refresh"))
 		{
 			return true;
@@ -569,7 +588,9 @@ internal sealed class FloorBossController : IDisposable
 		bool anyDemicloneBlocked = _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneUno) || _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneDoga) || _items.IsStoneBlockedForFloor(EurekaOrthosPolicy.DemicloneOnion);
 		bool friendly = FloorItemExecutor.IsFriendlyDemiclonePresent();
 		bool forbiddenStatus = LocalStatusRemaining(3489u, zeroMeansPermanent: true) > 0f;
-		byte selected = (forbiddenStatus || anyDemicloneBlocked) ? (byte)0 : EurekaOrthosPolicy.SelectBossDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending, friendly, _items.IsStoneUnavailable);
+		byte selected = forbiddenStatus || friendly || hasPending ? (byte)0 :
+            _items.Smart && _items.Policy.Climb ? _items.SmartCompanion(dd,true) :
+            anyDemicloneBlocked ? (byte)0 : EurekaOrthosPolicy.SelectBossDemiclone(dd->DeepDungeonId, dd->Magicite, dd->DeepDungeonBanId, anyConfirmed, hasPending, friendly, _items.IsStoneUnavailable);
 		if (selected == 0)
 		{
 			string reason = forbiddenStatus ? "skip-forbidden-status" : (anyDemicloneBlocked ? "skip-blocked" : (dd->DeepDungeonBanId == 6 ? "skip-ban6" : (anyConfirmed ? "skip-confirmed" : (hasPending ? "skip-pending" : (friendly ? "skip-friendly" : "skip-no-stock")))));

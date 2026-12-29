@@ -88,10 +88,13 @@ internal partial class FsdEngine
 				string activityLabel = FsdActivityPresenter.Label(in activitySnapshot);
 				Vector2 activitySize = ImGui.CalcTextSize(activityLabel);
 				float activityRight = edge.X - Em * 0.6f;
-				float activityX = Math.Max(leftEnd + Em * 0.45f, activityRight - activitySize.X);
-				ImGui.SetCursorScreenPos(new Vector2(activityX, origin.Y));
-				ImGui.AlignTextToFramePadding();
-				ImGui.TextColored(ActivityToneColor(FsdActivityPresenter.Tone(in activitySnapshot)), activityLabel);
+				float activityX = activityRight - activitySize.X;
+				if (activityX >= leftEnd + Em * .45f)
+				{
+					ImGui.SetCursorScreenPos(new Vector2(activityX, origin.Y));
+					ImGui.AlignTextToFramePadding();
+				}
+				WrapColor(ActivityToneColor(FsdActivityPresenter.Tone(in activitySnapshot)), activityLabel);
 				if (ImGui.IsItemHovered())
 				{
 					ImGui.SetTooltip(FsdActivityPresenter.Tooltip(in activitySnapshot));
@@ -147,7 +150,7 @@ internal partial class FsdEngine
 			int currentItem = (_configuration.UseBuiltInFloorMaps ? 1 : 0);
 			ImGui.BeginDisabled(running || ProgressionPauseLocked);
 			Section(L10n.Text("地图设置", "Map settings"));
-			DrawField(L10n.Text("底图来源", "Map source"), 7);
+			DrawField(L10n.Text("底图来源", "Map source"), GuideIcons.Layers);
 			if (ImGui.Combo("##fsdFloorMapSource", ref currentItem, FloorMapSources, FloorMapSources.Length))
 			{
 				_configuration.UseBuiltInFloorMaps = currentItem == 1;
@@ -155,7 +158,7 @@ internal partial class FsdEngine
 				FloorMapSource.Select(_configuration.UseBuiltInFloorMaps);
 			}
 			ImGui.EndDisabled();
-			ImGui.TextDisabled(L10n.Text("探索开始后，无法切换底图来源。", "Cannot switch maps during a run."));
+			WrapColor(MutedText,L10n.Text("探索开始后，无法切换底图来源。", "Cannot switch maps during a run."));
 		}
 		DrawDetailedMapSettings(running);
 	}

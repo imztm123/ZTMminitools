@@ -791,6 +791,7 @@ public sealed class RunHost : IDisposable
 
 	public void SetCycleTargets(int cycles, bool infinite)
 	{
+		if (ActiveFarming?.Session.Plan.IsSavedClimb == true) return;
 		_multiLoopDriver?.SetTargets(cycles, infinite);
 	}
 
@@ -1076,7 +1077,8 @@ public sealed class RunHost : IDisposable
 				{
 					o.LeaveMode = LeaveMode.Immediate;
 				});
-				context.StatusLine = farmingPlan.IsTeam ? "组队攻略失败，退本并保留存档。" : (farmingPlan.Mode == FarmingMode.SpeedLeveling || farmingPlan.SummitRush ? $"攻略失败；退本后从第 {farmingPlan.StartFloor} 层重开。" : "攻略失败；退本后从第一层重开。");
+				context.StatusLine = farmingPlan.IsSavedClimb ? L10n.Text("接手登顶失败，退本后保留原档。", "Climb failed. Leaving and keeping the save.")
+					: farmingPlan.IsTeam ? "组队攻略失败，退本并保留存档。" : (farmingPlan.Mode == FarmingMode.SpeedLeveling || farmingPlan.SummitRush ? $"攻略失败；退本后从第 {farmingPlan.StartFloor} 层重开。" : "攻略失败；退本后从第一层重开。");
 				_floorController.CancelActiveMovement();
 				return;
 			}

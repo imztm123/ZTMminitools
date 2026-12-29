@@ -36,30 +36,30 @@ internal partial class FsdEngine
 		}
 		ImGui.BeginDisabled(ProgressionPauseLocked || num || assigned);
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksHoard(farmingMode));
-		DrawIcon(116);
+		DrawIcon(GuideIcons.Hoard);
 		bool flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref v);
 		ImGui.EndDisabled();
 		DrawIntuition();
 		Section(L10n.Text("宝箱选择", "Coffers"));
 		float start = ImGui.GetCursorPosX();
 		float third = ImGui.GetContentRegionAvail().X / 3;
-		bool inline = third >= 10 * Em;
+		bool inline = third >= TextW(L10n.Text("开启金宝箱", "Open bronze"))+ImGui.GetFrameHeight()*2+ImGui.GetStyle().ItemSpacing.X*2+Em*.55f;
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksGold(farmingMode));
-		DrawIcon(25997);
+		DrawCoffer(Metal.Gold);
 		ImGui.PushStyleColor(ImGuiCol.Text, Gold);
 		bool num2 = flag | ImGui.Checkbox(L10n.Text("开启金宝箱", "Open gold"), ref v2);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled((FarmingTargetPolicy.LocksSilverBronze(farmingMode) && !_configuration.Farming.AllowPalaceSilver(farmingMode)) || (((farmingMode == FarmingMode.Aetherpool) & v3) && !v4));
 		if (inline) ImGui.SameLine(start + third);
-		DrawIcon(25997);
+		DrawCoffer(Metal.Silver);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(.8f, .9f, 1, 1));
 		bool num3 = num2 | ImGui.Checkbox(L10n.Text("开启银宝箱", "Open silver"), ref v3);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksSilverBronze(farmingMode) || (((farmingMode == FarmingMode.Aetherpool) & v4) && !v3));
 		if (inline) ImGui.SameLine(start + 2 * third);
-		DrawIcon(25997);
+		DrawCoffer(Metal.Bronze);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1, .69f, .47f, 1));
 		bool num4 = num3 | ImGui.Checkbox(L10n.Text("开启铜宝箱", "Open bronze"), ref v4);
 		ImGui.PopStyleColor();
@@ -134,7 +134,7 @@ internal partial class FsdEngine
 		if (flow?.Levels is { } levels)
 		{
 			int count = flow.Available(reserve);
-			var after = levels.After(count);
+			var after = levels.After(count, flow.Cost);
 			ImGui.TextUnformatted((L10n.English ? $"Arm +{levels.Weapon}   Armor +{levels.Armor}   Estimated grips {count}" : L10n.Chinese($"武器 +{levels.Weapon}　防具 +{levels.Armor}　预计可兑换 {count} 个")));
 			ImGui.TextDisabled((L10n.English ? $"After exchange   Arm +{after.Weapon}   Armor +{after.Armor}" : L10n.Chinese($"预计兑换后　武器 +{after.Weapon}　防具 +{after.Armor}")));
 			if (flow.Active) ImGui.TextColored(Gold, (L10n.English ? $"Confirmed this run: {flow.Received}" : L10n.Chinese($"本轮已确认到账 {flow.Received} 个")));
@@ -144,7 +144,7 @@ internal partial class FsdEngine
 
 	private void DrawIntuition()
 	{
-		DrawIcon(27916);
+		DrawIcon(GuideIcons.Intuition);
 		bool v5 = _configuration.PreferSightOverIntuition;
 		if (ImGui.Checkbox(L10n.Text("感知宝藏到手即用", "Use Intuition on pickup"), ref v5))
 		{

@@ -92,8 +92,7 @@ internal partial class FsdEngine
 				windowDrawList.AddCircleFilled(vector, num2, colorU, 64);
 				windowDrawList.AddCircle(vector, num2, colorU2, 64, 2f * ImGuiHelpers.GlobalScale);
 				uint iconId = pomanderVisual.IconId;
-				ISharedImmediateTexture iconTexture = GetIconTexture(iconId);
-				if (iconTexture != null && iconTexture.TryGetWrap(out IDalamudTextureWrap texture, out Exception _) && texture != null)
+				if (IconWrap(iconId) is { } texture)
 				{
 					Vector2 vector2 = new Vector2(num2 * 1.7f);
 					Vector2 pMin = vector - vector2 * 0.5f;
@@ -227,8 +226,7 @@ internal partial class FsdEngine
 			windowDrawList.AddCircle(vector, num, colorU2, 64, 2f * ImGuiHelpers.GlobalScale);
 			if (flag)
 			{
-				ISharedImmediateTexture sharedImmediateTexture = (magiciteVisual.IsResolved ? GetIconTexture(magiciteVisual.IconId) : null);
-				if (magiciteVisual.IsResolved && sharedImmediateTexture != null && sharedImmediateTexture.TryGetWrap(out IDalamudTextureWrap texture, out Exception _) && texture != null)
+				if (magiciteVisual.IsResolved && IconWrap(magiciteVisual.IconId) is { } texture)
 				{
 					Vector2 vector2 = new Vector2(num * 1.7f);
 					Vector2 pMin = vector - vector2 * 0.5f;

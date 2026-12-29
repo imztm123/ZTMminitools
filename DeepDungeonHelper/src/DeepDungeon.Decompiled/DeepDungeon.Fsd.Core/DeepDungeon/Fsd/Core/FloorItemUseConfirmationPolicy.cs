@@ -12,7 +12,7 @@ public static class FloorItemUseConfirmationPolicy
 
 	public static FloorItemUseConfirmationDecisionKind Decide(in FloorItemUseConfirmationSnapshot snapshot)
 	{
-		if (snapshot.CurrentCount < snapshot.CountBeforeDispatch || snapshot.AuthoritativeConfirmationObserved)
+		if ((snapshot.CurrentCount >= 0 && snapshot.CurrentCount < snapshot.CountBeforeDispatch) || snapshot.AuthoritativeConfirmationObserved)
 		{
 			return FloorItemUseConfirmationDecisionKind.Confirmed;
 		}

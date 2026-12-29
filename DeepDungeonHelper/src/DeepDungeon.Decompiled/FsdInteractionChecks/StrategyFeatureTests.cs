@@ -19,6 +19,115 @@ namespace FsdInteractionChecks;
 
 public sealed class StrategyFeatureTests
 {
+    [Theory]
+    [InlineData(ItemTrigger.ItemPenalty,0,1,0)]
+    [InlineData(ItemTrigger.Blind,1,0,0)]
+    [InlineData(ItemTrigger.HpPenalty,2,0,0)]
+    [InlineData(ItemTrigger.DamagePenalty,3,0,0)]
+    [InlineData(ItemTrigger.AbilityPenalty,5,0,0)]
+    [InlineData(ItemTrigger.SprintPenalty,0,2,0)]
+    [InlineData(ItemTrigger.KnockbackPenalty,0,3,0)]
+    [InlineData(ItemTrigger.RegenPenalty,0,4,0)]
+    [InlineData(ItemTrigger.MagicitePenalty,0,5,0)]
+    [InlineData(ItemTrigger.DemiclonePenalty,0,6,0)]
+    [InlineData(ItemTrigger.IncensePenalty,0,7,0)]
+    [InlineData(ItemTrigger.Gloom,0,0,1)]
+    public unsafe void Floor_effects_use_independent_director_rows(ItemTrigger trigger,byte status,byte ban,byte danger)
+    {
+        InstanceContentDeepDungeon dd=default;
+        dd.DeepDungeonId=3;
+        dd.Floor=97;
+        dd.DeepDungeonStatusId=status;
+        dd.DeepDungeonBanId=ban;
+        dd.DeepDungeonDangerId=danger;
+        var effects=DutyState.ReadFloorEffects(&dd);
+        var rule=Emergency with {Slot=10, Trigger=trigger};
+        Assert.Equal(trigger,Assert.Single(Enum.GetValues<ItemTrigger>().Where(effects.Matches)));
+        Assert.True(rule.Allows(2,false,false,false,0,false,effects));
+        Assert.False(rule.Allows(2,false,false,false,0));
+        Assert.False(rule.Allows(1,false,true,false,5,false,effects));
+        Assert.False(rule.Allows(2,true,true,false,5,false,effects));
+        Assert.False((rule with { Priority=0 }).Allows(2,false,true,false,5,false,effects));
+        dd.Floor=99;
+        Assert.False(DutyState.ReadFloorEffects(&dd).Matches(trigger));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public unsafe void Item_penalty_rule_clears_only_the_sealed_floor_with_usable_serenity(byte dungeon)
+    {
+        var ctx=(RunContext)RuntimeHelpers.GetUninitializedObject(typeof(RunContext));
+        ctx.FarmingPlan=Plan with { DungeonId=dungeon };
+        var settings=new FsdSettings();
+        var duty=new DutyState();
+        typeof(DutyState).GetProperty("Floor")!.SetValue(duty,(byte)97);
+        typeof(RunContext).GetField("Configuration")!.SetValue(ctx,settings);
+        typeof(RunContext).GetField("Duty")!.SetValue(ctx,duty);
+        using var executor=new FloorItemExecutor(ctx,new PomanderManager(),null,()=>default,(_,_)=>{},(_,_)=>{});
+        var rule=Emergency with {Dungeon=dungeon,First=91,Last=98,Slot=10,Reserve=0,Trigger=ItemTrigger.ItemPenalty};
+        settings.Strategies.Smart=false;
+        settings.Strategies.Rules=[rule,rule with {Slot=3}];
+        InstanceContentDeepDungeon dd=default;
+        dd.DeepDungeonId=dungeon;
+        dd.Floor=97;
+        dd.Items[10].Count=1;
+        dd.Items[3].Count=1;
+        ItemInfoCompat.SetUsable(ref dd.Items[3],true);
+        bool Dispatch(uint slot,InstanceContentDeepDungeon* state,FloorItemUsePurpose purpose=FloorItemUsePurpose.Automatic) =>
+            executor.CanDispatchPomander(slot,state,FarmingMode.DeepProgression,purpose,false,FixedPartyOptions.Disabled,0,()=>0);
+        dd.DeepDungeonBanId=1;
+        Assert.False(Dispatch(10,&dd));
+        ItemInfoCompat.SetUsable(ref dd.Items[10],true);
+        dd.DeepDungeonStatusId=5;
+        dd.DeepDungeonDangerId=1;
+        Assert.True(Dispatch(10,&dd));
+        Assert.False(Dispatch(3,&dd));
+        dd.DeepDungeonBanId=0;
+        Assert.False(Dispatch(10,&dd));
+        Assert.False(Dispatch(10,&dd,FloorItemUsePurpose.GoldChestOvercap));
+        dd.DeepDungeonStatusId=1;
+        Assert.False(Dispatch(10,&dd));
+        dd.DeepDungeonBanId=1;
+        dd.PassageProgress=11;
+        Assert.False(Dispatch(10,&dd));
+        dd.PassageProgress=0;
+        dd.Floor=98;
+        Assert.False(Dispatch(10,&dd));
+        dd.Floor=97;
+        settings.Strategies.Smart=true;
+        // Smart management must be able to execute the same emergency cleanse.
+        Assert.True(Dispatch(10,&dd));
+        ItemInfoCompat.SetUsable(ref dd.Items[10],false);
+        Assert.False(Dispatch(10,&dd));
+    }
+
+    [Fact]
+    public void Multiple_floor_effects_can_match_independently_and_buffs_never_count()
+    {
+        var active=new FloorEffectIds(5,1,1);
+        Assert.True(active.Matches(ItemTrigger.Gloom));
+        Assert.True(active.Matches(ItemTrigger.AbilityPenalty));
+        Assert.True(active.Matches(ItemTrigger.ItemPenalty));
+        Assert.Equal(7,(int)ItemTrigger.PassageOpen);
+        foreach(var trigger in Enum.GetValues<ItemTrigger>().Where(ItemRule.IsFloorEffect))
+            foreach(byte buff in new byte[] {0,4,6,7,255})
+                Assert.False(new FloorEffectIds(buff,0,0).Matches(trigger));
+        foreach(var field in new[]{"TriggersZh","TriggersEn"})
+        {
+            var labels=(string[])typeof(FsdEngine).GetField(field,BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
+            Assert.Equal(Enum.GetValues<ItemTrigger>().Length,labels.Distinct().Count());
+            Assert.All(labels,label=>Assert.False(string.IsNullOrWhiteSpace(label)));
+            if(field=="TriggersZh")
+            {
+                Assert.Equal("禁止使用道具",labels[(int)ItemTrigger.ItemPenalty]);
+                Assert.Equal("禁止使用道具",DdhLanguage.ToTraditional(labels[(int)ItemTrigger.ItemPenalty]));
+            }
+        }
+    }
+
     [Fact]
     public void Witching_is_common_slot_ten_and_distinct_from_alteration()
     {
@@ -274,7 +383,7 @@ public sealed class StrategyFeatureTests
             encoded.Replace("\"Name\"","\"Other\""),
             encoded.Replace("\"Name\"","\"Name\":\"B\",\"Name\"") })
             Assert.False(b.Import(bad));
-        foreach (var bad in new[]{p with {Version=2}, p with {GeneralHp=0}, p with {Rules=[Emergency,Emergency]},
+        foreach (var bad in new[]{p with {Version=7}, p with {GeneralHp=0}, p with {Rules=[Emergency,Emergency]},
             p with {Rules=[Emergency with {Last=104}]}, p with {Rules=[Emergency with {Slot=16}]},
             p with {Rules=[Emergency with {Trigger=(ItemTrigger)100}]}, p with {Rules=[null!]} })
         {
@@ -371,5 +480,39 @@ public sealed class StrategyFeatureTests
         Assert.Equal(7,StrategyBook.ModeKey(FarmingMode.Hoard,true,false));
         Assert.Equal(8,StrategyBook.ModeKey(FarmingMode.DeepProgression,true,false));
         Assert.Equal(9,StrategyBook.ModeKey(FarmingMode.SpeedLeveling,true,false));
+    }
+}
+
+[Collection("Language")]
+public sealed class RuleDescriptionTests
+{
+    [Theory]
+    [InlineData(UiLanguage.Simplified)]
+    [InlineData(UiLanguage.Traditional)]
+    [InlineData(UiLanguage.English)]
+    public void Each_trigger_explains_itself_and_reports_incompatible_selections(UiLanguage language)
+    {
+        var settings=new FsdSettings();
+        var saved=DdhLanguage.Current;
+        try
+        {
+            DdhLanguage.Select(settings,language);
+            Assert.Contains(language switch { UiLanguage.English=>"Select Apply", UiLanguage.Traditional=>"應用預設", _=>"应用预设" },
+                FsdEngine.ImportedPresetReminder);
+            var descriptions=Enum.GetValues<ItemTrigger>().Select(FsdEngine.RuleTriggerHint).ToArray();
+            Assert.All(descriptions,x=>Assert.False(string.IsNullOrWhiteSpace(x)));
+            Assert.Equal(descriptions.Length,descriptions.Distinct().Count());
+            Assert.Contains(language == UiLanguage.English ? "Item Penalty" : "禁止使用道具",
+                FsdEngine.RuleTriggerHint(ItemTrigger.ItemPenalty));
+            Assert.Empty(FsdEngine.RuleConflict(ItemTrigger.ItemPenalty,3,4,10));
+            Assert.NotEmpty(FsdEngine.RuleConflict(ItemTrigger.PassageOpen,3,4,10));
+            Assert.NotEmpty(FsdEngine.RuleConflict(ItemTrigger.ItemPenalty,3,4,3));
+            Assert.NotEmpty(FsdEngine.RuleConflict(ItemTrigger.Hoard,1,3,14));
+            Assert.Empty(FsdEngine.RuleConflict(ItemTrigger.Hoard,1,7,14));
+            Assert.NotEmpty(FsdEngine.RuleConflict(ItemTrigger.MagicitePenalty,3,0,10));
+            Assert.NotEmpty(FsdEngine.RuleConflict(ItemTrigger.MagicitePenalty,2,0,101));
+            Assert.Empty(FsdEngine.RuleConflict(ItemTrigger.MagicitePenalty,2,0,10));
+        }
+        finally { DdhLanguage.Select(settings,saved); }
     }
 }

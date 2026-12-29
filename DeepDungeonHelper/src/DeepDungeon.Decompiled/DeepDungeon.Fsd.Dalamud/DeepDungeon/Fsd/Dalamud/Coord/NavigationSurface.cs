@@ -17,7 +17,7 @@ using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Coord;
 
-internal sealed class NavigationSurface : INavSurface, IDisposable
+internal sealed partial class NavigationSurface : INavSurface, IDisposable
 {
 	private sealed record PlanCompletion(EncounterRoute Route, DateTime StartedUtc, DateTime CompletedUtc, double ComputeMilliseconds, INavigationGrid? Terrain, IReadOnlyList<Vector3> RawPath, PlannerDiagnostics Diagnostics, OrthosArenaGuard.Report? ArenaSafety);
 
@@ -42,6 +42,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 	private readonly Func<ulong> _playerId;
 
 	private readonly Func<float> _movementSpeed;
+	internal Eo30HeadTracker DragonHeads { get; set; }
+	private Eo30WingRoute _wingRoute;
 
 	private readonly Action<string, object> _record;
 
@@ -198,6 +200,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	private PlannerDiagnostics _planDiagnostics;
 
+	internal Func<Vector2, NavigationCommand, bool>? BlastGuard { get; init; }
+
 	internal bool NeedsSafetyPlan
 	{
 		get
@@ -308,6 +312,10 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 	internal bool InputEnabled => _direct.Enabled;
 
 	internal bool PlanningPending => _pendingPlan != null;
+
+	internal Func<Runtime.Floor.FloorObjectEvidenceSnapshot?>? SightEvidence { get; init; }
+	partial void ApplySightTraps(ref INavigationGrid? grid, DateTime now);
+	partial void CheckSightTraps(Vector2 start, NavigationCommand command, ref bool blocked);
 
 	internal Action? AttackSuspended { get; init; }
 
@@ -482,6 +490,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		DateTime utcNow = DateTime.UtcNow;
 		float speed = _movementSpeed();
 		CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
+		INavigationGrid? planningGrid;
 		if (TryConsumeBlockedApproachFailure(utcNow))
 		{
 			return NavigationState.Failed;
@@ -528,6 +537,9 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			budgetGoal = new Vector2(vector2.X, vector2.Z);
 			CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
 		}
+        if (LocalDodgeSafety.IsDrone(encounterPlanningSnapshot))
+            encounterPlanningSnapshot = LocalDodgeSafety.PreferDroneMargin(encounterPlanningSnapshot,
+                playerPos, speed, utcNow, _observedMap ?? _mapProvider());
 		_diagnosticSnapshot = encounterPlanningSnapshot;
 		if ((object)encounterPlanningSnapshot != null && !encounterPlanningSnapshot.BossDead && utcNow - encounterPlanningSnapshot.CapturedAt > MaxSnapshotAge)
 		{
@@ -551,14 +563,60 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		}
 		goto IL_0383;
 		IL_07b5:
-		if (_route == null)
+        // Preserve the ordinary planner and follower as a live fallback. Only
+        // the current, revalidated command goes through the same output gate.
+        NavigationCommand? wingMove = null;
+        if (DragonHeads is { } heads && region == null && Eo30HeadTracker.Applies(_snapshot)
+            && goal.EncounterId == _snapshot.EncounterId)
+        {
+            try
+            {
+                _wingRoute ??= new Eo30WingRoute();
+                wingMove = _wingRoute.Select(heads, _snapshot, _observed, speed, planningGrid,
+                    _route, _follower.Index, _record, _observation.BaseSpeed);
+            }
+            catch (Exception ex)
+            {
+                // A bad optional probe must not mask a lethal AOE command.
+                DragonHeads = null;
+                _record("eo30-wing-fallback", new { reason=ex.GetType().Name, ex.Message });
+            }
+        }
+		if (_route == null && !wingMove.HasValue)
 		{
 			ReleaseDirect();
 			Diag(utcNow, _failure ?? "planning");
 			return NavigationState.StuckRepathing;
 		}
-		NavigationCommand command = _follower.Step(in _observed);
-		if (!Pt99ArenaGuard.Allows(_snapshot, new Vector2(playerPos.X, playerPos.Z), command))
+		NavigationCommand command = wingMove ?? _follower.Step(in _observed);
+        if (BlastGuard?.Invoke(_observed.Position, command) == false)
+        {
+            DropRoute();
+            ReleaseDirect();
+            InvalidatePlanning(utcNow);
+            _nextReplan = utcNow;
+            Diag(utcNow, "blast-boundary-replan");
+            return NavigationState.StuckRepathing;
+        }
+        if (LocalDodgeSafety.PullsBackToBlast(_snapshot,_observed.Position,command,utcNow))
+        {
+            ReleaseDirect();
+            DropRoute();
+            _nextReplan = utcNow;
+            Diag(utcNow, "drone-hold-safe-distance");
+            return NavigationState.Moving;
+        }
+		bool trapBlocked = false;
+		CheckSightTraps(new Vector2(playerPos.X, playerPos.Z), command, ref trapBlocked);
+		if (trapBlocked)
+		{
+			DropRoute();
+			ReleaseDirect();
+			InvalidatePlanning(utcNow);
+			Diag(utcNow, "sight-trap-replan");
+			return NavigationState.StuckRepathing;
+		}
+		if (!Pt99ArenaGuard.Allows(_snapshot, new Vector2(playerPos.X, playerPos.Z), command, _route, utcNow, speed))
 		{
 			DropRoute();
 			ReleaseDirect();
@@ -581,6 +639,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		if (command.Correction.HasValue)
 		{
 			correctionTargetY = ResolveCorrectionTargetY(playerPos, command.Correction.Value, region);
+            if (!correctionTargetY.HasValue) command = command with { Correction = null };
 		}
 		bool hasActiveRegion = (_activeRegion ?? region) != null;
 		NavigationCorrectionDecision correctionDecision = NavigationCorrectionDecision.Allow;
@@ -588,7 +647,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		try
 		{
 			correctionDecision = NativeNavigationOutput.Apply(_direct, command, playerPos, _correctionGuard, _adoptedPlanId, correctionTargetY, hasActiveRegion);
-			if (Pt99ArenaGuard.Active(_snapshot)) _direct.ClampFinalStep = true;
+			if (wingMove.HasValue || Pt99ArenaGuard.Active(_snapshot)) _direct.ClampFinalStep = true;
 			if (NativeNavigationOutput.MustAbortForRejectedCorrection(correctionDecision, hasActiveRegion))
 			{
 				HandleRejectedCorrection(utcNow, playerPos, region, command, correctionTargetY ?? playerPos.Y, correctionDecision);
@@ -716,10 +775,14 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		ObserveRouteDiscontinuity(utcNow, playerPos);
 		if (_watchdogRetreatPoint.HasValue)
 		{
-			bool retreatInterrupted = Pt99ArenaGuard.Active(_snapshot) || OrthosArenaGuard.Active(_snapshot) || _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
+			bool retreatInterrupted = BlastGuard?.Invoke(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,
+                new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z))) == false || Pt99ArenaGuard.Active(_snapshot) || OrthosArenaGuard.Active(_snapshot) || _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
 			bool retreatFinished = utcNow >= _watchdogRetreatUntil
 				|| Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)) <= 0.15f;
-			if (retreatInterrupted || retreatFinished)
+			bool retreatBlocked = false;
+			CheckSightTraps(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,
+				new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)), ref retreatBlocked);
+			if (retreatInterrupted || retreatFinished || retreatBlocked)
 			{
 				_watchdogRetreatPoint = null;
 				_movementWatchdog.ResetProgress();
@@ -765,7 +828,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			InvalidatePlanning(utcNow);
 			DropRoute();
 		}
-		INavigationGrid? planningGrid = GetTemporaryPlanningGrid(navBitmap, utcNow);
+		planningGrid = GetTemporaryPlanningGrid(navBitmap, utcNow);
+		ApplySightTraps(ref planningGrid, utcNow);
 		if (flag5)
 		{
 			ReleaseDirect();
@@ -972,25 +1036,45 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		return false;
 	}
 
-	private float ResolveCorrectionTargetY(Vector3 playerPos, Vector2 endpoint, NavigationRegionGoal region)
-	{
-		if (region != null && region.Path?.Points != null && region.Path.Points.Length > 0)
-		{
-			return region.Path.Points[^1].Y;
-		}
-		NavBitmap map = _observedMap ?? _mapProvider();
-		if (map != null && TrySampleGroundY(map, endpoint, playerPos.Y, out float groundY))
-		{
-			return groundY;
-		}
-		return playerPos.Y;
-	}
+    private static Vector3? RegionStand(NavigationRegionGoal? region) =>
+        region?.Path?.Points is { Length: > 0 } points ? points[^1] : null;
+
+    // A timed local dodge can leave the attack or chest region completely.
+    // A height is only an anchor at the same XZ. In particular the 30y escape
+    // from Orthosystem gamma can end in a different room from the attack stand.
+    internal static bool LocalDetour(EncounterPlanningSnapshot? snapshot, EncounterRoute? route,
+        Vector2 point, Vector3? stand) =>
+        snapshot is { UsesDutyTerrain: true, EncounterId: 0, Hazards.Length: > 0 } &&
+        route is { Timed: true, EncounterId: 0 } && stand is Vector3 s &&
+        float.IsFinite(s.X) && float.IsFinite(s.Y) && float.IsFinite(s.Z) &&
+        Vector2.DistanceSquared(point,new Vector2(s.X,s.Z)) > 0.25f * 0.25f;
+
+    internal static float? CorrectionHeight(Vector3 player, Vector2 endpoint, Vector3? stand,
+        EncounterPlanningSnapshot? snapshot, EncounterRoute? route, NavigationGroundHeightProjector? project)
+    {
+        bool detour = LocalDetour(snapshot,route,endpoint,stand);
+        if (!detour && stand.HasValue) return stand.Value.Y;
+        float? sampled = project?.Invoke(new Vector3(endpoint.X,player.Y,endpoint.Y),player.Y);
+        if (sampled.HasValue) return sampled.Value;
+        // Do not write an unverified position for a local detour.
+        return detour || (snapshot is { UsesDutyTerrain:true, EncounterId:0, Hazards.Length:>0 } &&
+            route is { Timed:true, EncounterId:0 }) ? null : player.Y;
+    }
+
+    private float? ResolveCorrectionTargetY(Vector3 playerPos, Vector2 endpoint, NavigationRegionGoal region)
+    {
+        NavBitmap map = _observedMap ?? _mapProvider();
+        return CorrectionHeight(playerPos,endpoint,RegionStand(region),_routeSnapshot,_route,
+            (seed,referenceY) => map != null && TrySampleGroundY(map,endpoint,referenceY,out float y) ? y : null);
+    }
 
 	private void HandleRejectedCorrection(DateTime utcNow, Vector3 playerPos, NavigationRegionGoal region, NavigationCommand command, float correctionTargetY, NavigationCorrectionDecision decision)
 	{
 		Vector3 endpoint = new Vector3(command.Correction.Value.X, correctionTargetY, command.Correction.Value.Y);
 		NavigationRegionGoal activeRegion = _activeRegion ?? region;
-		activeRegion?.Reject(endpoint);
+        var stand = RegionStand(activeRegion);
+        bool detour = LocalDetour(_routeSnapshot,_route,command.Correction.Value,stand);
+        if (!detour) activeRegion?.Reject(endpoint);
 		ReleaseDirect();
 		InvalidatePlanning(utcNow);
 		DropRoute();
@@ -1001,6 +1085,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		{
 			planId = _adoptedPlanId,
 			decision = decision.ToString(),
+            localDetour = detour,
+            regionStand = stand.HasValue ? Position(stand.Value) : null,
 			player = Position(playerPos),
 			endpoint = Position(endpoint)
 		});
@@ -2269,7 +2355,9 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 						: request.PlayerHeight;
 					rejectPoint = new Vector3(last.Position.X, endpointY, last.Position.Y);
 				}
-				validationRegion.Reject(rejectPoint);
+                var stand = RegionStand(validationRegion);
+                bool detour = LocalDetour(request.Encounter,route,route.Points[^1].Position,stand);
+                if (!detour) validationRegion.Reject(rejectPoint);
 				_failure = "layer-cliff";
 				DropRoute();
 				ReleaseDirect();
@@ -2283,6 +2371,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 					fromY = Number(cliff.FromY),
 					toY = Number(cliff.ToY),
 					endpointMismatch = cliff.EndpointMismatch,
+                    localDetour = detour,
+                    regionStand = stand.HasValue ? Position(stand.Value) : null,
 					player = Position(new Vector3(request.Position.X, request.PlayerHeight, request.Position.Y)),
 					endpoint = Position(rejectPoint)
 				});
@@ -2332,24 +2422,25 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		{
 			return NavigationCliffCheck.Ok;
 		}
-		Vector2[] waypoints = new Vector2[points.Length];
-		for (int i = 0; i < points.Length; i++)
-		{
-			waypoints[i] = points[i].Position;
-		}
-		NavigationRegionGoal region = regionOverride ?? request.Region;
-		float? intendedEndY = null;
-		if (region?.Path?.Points != null && region.Path.Points.Length > 0)
-		{
-			intendedEndY = region.Path.Points[^1].Y;
-		}
-		Vector3 start = new Vector3(request.Position.X, request.PlayerHeight, request.Position.Y);
-		return NavigationBridgeSafety.CheckPath(start, waypoints, (Vector3 seed, float referenceY) =>
-		{
-			Vector3? ground = CombatPositionNavigation.BitmapGroundPoint(map, new Vector3(seed.X, referenceY, seed.Z), 0.4f, 1.6f);
-			return ground?.Y;
-		}, NavigationBridgeSafety.PathSampleSpacing, NavigationBridgeSafety.MaxStepHeightDelta, intendedEndY);
-	}
+        return CheckRegionHeights(in request,route,RegionStand(regionOverride ?? request.Region),
+            (seed,referenceY) => CombatPositionNavigation.BitmapGroundPoint(map,
+                new Vector3(seed.X,referenceY,seed.Z),0.4f,1.6f)?.Y);
+    }
+
+    internal static NavigationCliffCheck CheckRegionHeights(in NavigationRequest request, EncounterRoute route,
+        Vector3? stand, NavigationGroundHeightProjector project)
+    {
+        var points = route.Points;
+        if (points == null || points.Length == 0) return NavigationCliffCheck.Ok;
+        var waypoints = new Vector2[points.Length];
+        for (int i=0; i<points.Length; i++) waypoints[i] = points[i].Position;
+        var start = new Vector3(request.Position.X,request.PlayerHeight,request.Position.Y);
+        float? intendedEndY = LocalDetour(request.Encounter,route,waypoints[^1],stand) ? null : stand?.Y;
+        // CheckPath still projects each segment (including the escape endpoint)
+        // from the preceding sample and rejects confirmed discontinuities.
+        return NavigationBridgeSafety.CheckPath(start,waypoints,project,
+            NavigationBridgeSafety.PathSampleSpacing,NavigationBridgeSafety.MaxStepHeightDelta,intendedEndY);
+    }
 
 	private void PlanFault(long id, in NavigationRequest request, Exception error)
 	{

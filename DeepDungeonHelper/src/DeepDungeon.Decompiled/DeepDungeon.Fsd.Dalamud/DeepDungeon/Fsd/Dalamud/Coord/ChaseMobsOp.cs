@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
@@ -22,15 +23,67 @@ internal sealed class ChaseMobsOp : FloorOperation
 
 	private DateTime _nextSearch;
 
-	public ChaseMobsOp(FloorObjectiveKind objective)
-		: base(objective, 10, 4)
+	// Repeatedly reacquiring a far-away target at the object-table boundary
+	// can cancel the same room search before the player ever reaches its center.
+	private readonly Action<string, object>? _record;
+	private ulong _farTarget, _lostTarget;
+	private int _targetRoom = -1;
+	private DateTime _lostAt, _commitUntil;
+	private const float FarDistance = 80f;
+
+	public ChaseMobsOp(FloorObjectiveKind objective, Action<string, object>? record = null)
+		: base(objective, OpPriority, NavBudgetPerTarget)
 	{
+		_record = record;
+	}
+
+	private void ResetSearchCommit()
+	{
+		_farTarget = _lostTarget = 0;
+		_lostAt = _commitUntil = default;
+		_targetRoom = -1;
+	}
+
+	private void TrackTarget(in FloorFacts facts, EnemyChaseTarget target)
+	{
+		float dx = target.LivePosition.X - facts.PlayerPosition.X;
+		float dz = target.LivePosition.Z - facts.PlayerPosition.Z;
+		if (facts.InCombat || facts.PassageOpen || facts.PlayerDead || facts.RoomIndex < 0 ||
+			!(dx * dx + dz * dz >= FarDistance * FarDistance))
+		{
+			ResetSearchCommit();
+			return;
+		}
+		if (_targetRoom != facts.RoomIndex || (_lostTarget != 0 && target.GameObjectId != _lostTarget))
+			ResetSearchCommit();
+		_targetRoom = facts.RoomIndex;
+		_farTarget = target.GameObjectId;
+	}
+
+	private void ObserveLoss(in FloorFacts facts, DateTime now)
+	{
+		if (_farTarget == 0) return;
+		if (facts.RoomIndex != _targetRoom || facts.PlayerDead || facts.InCombat || facts.PassageOpen)
+		{
+			ResetSearchCommit();
+			return;
+		}
+		if (_farTarget == _lostTarget && now - _lostAt <= TimeSpan.FromSeconds(8))
+		{
+			_commitUntil = now.AddSeconds(15);
+			_nextSearch = default;
+		}
+		_lostAt = now;
+		_lostTarget = _farTarget;
+		_farTarget = 0;
 	}
 
 	internal override OpStatus Tick(in FloorFacts facts, INativeBoundary native, DateTime now, in OpAuthority authority)
 	{
 		Claim = MoveClaim.None;
 		_navigationClaimed = false;
+		if (facts.PlayerDead || facts.PassageOpen || facts.InCombat ||
+			(_commitUntil != default && now >= _commitUntil)) ResetSearchCommit();
 		if (facts.PassageOpen && !facts.InCombat)
 		{
 			return OpStatus.Succeeded;
@@ -40,12 +93,17 @@ internal sealed class ChaseMobsOp : FloorOperation
 			return OpStatus.Failed;
 		}
 		if (facts.InCombat || facts.PassageOpen) _quotaSearchExhausted = false;
-		EnemyChaseTarget? enemyChaseTarget = _quotaSearchExhausted
+		bool finishRoom = _searchRoom.HasValue && now < _commitUntil;
+		bool allowNew = !facts.PassageOpen && !facts.InCombat && !facts.PlayerDead && !finishRoom;
+		// Keep checking live aggro even during a committed room search.
+		EnemyChaseTarget? enemyChaseTarget = _quotaSearchExhausted && allowNew
 			? native.ChaseAfterQuotaSearch(facts.PlayerPosition)
-			: native.ChaseTarget(facts.PlayerPosition, !facts.PassageOpen && !facts.InCombat);
+			: native.ChaseTarget(facts.PlayerPosition, allowNew);
 		if (enemyChaseTarget.HasValue)
 		{
 			EnemyChaseTarget valueOrDefault = enemyChaseTarget.GetValueOrDefault();
+			if (!allowNew) ResetSearchCommit();
+			else TrackTarget(in facts, valueOrDefault);
 			_searchRoom = null;
 			_searchNav = null;
 			_searchArrivedAt = default;
@@ -53,11 +111,12 @@ internal sealed class ChaseMobsOp : FloorOperation
 			{
 				Claim = new MoveClaim(Priority, new AttackTargetVerb(valueOrDefault.GameObjectId, valueOrDefault.LivePosition)
 				{
-					IsProactivePull = !facts.PassageOpen && !facts.InCombat
+					IsProactivePull = allowNew
 				}, -1L);
 			}
 			return OpStatus.Running;
 		}
+		if (allowNew && authority.MaskedDt == 0f) ObserveLoss(in facts, now);
 		_quotaSearchExhausted = false;
 		return SearchForQuota(in facts, native, now, in authority);
 	}
@@ -70,11 +129,6 @@ internal sealed class ChaseMobsOp : FloorOperation
 			_searchArrivedAt = default;
 			return OpStatus.Running;
 		}
-		SiteSearchBoundary search = native.Search;
-		if (search == null)
-		{
-			return OpStatus.Running;
-		}
 		if (!_searchRoom.HasValue)
 		{
 			if (now < _nextSearch)
@@ -82,17 +136,22 @@ internal sealed class ChaseMobsOp : FloorOperation
 				return OpStatus.Running;
 			}
 			_nextSearch = now.AddMilliseconds(500.0);
-			QuotaSearchResult quotaSearchResult = search.NextQuotaSearchRoom(facts.PlayerPosition);
+			QuotaSearchResult quotaSearchResult = native.NextQuotaSearchRoom(facts.PlayerPosition);
 			if (!quotaSearchResult.Available)
 			{
+				if (_commitUntil != default) ResetSearchCommit();
 				return OpStatus.Running;
 			}
 			if (!quotaSearchResult.Room.HasValue)
 			{
+				ResetSearchCommit();
 				_quotaSearchExhausted = true;
 				return OpStatus.Running;
 			}
 			_searchRoom = quotaSearchResult.Room;
+			if (now < _commitUntil)
+				_record?.Invoke("quota-search-commit", new { floor = facts.Floor, room = facts.RoomIndex,
+					searchRoom = _searchRoom.Value.RoomIndex, target = _lostTarget, until = _commitUntil });
 		}
 		QuotaSearchRoom room = _searchRoom.Value;
 		if (_searchNav == null)
@@ -123,7 +182,10 @@ internal sealed class ChaseMobsOp : FloorOperation
 		return OpStatus.Running;
 		void FinishQuotaSearch(bool reached)
 		{
-			search.CompleteQuotaSearchRoom(room.RoomIndex, reached);
+			native.CompleteQuotaSearchRoom(room.RoomIndex, reached);
+			if (_commitUntil != default)
+				_record?.Invoke("quota-search-complete", new { searchRoom = room.RoomIndex, reached, target = _lostTarget });
+			ResetSearchCommit();
 			_searchRoom = null;
 			_searchNav = null;
 			_searchArrivedAt = default;
@@ -139,6 +201,7 @@ internal sealed class ChaseMobsOp : FloorOperation
 	internal override void OnSuspended()
 	{
 		base.OnSuspended();
+		ResetSearchCommit();
 		_searchArrivedAt = default;
 	}
 

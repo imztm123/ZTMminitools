@@ -33,6 +33,12 @@ public sealed class DutyState
 
 	public bool PassageOpen { get; private set; }
 
+    internal FloorEffectIds FloorEffects { get; private set; }
+
+    internal static unsafe FloorEffectIds ReadFloorEffects(InstanceContentDeepDungeon* dd) =>
+        dd == null || DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId, dd->Floor) != DeepDungeonFloorKind.Mob
+            ? default : new(dd->DeepDungeonStatusId, dd->DeepDungeonBanId, dd->DeepDungeonDangerId);
+
 	public bool IsBossFloor { get; private set; }
 
 	public bool IsTransporting { get; private set; }
@@ -92,6 +98,7 @@ public sealed class DutyState
 			Floor = floor;
 			HoardCount = hoardCount;
 			PassageOpen = passageOpen;
+            FloorEffects = flag ? default : ReadFloorEffects(ptr2);
 			IsBossFloor = flag2;
 			IsTransporting = flag;
 			IsTransitioning = flag;
@@ -211,6 +218,7 @@ public sealed class DutyState
 		Floor = 0;
 		HoardCount = 0;
 		PassageOpen = false;
+        FloorEffects = default;
 		IsBossFloor = false;
 		IsTransporting = isTransporting;
 		IsTransitioning = isTransitioning;

@@ -9,6 +9,7 @@ namespace DeepDungeon.Fsd.Dalamud.Coord;
 
 public sealed class NativeNavigationObservation
 {
+	internal float? BaseSpeed { get; private set; }
 	private readonly NavigationMotionObserver _motion = new NavigationMotionObserver();
 
 	public unsafe NavigationObservation Capture(Vector3 position, DateTime now, bool movementLocked = false, bool pendingKnockback = false)
@@ -17,8 +18,10 @@ public sealed class NativeNavigationObservation
 		bool flag = false;
 		float num = 0f;
 		bool flag2;
+		BaseSpeed = null;
 		if (DirectMovementController.TryReadNativeMotion(out var motion))
 		{
+			if (float.IsFinite(motion.BaseSpeed) && motion.BaseSpeed > 0) BaseSpeed = motion.BaseSpeed;
 			Vector2 value = new Vector2(motion.Direction.X, motion.Direction.Z);
 			if (value.LengthSquared() > 1E-06f)
 			{

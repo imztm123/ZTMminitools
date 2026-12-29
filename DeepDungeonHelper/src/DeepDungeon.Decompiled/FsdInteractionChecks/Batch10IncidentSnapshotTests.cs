@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using DeepDungeon.Fsd.Dalamud.Runtime;
+using DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 using Xunit;
 
 namespace FsdInteractionChecks;
@@ -81,7 +82,7 @@ public sealed class Batch10IncidentSnapshotTests
 	}
 
 	[Fact]
-	public void Same_floor_and_kind_only_records_once_and_session_is_capped_at_five()
+	public void Same_floor_and_kind_only_records_once_and_session_is_capped_at_ten()
 	{
 		string root = CreateTempDirectory();
 		try
@@ -90,13 +91,13 @@ public sealed class Batch10IncidentSnapshotTests
 			{
 				Assert.True(recorder.TryCaptureIncidentSnapshot("same-kind", 1, "first", null));
 				Assert.False(recorder.TryCaptureIncidentSnapshot("same-kind", 1, "duplicate", null));
-				for (int floor = 2; floor <= 5; floor++)
+				for (int floor = 2; floor <= 10; floor++)
 				{
 					Assert.True(recorder.TryCaptureIncidentSnapshot("same-kind", floor, "accepted", null));
 				}
-				Assert.False(recorder.TryCaptureIncidentSnapshot("another-kind", 6, "over-cap", null));
-				string[] files = WaitForIncidentFiles(root, 5);
-				Assert.Equal(5, files.Length);
+				Assert.False(recorder.TryCaptureIncidentSnapshot("another-kind", 11, "over-cap", null));
+				string[] files = WaitForIncidentFiles(root, 10);
+				Assert.Equal(10, files.Length);
 			}
 		}
 		finally
@@ -106,25 +107,25 @@ public sealed class Batch10IncidentSnapshotTests
 	}
 
 	[Fact]
-	public void Incident_retention_keeps_only_latest_twenty_files()
+	public void Incident_retention_keeps_only_latest_sixty_files()
 	{
 		string root = CreateTempDirectory();
 		try
 		{
 			DateTime now = DateTime.UtcNow;
-			for (int i = 0; i < 25; i++)
+			for (int i = 0; i < 65; i++)
 			{
-				string path = Path.Combine(root, $"snapshot-{i:00}.jsonl");
+				string path = Path.Combine(root, $"20261230-123456-snapshot-f{i:00}.jsonl");
 				File.WriteAllText(path, "{}");
 				File.SetLastWriteTimeUtc(path, now.AddMinutes(-i));
 			}
 			DeepDungeonRunRecorder.RetainIncidentSnapshots(root, DeepDungeonRunRecorder.MaxRetainedIncidentSnapshots);
 			string[] remaining = Directory.GetFiles(root, "*.jsonl");
-			Assert.Equal(20, remaining.Length);
-			Assert.True(File.Exists(Path.Combine(root, "snapshot-00.jsonl")));
-			Assert.True(File.Exists(Path.Combine(root, "snapshot-19.jsonl")));
-			Assert.False(File.Exists(Path.Combine(root, "snapshot-20.jsonl")));
-			Assert.False(File.Exists(Path.Combine(root, "snapshot-24.jsonl")));
+			Assert.Equal(60, remaining.Length);
+			Assert.True(File.Exists(Path.Combine(root, "20261230-123456-snapshot-f00.jsonl")));
+			Assert.True(File.Exists(Path.Combine(root, "20261230-123456-snapshot-f59.jsonl")));
+			Assert.False(File.Exists(Path.Combine(root, "20261230-123456-snapshot-f60.jsonl")));
+			Assert.False(File.Exists(Path.Combine(root, "20261230-123456-snapshot-f64.jsonl")));
 		}
 		finally
 		{
@@ -144,13 +145,13 @@ public sealed class Batch10IncidentSnapshotTests
 			Directory.CreateDirectory(logDirectory);
 			Directory.CreateDirectory(incidentDirectory);
 			DateTime now = DateTime.UtcNow;
-			string runLog = Path.Combine(logDirectory, "run-recent.jsonl");
+			string runLog = Path.Combine(logDirectory, "20261230-111222-DeepDungeon-ddrun.jsonl");
 			File.WriteAllText(runLog, "{}");
 			File.SetLastWriteTimeUtc(runLog, now);
-			string recentIncident = Path.Combine(incidentDirectory, "recent-incident.jsonl");
+			string recentIncident = Path.Combine(incidentDirectory, "20261230-111222-recent-incident-f2.jsonl");
 			File.WriteAllText(recentIncident, "{}");
 			File.SetLastWriteTimeUtc(recentIncident, now);
-			string oldIncident = Path.Combine(incidentDirectory, "old-incident.jsonl");
+			string oldIncident = Path.Combine(incidentDirectory, "20261220-111222-old-incident-f2.jsonl");
 			File.WriteAllText(oldIncident, "{}");
 			File.SetLastWriteTimeUtc(oldIncident, now.AddDays(-4));
 
@@ -160,9 +161,9 @@ public sealed class Batch10IncidentSnapshotTests
 			Assert.Equal(destinationDirectory, Path.GetDirectoryName(zipPath));
 			using ZipArchive archive = ZipFile.OpenRead(zipPath);
 			string[] entries = archive.Entries.Select(entry => entry.FullName).ToArray();
-			Assert.Contains("run-recent.jsonl", entries);
-			Assert.Contains("Incidents/recent-incident.jsonl", entries);
-			Assert.DoesNotContain("Incidents/old-incident.jsonl", entries);
+			Assert.Contains("20261230-111222-DeepDungeon-ddrun.jsonl", entries);
+			Assert.Contains("Incidents/20261230-111222-recent-incident-f2.jsonl", entries);
+			Assert.DoesNotContain("Incidents/20261220-111222-old-incident-f2.jsonl", entries);
 		}
 		finally
 		{
@@ -183,7 +184,7 @@ public sealed class Batch10IncidentSnapshotTests
 			Assert.Equal(openedDirectory, exportDirectory);
 			Assert.False(Directory.Exists(exportDirectory));
 			Directory.CreateDirectory(logDirectory);
-			string runLog = Path.Combine(logDirectory, "run.jsonl");
+			string runLog = Path.Combine(logDirectory, "20261230-111222-DeepDungeon-ddrun.jsonl");
 			File.WriteAllText(runLog, "{\"eventType\":\"test\"}");
 			string zipPath = DeepDungeonRunLogExporter.ExportRecent(logDirectory, exportDirectory, "Test.Host", DateTime.UtcNow);
 			Assert.True(Directory.Exists(exportDirectory));
@@ -207,10 +208,10 @@ public sealed class Batch10IncidentSnapshotTests
 			Directory.CreateDirectory(logDirectory);
 			Directory.CreateDirectory(snapshotDirectory);
 			DateTime now = DateTime.UtcNow;
-			string runLog = Path.Combine(logDirectory, "run.jsonl");
+			string runLog = Path.Combine(logDirectory, "20261230-111222-DeepDungeon-ddrun.jsonl");
 			File.WriteAllText(runLog, "{\"eventType\":\"run\"}");
 			File.SetLastWriteTimeUtc(runLog, now);
-			string snapshot = Path.Combine(snapshotDirectory, "snapshot.jsonl");
+			string snapshot = Path.Combine(snapshotDirectory, "20261230-111222-snapshot-f31.jsonl");
 			File.WriteAllText(snapshot, "{\"eventType\":\"snapshot\"}");
 			File.SetLastWriteTimeUtc(snapshot, now);
 			string legacyZip = Path.Combine(snapshotDirectory, "legacy-export.zip");
@@ -226,12 +227,65 @@ public sealed class Batch10IncidentSnapshotTests
 			Assert.True(File.Exists(firstZip));
 			using ZipArchive second = ZipFile.OpenRead(secondZip);
 			string[] entries = second.Entries.Select(entry => entry.FullName).ToArray();
-			Assert.Contains("run.jsonl", entries);
-			Assert.Contains("Incidents/snapshot.jsonl", entries);
+			Assert.Contains("20261230-111222-DeepDungeon-ddrun.jsonl", entries);
+			Assert.Contains("Incidents/20261230-111222-snapshot-f31.jsonl", entries);
 			Assert.DoesNotContain(entries, entry => entry.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
 			Assert.DoesNotContain(entries, entry => entry.Contains(Path.GetFileName(firstZip), StringComparison.OrdinalIgnoreCase));
 			Assert.DoesNotContain(entries, entry => entry.Contains("legacy-export.zip", StringComparison.OrdinalIgnoreCase));
 			Assert.DoesNotContain(entries, entry => entry.StartsWith("Incidents/Incidents/", StringComparison.OrdinalIgnoreCase));
+		}
+		finally
+		{
+			TryDeleteDirectory(root);
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void InterruptedGripsSurviveTwoNewerRunLogs(bool failed)
+	{
+		string root = CreateTempDirectory();
+		try
+		{
+			using var controller = new GripExchangeController();
+			using (var recorder = new DeepDungeonRunRecorder("DeepDungeonIdle-ddrun", "1.0.3.6", root))
+			{
+				controller.CaptureInterruption(recorder, "idle");
+				// Seed just the native state, without touching game objects or a live NPC.
+				const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+				var type = typeof(GripExchangeController);
+				var phase = type.GetField("_phase", flags)!;
+				var returning = Enum.Parse(phase.FieldType, "Return");
+				phase.SetValue(controller, failed ? Enum.Parse(phase.FieldType, "Done") : returning);
+				if (failed)
+				{
+					controller.CaptureInterruption(recorder, "success");
+					type.GetField("_failedAt", flags)!.SetValue(controller, returning);
+				}
+				type.GetField("_sampleFloor", flags)!.SetValue(controller, 110);
+				recorder.Record("grip-phase-transition", new { to = "Return" });
+				recorder.Record("run-recorder-closing", new { status = "stopped" });
+				controller.CaptureInterruption(recorder, failed ? "fsd-scenario-error" : "fsd-stopped");
+				var path = Assert.Single(WaitForIncidentFiles(root, 1));
+				var lines = WaitForLines(path, 3);
+				using var header = JsonDocument.Parse(lines[0]);
+				Assert.Equal(110, header.RootElement.GetProperty("floor").GetInt32());
+				Assert.Equal("Return", header.RootElement.GetProperty("metadata").GetProperty("phase").GetString());
+				Assert.Contains("run-recorder-closing", lines[^1]);
+			}
+			var now = DateTime.UtcNow;
+			for (int i = 1; i <= 2; i++)
+			{
+				var file = Path.Combine(root, $"20261229-1949{i:00}-DeepDungeon-ddrun.jsonl");
+				File.WriteAllText(file, "{}");
+				File.SetLastWriteTimeUtc(file, now.AddSeconds(i));
+			}
+			var archive = DeepDungeonRunLogExporter.ExportRecent(root, root, "Test.Host", now.AddSeconds(3));
+			using var zip = ZipFile.OpenRead(archive);
+			Assert.Equal(3, zip.Entries.Count);
+			Assert.DoesNotContain(zip.Entries, e => e.FullName.Contains("DeepDungeonIdle"));
+			Assert.Contains(zip.Entries, e => e.FullName.StartsWith("Incidents/") && e.FullName.Contains("grip-interrupted-f110"));
 		}
 		finally
 		{

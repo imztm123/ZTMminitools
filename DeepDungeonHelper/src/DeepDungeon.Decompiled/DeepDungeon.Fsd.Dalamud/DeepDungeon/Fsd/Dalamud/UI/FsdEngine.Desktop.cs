@@ -88,14 +88,14 @@ internal partial class FsdEngine
 		}
 		Toggle(L10n.Text("启用桌面悬浮窗", "Enable overlay"), s.DesktopOverlayEnabled, v => { s.DesktopOverlayEnabled = v; _desktopFault = null; });
 		if (!s.DesktopOverlayEnabled) return;
-		ImGui.SameLine();
+		InlineIfFits(Em*7);
 		if (ImGui.SmallButton(L10n.Text("预览 10 秒", "Preview 10 s")))
 		{
 			_previewUntil = Environment.TickCount64 + 10000;
 			_nextDesktopSample = 0;
 			_desktopFault = null;
 		}
-		ImGui.SameLine();
+		InlineIfFits(Em*9);
 		if (ImGui.SmallButton(L10n.Text("重置窗口位置", "Reset position")))
 		{
 			_desktop?.TakePosition();
@@ -106,12 +106,12 @@ internal partial class FsdEngine
 		}
 		if (_desktopFault != null) ImGui.TextColored(ErrorText, L10n.Text("悬浮窗启动失败：", "Overlay failed to start. ") + _desktopFault);
 		Toggle(L10n.Text("仅游戏在后台时显示", "Only in background"), s.DesktopBackgroundOnly, v => s.DesktopBackgroundOnly = v);
-		ImGui.SameLine();
+		InlineIfFits(Em*12);
 		Toggle(L10n.Text("仅探索运行时显示", "Only during runs"), s.DesktopRunningOnly, v => s.DesktopRunningOnly = v);
 		Toggle(L10n.Text("显示有效时长", "Show time"), s.DesktopShowTime, v => s.DesktopShowTime = v);
-		ImGui.SameLine();
+		InlineIfFits(Em*10);
 		Toggle(L10n.Text("显示每小时宝藏", "Show hoards/h"), s.DesktopShowRate, v => s.DesktopShowRate = v);
-		ImGui.SameLine();
+		InlineIfFits(Em*9);
 		Toggle(L10n.Text("鼠标穿透", "Click through"), s.DesktopClickThrough, v => s.DesktopClickThrough = v);
 		int opacity = s.DesktopOpacity;
 		ImGui.SetNextItemWidth(Em * 15);

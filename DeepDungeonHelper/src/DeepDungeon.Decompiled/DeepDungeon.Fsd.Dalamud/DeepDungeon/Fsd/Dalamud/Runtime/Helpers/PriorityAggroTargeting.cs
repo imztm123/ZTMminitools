@@ -116,7 +116,7 @@ internal static class PriorityAggroTargeting
 			(3, >= 36 and <= 39, 12156) => AggroThreat.Ranged, // 正统疫虫
 			(3, >= 71 and <= 75, 12199) => AggroThreat.Ranged, // 正统独角兽
 			(3, >= 81 and <= 89, 12212) => AggroThreat.Lethal, // 正统百目妖
-			(3, >= 81 and <= 89, 12210 or 12218 or 12220) => AggroThreat.Ranged, // 深瞳、卡托布莱帕斯、幽灵
+			(3, >= 81 and <= 89, 12210 or 12217 or 12218 or 12220) => AggroThreat.Ranged, // 深瞳、铁面腐尸、卡托布莱帕斯、幽灵
 			(3, >= 85 and <= 89, 12211) => AggroThreat.Ranged, // 地生人，高低差时会放范围攻击
 			(3, >= 93 and <= 95, 12230) => AggroThreat.Lethal, // 正统扎戈斧龙
 			(3, >= 95 and <= 98, 12227) => AggroThreat.Lethal, // 正统整备工
@@ -156,20 +156,20 @@ internal static class PriorityAggroTargeting
 	}
 
 	internal static unsafe IBattleNpc? Pick(RunContext? context, out AggroThreat threat,
-		Func<IBattleChara, bool>? eligible = null, Vector3? attackFrom = null, float range = 0)
+		Func<IBattleChara, bool>? eligible = null, Vector3? attackFrom = null, float range = 0, bool includeOrdinary = false)
 	{
 		threat = AggroThreat.Normal;
 		if (context == null || context.Duty.IsBossFloor) return null;
 		var ui = UIState.Instance();
 		if (ui == null) return null;
 		return PickFromHaters(context.Duty.DungeonId, context.Duty.Floor, &ui->Hater, Service.GameObjects,
-			out threat, eligible, context, attackFrom, range);
+			out threat, eligible, context, attackFrom, range, includeOrdinary);
 	}
 
 	// Inspect only the player's existing enmity list. Never promote an unpulled mob.
 	internal static unsafe IBattleNpc? PickFromHaters(uint dungeon, int floor, Hater* haters, IObjectTable objects,
 		out AggroThreat threat, Func<IBattleChara, bool>? eligible = null, RunContext? context = null,
-		Vector3? attackFrom = null, float range = 0)
+		Vector3? attackFrom = null, float range = 0, bool includeOrdinary = false)
 	{
 		threat = AggroThreat.Normal;
 		if (haters == null || objects == null || DeepDungeonFloorClassifier.Classify(dungeon, floor) != DeepDungeonFloorKind.Mob)
@@ -186,9 +186,14 @@ internal static class PriorityAggroTargeting
 				|| !CombatTargetingHelpers.IsFighting(mob))
 				continue;
 			var rank = Classify(dungeon, floor, mob.NameId);
-			if (rank == AggroThreat.Normal) continue;
 			uint hp = mob.CurrentHp;
-			if (!Outranks(rank, hp, id, threat, bestHp, bestId)) continue;
+			if (rank == AggroThreat.Normal)
+			{
+				// Escape-only targeting cannot fall through to the normal pull selector.
+				if (!includeOrdinary || hp == 0 || threat != AggroThreat.Normal ||
+					hp > bestHp || (hp == bestHp && id >= bestId)) continue;
+			}
+			else if (!Outranks(rank, hp, id, threat, bestHp, bestId)) continue;
 			if (eligible != null && !eligible(mob)) continue;
 			// Navigation may pursue a distant target. Combat output must respect range and sight.
 			if (attackFrom is Vector3 origin && (context?.IsCombatTargetSuppressed(mob.GameObjectId) == true

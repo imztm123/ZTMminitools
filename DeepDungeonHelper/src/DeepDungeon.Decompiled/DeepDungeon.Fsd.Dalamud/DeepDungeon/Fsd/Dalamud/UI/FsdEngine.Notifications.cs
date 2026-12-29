@@ -59,22 +59,46 @@ internal partial class FsdEngine
 		_notificationController?.NotifyStop(stopEvent.Kind, _activitySessionGeneration);
 	}
 
-	private void UpdateNotificationDeathEdge()
-	{
+	private DeathEvidence? DamageEvidence => (_encounters as Encounter.EncounterMechanicHost)?.DamageEvidence;
+
+    private static DeathCause? ResolveDeath(DamageHit? hit)
+    {
+        if (hit == null) return null;
+        // Resolve on the framework thread. Some clients only ship one language.
+        string? Name(uint id, bool monster, Lumina.Data.Language? language)
+        {
+            var game = Service.DataManager.GameData;
+            return monster
+                ? game.GetExcelSheet<Lumina.Excel.Sheets.BNpcName>(language)?.GetRowOrDefault(id)?.Singular.ToString()
+                : game.GetExcelSheet<Lumina.Excel.Sheets.Action>(language)?.GetRowOrDefault(id)?.Name.ToString();
+        }
+        DeathCause? Lookup(Lumina.Data.Language? lang) => DeathEvidence.Resolve(hit,
+            id => Name(id,true,lang), id => Name(id,false,lang));
+        return (L10n.Traditional ? Lookup(null) : Lookup(L10n.English
+            ? Lumina.Data.Language.English : Lumina.Data.Language.ChineseSimplified)) ?? Lookup(null);
+    }
+
+    private void UpdateNotificationDeathEdge()
+    {
 		if (!IsRunActive)
 		{
 			_notificationDeathEdge.Reset();
+            DamageEvidence?.Reset();
 			return;
 		}
 		if (_dutyState?.IsTransitioning == true || Service.Condition[ConditionFlag.BetweenAreas] || Service.Condition[ConditionFlag.BetweenAreas51])
-		{
-			return;
+        {
+            DamageEvidence?.Reset();
+            return;
 		}
 		var player = Service.LocalPlayer;
 		if (player == null)
 		{
 			return;
 		}
+		bool track = Remote.Enabled && (Remote.Death || Remote.RaiseTriggered);
+        if (!track) DamageEvidence?.Reset();
+        var hit = track ? DamageEvidence?.Observe(player.EntityId,player.CurrentHp,player.IsDead,Environment.TickCount64) : null;
 		if (!player.IsDead)
 		{
 			_notificationDeathEdge.Observe(isDead: false);
@@ -84,7 +108,7 @@ internal partial class FsdEngine
 		if (_notificationDeathEdge.Observe(isDead: true))
 		{
 			_notificationDeathSequence++;
-			_remoteRun.Death(Remote, _notificationDeathSequence);
+			_remoteRun.Death(Remote, _notificationDeathSequence, ResolveDeath(hit));
 			_notificationController?.NotifyPlayerDeath(_activitySessionGeneration, _notificationDeathSequence);
 		}
 	}
@@ -99,9 +123,31 @@ internal partial class FsdEngine
 		_notificationFlashTestStatus = _notificationController?.TestFlash() ?? L10n.Text("通知已卸载。", "Notifications unloaded.");
 	}
 
-	private void DrawNotificationSettings()
+	private readonly LocalNoticeClock _notice = new();
+    private void UpdateLocalNotice()
+    {
+        long now = Environment.TickCount64;
+        if (!_notice.Due(_notificationSettings.LocalCommunityNotice, now)) return;
+        var c = Service.Condition;
+        bool blocked = !Service.ClientState.IsLoggedIn || Service.LocalPlayer is not { IsDead:false } || c[ConditionFlag.InCombat] ||
+            c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || c[ConditionFlag.WatchingCutscene] ||
+            c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.OccupiedInCutSceneEvent] ||
+            c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.OccupiedInEvent];
+        if (!_notice.Take(now, blocked)) return;
+        try { Service.Chat.Print(LocalNoticeClock.Message); }
+        catch (Exception ex) { Service.Log.Warning("[DDH] Local notice failed: " + ex.GetType().Name); }
+    }
+
+    private void DrawNotificationSettings()
 	{
 		Section(L10n.Text("消息提醒", "Notifications"));
+		bool notice = _notificationSettings.LocalCommunityNotice;
+        if (ImGui.Checkbox(L10n.Text("本地聊天框社区公告（每 2 小时）##ddhLocalNotice", "Local community notice every 2 hours##ddhLocalNotice"), ref notice))
+        {
+            _notificationSettings.LocalCommunityNotice = notice;
+            _notice.Due(notice, Environment.TickCount64);
+            SaveNotificationSettings();
+        }
 		bool playSound = _notificationSettings.PlaySound;
 		if (ImGui.Checkbox(L10n.Text("播放提示音##fsdNotifyPlaySound", "Play sound##fsdNotifyPlaySound"), ref playSound))
 		{

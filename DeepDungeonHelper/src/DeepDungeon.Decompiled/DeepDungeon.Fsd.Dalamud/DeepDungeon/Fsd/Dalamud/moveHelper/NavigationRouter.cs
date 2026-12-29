@@ -6,6 +6,11 @@ namespace DeepDungeon.Fsd.Dalamud.moveHelper;
 
 internal enum RouteState { Idle, Planning, Moving, Failed }
 
+internal interface ITerminalGround
+{
+    Vector3? Nearest(Vector3 point, float horizontal, float vertical);
+}
+
 internal interface IRouteDriver
 {
 	string Name { get; }
@@ -25,8 +30,29 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 	private Vector3 _target;
 	private bool _fly;
 	private bool _stopping;
+    private bool _projectedOnly;
+    private IRouteDriver? _lastFailedMesh;
+
+    // A terminal route must use the same provider for projection and movement.
+    // After a rejection, try the other mesh first on the next fresh sample.
+    internal (IRouteDriver? First, IRouteDriver? Second) TerminalDrivers()
+    {
+        if (_owner != null) return (_owner == direct ? null : _owner, null);
+        var a = Available(navex) ? navex : null;
+        var b = Available(mesh) ? mesh : null;
+        return _lastFailedMesh == navex ? (b, a) : (a, b);
+    }
 	// A token belongs to a logical request, including its fallback attempts.
 	internal long RequestId { get; private set; }
+	// Idle clears the router owner before some Navex versions drop the
+	// plan id. Only Navex has a token-checked release; never stop mesh here.
+	internal void ReleaseIdlePlan(long request, IRouteDriver? driver)
+	{
+		if (request == 0 || request != RequestId || _owner != null || driver != navex) return;
+		try { if (navex.Busy) navex.Stop(); }
+		catch (Exception ex) { log($"Navex idle release: {ex.Message}"); }
+	}
+
 	internal void Cancel(long id)
 	{
 		if (id != 0 && id == RequestId) Stop();
@@ -48,18 +74,26 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 
 	private void BackOff(IRouteDriver driver)
 	{
+        if (_projectedOnly) { _lastFailedMesh = driver; return; }
 		if (driver == navex) _retryNavex = clock() + 10000;
 		else if (driver == mesh) _retryMesh = clock() + 10000;
 		log($"{driver.Name} 寻路失败，暂时跳过该引擎");
 	}
 
-	internal bool Start(Vector3 target, bool fly)
+	internal bool Start(Vector3 target, bool fly) => StartCore(target, fly, null);
+
+    internal bool StartProjected(Vector3 target, IRouteDriver provider)
+        => (provider == navex || provider == mesh) && StartCore(target, false, provider);
+
+    private bool StartCore(Vector3 target, bool fly, IRouteDriver? provider)
 	{
 		if (!float.IsFinite(target.X) || !float.IsFinite(target.Y) || !float.IsFinite(target.Z)) return false;
 		if (!Stop() || ForeignBusy()) return false;
 		RequestId++;
 		_target = target;
 		_fly = fly;
+        _projectedOnly = provider != null;
+        if (provider != null) return Dispatch(provider);
 		return Dispatch(navex) || (!ForeignBusy() && Dispatch(mesh)) || (!fly && !ForeignBusy() && Dispatch(direct));
 	}
 
@@ -77,6 +111,7 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 			if (driver.Start(_target, _fly))
 			{
 				_owner = driver;
+                _lastFailedMesh = null;
 				_started = clock();
 				_nextPoll = _started;
 				State = driver == direct ? RouteState.Moving : RouteState.Planning;
@@ -109,7 +144,7 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 		if (state is RouteState.Planning or RouteState.Moving) { State = state; return; }
 		if (state == RouteState.Idle) { Clear(); return; }
 		if (driver != direct) BackOff(driver);
-		if (!Stop() || driver == direct || ForeignBusy()) return;
+		if (!Stop() || _projectedOnly || driver == direct || ForeignBusy()) return;
 		if (driver == navex && Dispatch(mesh)) return;
 		if (!_fly && !ForeignBusy()) Dispatch(direct);
 	}
@@ -139,5 +174,6 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 	{
 		Stop();
 		_retryNavex = _retryMesh = 0;
+        _lastFailedMesh = null;
 	}
 }

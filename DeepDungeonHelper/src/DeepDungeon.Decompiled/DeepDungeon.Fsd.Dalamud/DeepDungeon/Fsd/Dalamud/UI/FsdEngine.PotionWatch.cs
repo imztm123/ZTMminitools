@@ -118,8 +118,8 @@ internal partial class FsdEngine
 		var s = _configuration;
 		void Row(string label, bool enabled, int minimum, Action<bool> toggle, Action<int> change)
 		{
-			if (ImGui.Checkbox(label + L10n.Text("低于", "Below"), ref enabled)) { toggle(enabled); s.Save(); }
-			ImGui.SameLine();
+			if (ImGui.Checkbox(label + L10n.Text("低于", " below"), ref enabled)) { toggle(enabled); s.Save(); }
+			InlineIfFits(8.8f*Em);
 			ImGui.SetNextItemWidth(Em * 3.8f);
 			if (ImGui.InputInt(L10n.Text("瓶时提醒##", "left##") + label, ref minimum, 0, 0))
 			{

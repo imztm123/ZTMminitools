@@ -16,7 +16,7 @@ public static class Eo99TransitionPolicy
 	public static bool WaitExpired(System.DateTime started, System.DateTime missingSince, System.DateTime now)
 	{
 		var since = started != default ? started : missingSince;
-		return since != default && (now - since).TotalSeconds >= 60;
+		return TerminalTiming.ApproachExpired(since, default, now);
 	}
 
 	public static bool ShouldDeferDutyCompletion(bool terminalRewardsRequired, int floor)

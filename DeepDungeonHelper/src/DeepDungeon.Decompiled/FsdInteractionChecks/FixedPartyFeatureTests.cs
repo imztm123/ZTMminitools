@@ -440,7 +440,7 @@ public sealed class FixedPartyFeatureTests
 	}
 
 	[Fact]
-	public void Run_log_retention_keeps_active_and_recent_five_files_and_throttles_dropped_events()
+	public void Map_journal_retention_keeps_five_and_run_log_throttles_dropped_events()
 	{
 		string root = Path.Combine(Path.GetTempPath(), "ddh-retain-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(root);
@@ -450,15 +450,15 @@ public sealed class FixedPartyFeatureTests
 			List<string> paths = new List<string>();
 			for (int i = 0; i < 7; i++)
 			{
-				string file = Path.Combine(root, $"run{i}.jsonl");
+				string file = Path.Combine(root, $"floor-evidence-v{i}.jsonl");
 				File.WriteAllText(file, "");
 				File.SetLastWriteTimeUtc(file, now.AddMinutes(-i * 30));
 				paths.Add(file);
 			}
-			string oldActive = Path.Combine(root, "active-old.jsonl");
+			string oldActive = Path.Combine(root, "floor-evidence-v-active-old.jsonl");
 			File.WriteAllText(oldActive, "");
 			File.SetLastWriteTimeUtc(oldActive, now.AddHours(-48));
-			DeepDungeonRunRecorder.RetainApplicableRunLogFiles(root, oldActive);
+			DeepDungeonRunRecorder.RetainApplicableRunLogFiles(root, oldActive,"floor-evidence-v*.jsonl");
 			Assert.True(File.Exists(oldActive));
 			Assert.True(Directory.GetFiles(root, "*.jsonl").Length <= 5);
 			Assert.True(File.Exists(paths[0]));
@@ -498,15 +498,15 @@ public sealed class FixedPartyFeatureTests
 			DateTime now = DateTime.UtcNow;
 			for (int i = 0; i < 4; i++)
 			{
-				string file = Path.Combine(root, $"r{i}.jsonl");
+				string file = Path.Combine(root, $"20261230-12345{i}-DeepDungeon-ddrun.jsonl");
 				File.WriteAllText(file, "{}");
 				File.SetLastWriteTimeUtc(file, now.AddMinutes(-i));
 			}
 			string zip = DeepDungeonRunLogExporter.ExportRecent(root, dest, "Test.Host", now);
 			using System.IO.Compression.ZipArchive archive = System.IO.Compression.ZipFile.OpenRead(zip);
 			Assert.True(archive.Entries.Count <= 2);
-			Assert.Contains(archive.Entries, e => e.FullName == "r0.jsonl");
-			Assert.Contains(archive.Entries, e => e.FullName == "r1.jsonl");
+			Assert.Contains(archive.Entries, e => e.FullName == "20261230-123450-DeepDungeon-ddrun.jsonl");
+			Assert.Contains(archive.Entries, e => e.FullName == "20261230-123451-DeepDungeon-ddrun.jsonl");
 		}
 		finally
 		{

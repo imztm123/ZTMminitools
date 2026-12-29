@@ -1462,6 +1462,7 @@ internal partial class FsdEngine : IDisposable
 		GuideTheme.StartSession(_configuration, System.Random.Shared);
 		_beginTemporaryZeroOffset = beginTemporaryZeroOffset;
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
+		_reportConfigDirectory = pluginConfigDirectory;
 		_history = new HarvestHistory(pluginConfigDirectory);
 		_history.Load();
 		_checkpointPath = Path.Combine(pluginConfigDirectory, "FsdProgressionPause.json");
@@ -1604,6 +1605,7 @@ internal partial class FsdEngine : IDisposable
 			{
 				DutyState dutyState = _dutyState ?? throw new InvalidOperationException("Shared deep-dungeon state was not initialized.");
 				_ddHost = new RunHost(_configuration, _encounters, dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
+				_ddHost.FloorController.SummitReached = OnSummitReached;
 				Service.Log.Info("[FsdEngine] Run host created.");
 			}
 			TryInvokePalantirFetch();
@@ -1655,6 +1657,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Update(IFramework framework)
 	{
+		UpdateLocalNotice();
 		VNav.Tick();
 		long frameStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		int currentOffsetFloor = _ddHost?.Context?.Duty.Floor ?? 0;
@@ -1758,7 +1761,7 @@ internal partial class FsdEngine : IDisposable
 		_ddHost?.Update(framework);
 		_lastHostUpdateTicks = System.Diagnostics.Stopwatch.GetTimestamp() - hostStartTicks;
 		_camera.Update(_ddHost?.FsdActive ?? false, _ddHost?.FloorController.CameraChestPosition, DateTime.UtcNow, _ddHost?.FloorController.BossRequestsNorthCamera ?? false);
-		UpdateCompanionControls();
+		UpdateCompanionControls(afterHost:true);
 		if (_detailedMapCatalogManager.ActiveRunSnapshot != null)
 		{
 			RunHost? ddHost = _ddHost;
@@ -2109,6 +2112,7 @@ internal partial class FsdEngine : IDisposable
 
 	public FsdControlResult StartEmergencyTakeover()
 	{
+		RequestStartupReport();
 		if (ProgressionPauseLocked)
 		{
 			return new FsdControlResult(Ok: false, L10n.Text("当前存在登顶暂停记录，请先「继续探索」或「清除暂停状态」后再使用紧急接手。", "Resume or clear the paused climb before taking over."));
@@ -2147,6 +2151,7 @@ internal partial class FsdEngine : IDisposable
 
 	public FsdControlResult StartSelectedFarming(FsdStartRequest request)
 	{
+		RequestStartupReport();
 		FarmingSettings farming = _configuration.Farming;
 		uint dungeonId = farming.DungeonId;
 		if (dungeonId == 4 && !PilgrimsTraverseAvailability.IsAvailable) return new FsdControlResult(false, PtUnavailable);
@@ -2185,6 +2190,7 @@ internal partial class FsdEngine : IDisposable
 
 	public bool TryStartFarming(FsdFarmingRequest request, out string error)
 	{
+		RequestStartupReport();
 		var (farmingMode2, saveUse2, num4, num5, infinite, farmingTargets2, fsdStartRequest2, num6) = request;
 		TraceTwDetection($"start mode={farmingMode2} dungeon={num6} party={request.FixedParty.Enabled}", true);
 		if (num6 == 4 && !PilgrimsTraverseAvailability.IsAvailable) { error = PtUnavailable; return false; }
@@ -2518,9 +2524,12 @@ internal partial class FsdEngine : IDisposable
 			if (_ddHost == null)
 			{
 				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
+				_ddHost.FloorController.SummitReached = OnSummitReached;
 			}
 			_activitySessionGeneration++;
 			_remoteRun = new RemoteRun(completedLoops);
+            DamageEvidence?.Reset();
+            _notificationDeathEdge.Reset();
 			_sentRaises = 0;
 			_ddHost.OnHarvestEnded = FinishHarvest;
 			_potionWatch.Reset();
@@ -2803,7 +2812,8 @@ internal partial class FsdEngine : IDisposable
 		if ((object)progressionCheckpoint != null && progressionCheckpoint.Character != 0 && progressionCheckpoint.CompletedCycles >= 0 && progressionCheckpoint.Failures >= 0)
 		{
 			FarmingPlan plan = progressionCheckpoint.Plan;
-			if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression && plan.SaveUse == SaveUse.Create)
+			if ((object)plan != null && plan.Mode == FarmingMode.DeepProgression &&
+					(plan.SaveUse == SaveUse.Create || (plan.ValidSavedClimb() && progressionCheckpoint.Slot.Index is 0 or 1)))
 			{
 				uint dungeonId = plan.DungeonId;
 				if ((dungeonId - 1 <= 1 || dungeonId == 3 || dungeonId == 4) && plan.TargetCycles > 0 && !plan.HoldAfterClear && !plan.StopAfterFloor.HasValue)
@@ -3548,7 +3558,7 @@ internal partial class FsdEngine : IDisposable
 		}
 	}
 
-	private void UpdateCompanionControls()
+	private void UpdateCompanionControls(bool afterHost = false)
 	{
 		FarmingMode? mode = _ddHost?.Context?.FarmingPlan?.Mode;
 		if (IsRunActive && !_configuration.Rotation.TryValidate(out string error))
@@ -3558,7 +3568,8 @@ internal partial class FsdEngine : IDisposable
 		}
 		bool flag = Service.Condition[ConditionFlag.InCombat];
 		_ddHost?.Context?.ObserveCombatState(flag);
-		bool flag2 = MechanicExecutionState.ActionsBlocked;
+		bool flag2 = MechanicExecutionState.ActionsBlocked ||
+            _encounters is DeepDungeon.Fsd.Dalamud.Encounter.EncounterMechanicHost { GazeTurn: not null };
 		if (IsRunActive)
 		{
 			EncounterPlanningSnapshot encounter = _encounters.Read(0uL).Encounter;
@@ -3582,6 +3593,13 @@ internal partial class FsdEngine : IDisposable
 		bool inCombat = flag;
 		FsdRotationSettings rotation = _configuration.Rotation;
 		bool suppressOutput = flag2;
+        if (currentDeepDungeonState.FloorKind == DeepDungeonFloorKind.Boss && _ddHost?.Context is { } boss)
+            suppressOutput |= boss.DutyCompletionObserved || boss.Duty.PassageOpen ||
+                _encounters.Read(0uL).Encounter is { BossDead:true } ended && ended.Territory == (ushort)Service.ClientState.TerritoryType;
+        if (afterHost && IsRunActive && _ddHost?.Context is { } ctx)
+            ctx.CombatAssist.CheckBossStart(ctx, flag || suppressOutput || currentDeepDungeonState.IsTransitioning ||
+                !currentDeepDungeonState.IsValid || !currentDeepDungeonState.IsInDuty ||
+                Service.LocalPlayer is not { IsDead:false }, ReadRotationState);
 		long valueOrDefault = (_ddHost?.Context?.CombatPreparationSequence).GetValueOrDefault();
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		rotationControl.Update(isRunActive, mode, in currentDeepDungeonState, inCombat, rotation, suppressOutput, valueOrDefault, localPlayer != null && !localPlayer.IsDead && !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51]);

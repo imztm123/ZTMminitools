@@ -24,7 +24,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	private readonly Func<ChestInteractionAttempt, ChestOvercapProgress>? _chestOvercap;
 
-	private readonly Func<EncounterPlanningSnapshot, (Vector3 Position, float Radius)?>? _selectEncounter;
+	private readonly Func<EncounterPlanningSnapshot, BossNavigationTarget?>? _selectEncounter;
 
 	private readonly Action? _beginTemporaryZeroOffset;
 
@@ -44,7 +44,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	public string? LastNavFailure => _surface().Failure;
 
-	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<Vector3,Vector3,ulong,EnemyChaseTarget?> hoardBlocker, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, (Vector3 Position, float Radius)?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
+	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<Vector3,Vector3,ulong,EnemyChaseTarget?> hoardBlocker, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, BossNavigationTarget?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
 	{
 		_surface = surface;
 		_playerPos = playerPos;
@@ -59,7 +59,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
         _hoardBlocker = hoardBlocker;
 	}
 
-	public (Vector3 Position, float Radius)? SelectEncounterTarget(EncounterPlanningSnapshot snapshot)
+	public BossNavigationTarget? SelectEncounterTarget(EncounterPlanningSnapshot snapshot)
 	{
 		return _selectEncounter?.Invoke(snapshot);
 	}

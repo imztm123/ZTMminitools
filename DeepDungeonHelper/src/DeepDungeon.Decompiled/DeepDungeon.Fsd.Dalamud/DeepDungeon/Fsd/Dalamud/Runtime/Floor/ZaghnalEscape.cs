@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using MasterPlayer.MechanicRuntime;
+using BossMod;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Dalamud.Coord;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
@@ -47,6 +49,70 @@ internal sealed class ZaghnalEscape
     private Circle[] _hazards = new Circle[8];
     private long _scanAt, _recheck;
     private Vector3? _destination;
+    private Vector3? _overlapAnchor;
+    private ShapeDistance[] _guard = [];
+    private bool _guardDirty = true;
+    private ulong _waitingForCaster;
+
+    internal static bool ShouldEvade(float clearance, bool wasEvading, bool waitingForOverlap) =>
+        clearance < Margin + (wasEvading ? 4 : 2) || (wasEvading && waitingForOverlap);
+
+    // Only add solid obstacles once outside every blast. Inside a blast the
+    // escape route must remain legal, even when it starts at the caster.
+    internal static ShapeDistance[] BuildGuard(ReadOnlySpan<Circle> blasts)
+    {
+        var obstacles = new ShapeDistance[blasts.Length];
+        for (int i = 0; i < blasts.Length; ++i)
+        {
+            var c = blasts[i];
+            obstacles[i] = new SDCircle(new WPos(c.Center.X, c.Center.Z), c.Radius + Margin - 0.6f);
+        }
+        return obstacles;
+    }
+
+    internal bool PrepareLocalDodge(ReadOnlySpan<Circle> blasts, Vector3 player)
+    {
+        if (_overlapAnchor.HasValue && !_guardDirty) return false;
+        _guard = BuildGuard(blasts);
+        _guardDirty = false;
+        _overlapAnchor = player;
+        return true;
+    }
+
+    internal EncounterPlanningSnapshot? ProtectLocalPlan(EncounterPlanningSnapshot? plan)
+    {
+        if (_overlapAnchor == null || plan == null || plan.EncounterId != 0 || plan.Territory != 1108)
+            return plan;
+        return plan with { StaticObstacles = plan.StaticObstacles.Length == 0
+            ? _guard : [..plan.StaticObstacles, .._guard] };
+    }
+
+    // Also check the actual follower leg (including correction snaps) in case
+    // a plan was already in flight when the set of active casts changed.
+    internal bool AllowsCommand(Vector2 start, NavigationCommand command) =>
+        _overlapAnchor == null || AllowsCommand(_hazards.AsSpan(0, _casts.Count), start, command);
+
+    internal static bool AllowsCommand(ReadOnlySpan<Circle> blasts, Vector2 start, NavigationCommand command)
+    {
+        static bool Clear(ReadOnlySpan<Circle> areas, Vector2 a, Vector2 b)
+        {
+            var delta = b - a;
+            foreach (var c in areas)
+            {
+                var offset = XZ(c.Center) - a;
+                float t = delta.LengthSquared() <= 0.000001f ? 0 :
+                    Math.Clamp(Vector2.Dot(offset, delta) / delta.LengthSquared(), 0, 1);
+                float radius = c.Radius + Margin - 0.6f;
+                if ((offset - delta * t).LengthSquared() < radius * radius) return false;
+            }
+            return true;
+        }
+        if (command.Correction is { } snap && !Clear(blasts, start, snap)) return false;
+        return command.Kind != NavigationCommandKind.Move ||
+            (Clear(blasts, start, command.Target) &&
+             (command.Correction is not { } corrected || Clear(blasts, corrected, command.Target)));
+    }
+
     private ulong _preferred;
     internal bool Evading { get; private set; }
 
@@ -212,10 +278,11 @@ internal sealed class ZaghnalEscape
             }
             else _casts[index] = cast;
         }
+        if (_guard.Length != _casts.Count) _guardDirty = true;
         if (_casts.Count > _hazards.Length) Array.Resize(ref _hazards, _casts.Count * 2);
         for (int i = 0; i < _casts.Count; i++)
         {
-            if (_hazards[i] != _casts[i].Area) _recheck = 0;
+            if (_hazards[i] != _casts[i].Area) { _recheck = 0; _guardDirty = true; }
             _hazards[i] = _casts[i].Area;
         }
     }
@@ -228,7 +295,16 @@ internal sealed class ZaghnalEscape
         float clearance = Clearance(hazards, player);
         // Brake before entering the margin. Distant casts alone do not freeze exploration.
         bool wasEvading = Evading;
-        Evading = clearance < Margin + (wasEvading ? 4 : 2);
+        // A second dodge can take us past the usual release threshold. Do not
+        // immediately chase back into the original circle before it resolves.
+        if (_waitingForCaster != 0)
+        {
+            bool live = false;
+            foreach (var c in _casts)
+                if (c.Caster == _waitingForCaster) { live = true; break; }
+            if (!live) _waitingForCaster = 0;
+        }
+        Evading = ShouldEvade(clearance, wasEvading, _waitingForCaster != 0);
         Cast nearest = default;
         if (Evading)
         {
@@ -236,6 +312,26 @@ internal sealed class ZaghnalEscape
                 if (c.Area.Clearance(player) <= clearance) { nearest = c; break; }
             EscapeSource = nearest.Action == 32931 ? "orthos-fitter-escape" : "orthos-zaghnal-escape";
         }
+        // Keep the local hazard planner live while waiting outside the blast.
+        // Cancelling every frame used to hide a second enemy's entire cone cast.
+        if (Evading && clearance >= Margin && nav.NeedsSafetyPlan)
+        {
+            if (_waitingForCaster == 0) _waitingForCaster = nearest.Caster;
+            if (PrepareLocalDodge(hazards, player))
+            {
+                nav.Cancel();
+                record("orthos-escape-local-dodge", new { floor, nearest.Action, nearest.Caster,
+                    clearance, count = hazards.Length, player.X, player.Z });
+            }
+            _destination = null;
+            _recheck = 0;
+            // A fixed, already-satisfied goal gives the planner freedom to move
+            // out of the cone without chasing anything or resetting each frame.
+            nav.Navigate(_overlapAnchor ?? player, player, 30f);
+            return true;
+        }
+        bool wasDodging = _overlapAnchor.HasValue;
+        _overlapAnchor = null;
         if (!Evading || clearance >= Margin)
         {
             if (wasEvading || Evading) nav.Cancel();
@@ -243,7 +339,7 @@ internal sealed class ZaghnalEscape
             _recheck = 0;
             return Evading;
         }
-        if (!wasEvading) nav.Cancel();
+        if (!wasEvading || wasDodging) nav.Cancel();
         if (map != null && now >= _recheck)
         {
             _recheck = now + 250;

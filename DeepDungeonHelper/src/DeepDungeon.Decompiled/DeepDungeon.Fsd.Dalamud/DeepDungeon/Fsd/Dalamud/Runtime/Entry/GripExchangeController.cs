@@ -8,13 +8,15 @@ using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using OmenTools.Extensions;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
 // Owned by one RunContext. Nothing is restored from disk or shared across attempts.
 internal sealed class GripExchangeController : IDisposable
 {
-	private enum Phase { Idle, Baseline, Approach, Menu, Confirm, Receipt, Return, Done }
+	private enum Phase { Idle, Baseline, Approach, Menu, Confirm, Receipt, Closing, Return, Done }
 	private Phase _phase;
 	private readonly OutsideApproachController _approach = new();
 	private NavigationHelper? _nav;
@@ -25,6 +27,25 @@ internal sealed class GripExchangeController : IDisposable
 	private uint _dungeon;
 	private ulong _character;
 	private ulong _npc;
+    private long _since, _targetLost, _stableAt, _logAt;
+    private int _retries;
+    private readonly GripDialogCleanup _cleanup = new();
+    private string? _vendorSpeaker;
+    private ulong _interactedNpc;
+    private bool _receivedEarly;
+    private int _sampleFloor;
+    private Phase? _failedAt;
+    private GripDialogLayer _lastLayer;
+    private ushort _promptId;
+    private string? _prompt;
+    private bool _promptValid;
+    private static readonly NavigationRange ApproachRange = new(4.9f, NavigationDistanceMetric.Spatial);
+    internal int Cost => _vendor.AetherpoolCost;
+    private string GripName => L10n.English ? _vendor.ItemId switch
+    {
+        23165 => "Aetherpool Grip", 23166 => "Empyrean Aetherpool Grip",
+        38943 => "Orthos Aetherpool Grip", _ => "Illumed Aetherpool Grip"
+    } : L10n.Chinese(GripVendor.For(_dungeon)?.Name ?? _vendor.Name);
 	private readonly GripCountSample _stock = new();
 	private int _initialReserve;
 	private long _nextRead, _deadline, _nextAction, _sampleTime;
@@ -32,6 +53,21 @@ internal sealed class GripExchangeController : IDisposable
     private RunContext? _owner;
     internal void BeginAttempt()
     {
+        if (Active) return; // Never clear an outstanding receipt to restart the same trade.
+        _phase = Phase.Idle;
+        _batch = null;
+        _prompt = null;
+        _promptValid = false;
+        _npc = _interactedNpc = 0;
+        _since = _targetLost = _stableAt = _nextAction = _logAt = 0;
+        _retries = 0;
+        _vendorSpeaker = null;
+        _receivedEarly = false;
+        _sampleFloor = 0;
+        _failedAt = null;
+        _lastLayer = GripDialogLayer.None;
+        _cleanup.Reset();
+        _stock.Reset();
         _owner = null;
         _sample = null;
         _sampleTime = _nextRead = 0;
@@ -40,7 +76,7 @@ internal sealed class GripExchangeController : IDisposable
 	private GripLevels? _sample;
 	internal GripLevels? Levels => _batch?.Levels ?? _sample;
 	internal int Received => _batch?.Received ?? 0;
-	internal int Available(int reserve) => _batch?.Remaining(reserve) ?? _sample?.Available(reserve) ?? 0;
+	internal int Available(int reserve) => _batch?.Remaining(reserve) ?? _sample?.Available(reserve, Cost) ?? 0;
 	internal bool Active => _phase is not (Phase.Idle or Phase.Done);
 
 	internal unsafe void Capture(RunContext ctx)
@@ -78,8 +114,9 @@ internal sealed class GripExchangeController : IDisposable
 		_character = Service.PlayerState.ContentId;
 		_owner = ctx;
         _sample = levels;
+		_sampleFloor = dd->Floor;
 		_sampleTime = now;
-		_enabledAtSample = levels.Available(ctx.Configuration.GripReserve) > 0;
+		_enabledAtSample = levels.Available(ctx.Configuration.GripReserve, Cost) > 0;
 	}
 
 	private unsafe bool ReadCount(out int count)
@@ -103,7 +140,7 @@ internal sealed class GripExchangeController : IDisposable
 		catch (Exception ex)
 		{
 			Service.Log.Error(ex, "[Grip] exchange stopped");
-			return Fail(ctx, "交互异常，请核对背包和对话框");
+			return Fail(ctx, L10n.Text("交互异常，请核对背包和对话框", "Interaction failed. Check inventory and dialogs."));
 		}
 	}
 
@@ -135,34 +172,81 @@ internal sealed class GripExchangeController : IDisposable
 			// The in-duty sample determines only the budget. Inventory may still
 			// be synchronizing during the transition to the entrance.
 			_initialReserve = reserve;
-			Service.Log.Info($"[Grip] dungeon={_dungeon} weapon={levels.Weapon} armor={levels.Armor} reserve={reserve} available={levels.Available(reserve)}");
+			Service.Log.Info($"[Grip] dungeon={_dungeon} weapon={levels.Weapon} armor={levels.Armor} reserve={reserve} available={levels.Available(reserve, Cost)}");
 			Go(Phase.Baseline, now, 12000, 600);
 		}
 
 		if (ctx.Token.IsCancellationRequested || ctx.Duty.IsInDuty || ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning
 			|| Service.PlayerState.ContentId != _character || Service.LocalPlayer is not { } player || player.IsDead
 			|| Service.Condition[ConditionFlag.InCombat] || DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm"))
-			return Fail(ctx, "角色或副本状态已变更");
+			return Fail(ctx, L10n.Text("角色或副本状态已变更", "Character or duty changed."));
 		if (now < _nextAction) return false;
-		bool prompt = DeepDungeonUi.TryGetSelectYesNo(out var yes) && yes->IsVisible;
-		bool menu = EntryUiReader.TryGetActiveAddon("SelectString", out var choices);
-		bool talk = DeepDungeonUi.TryGetTalk(out var dialog) && dialog->IsVisible;
-		bool busy = prompt || menu || talk || DeepDungeonUi.IsAddonVisible("DeepDungeonSaveData")
-			|| DeepDungeonUi.IsAddonVisible("DeepDungeonMenu") || Service.Condition[ConditionFlag.OccupiedInQuestEvent];
+        bool prompt = DeepDungeonUi.TryGetVisibleAddon("SelectYesno", out var yes);
+        bool menu = EntryUiReader.TryGetActiveAddon("SelectString", out var choices);
+        bool talk = DeepDungeonUi.TryGetVisibleAddon("Talk", out var dialog);
+        bool eventTalk = DeepDungeonUi.TryGetVisibleAddon("EventTalk", out var eventDialog);
+        bool foreign = DeepDungeonUi.IsAddonVisible("DeepDungeonSaveData") || DeepDungeonUi.IsAddonVisible("DeepDungeonMenu");
+        var layer = GripDialogCleanup.Top(prompt, menu, talk, eventTalk, foreign, Service.Condition[ConditionFlag.OccupiedInQuestEvent]);
+        _lastLayer = layer;
+        bool busy = layer != GripDialogLayer.None;
+        AtkUnitBase* active = prompt ? yes : menu ? choices : talk ? dialog : eventDialog;
 
-		if (now >= _deadline)
-		{
-			if (_phase != Phase.Receipt || busy) return Fail(ctx, $"等待超时（{_phase}），请核对背包和对话框");
-			// No new confirmation on missing acknowledgement. The exchange NPC
-			// is idle, so it is safe to give the next run a fresh level sample.
-			Service.Log.Warning($"[Grip] receipt timeout, skipping remaining exchanges; verified={Received}");
-			ctx.RecordDiagnostic?.Invoke("grip-receipt-timeout", new { _vendor.ItemId, Received });
-			Go(Phase.Return, now, 25000);
-		}
+        if (_phase == Phase.Closing)
+        {
+            switch (_cleanup.Poll(now, _deadline, layer))
+            {
+                case GripCleanupStep.Return:
+                    Go(Phase.Return, now, 25000);
+                    break;
+                case GripCleanupStep.Fail:
+                    ctx.RecordDiagnostic?.Invoke("grip-close-timeout", new { layer=layer.ToString(), prompt, menu, talk, eventTalk,
+                        foreign, interacted=_vendorSpeaker != null, hasSpeaker=!string.IsNullOrEmpty(_vendorSpeaker),
+                        _cleanup.PromptAttempts, _cleanup.MenuAttempts, _cleanup.TalkAttempts, Received });
+                    return Fail(ctx, L10n.Text("对话未关闭，请手动检查", "Dialog still open. Check it manually."));
+                case GripCleanupStep.Inspect:
+                    TryDismiss(ctx, now, layer, active);
+                    break;
+            }
+            return false;
+        }
+        if ((_phase is Phase.Return or Phase.Approach) && _vendorSpeaker != null)
+        {
+            var step = _cleanup.PollHandoff(now, _since, _deadline, layer);
+            if (step is GripCleanupStep.Wait or GripCleanupStep.Inspect)
+            {
+                StopMovement();
+                _stableAt = 0;
+                if (step == GripCleanupStep.Inspect)
+                {
+                    // A vendor in dialogue may no longer be targetable. A new
+                    // object with the same base ID does not inherit ownership.
+                    var vendor = Service.GameObjects.SearchById(_interactedNpc);
+                    if (vendor != null && GripRecovery.SameVendor(_interactedNpc, vendor.GameObjectId,
+                        _vendor.NpcId, vendor.BaseId, NpcInteractionGuard.InteractionRange.Distance(player.Position, vendor.Position),
+                        _vendorSpeaker, PtEntryText.Normalize(vendor.Name.TextValue)))
+                        TryDismiss(ctx, now, layer, active);
+                }
+                return false;
+            }
+            // Fail is handled by the original phase timeout below.
+        }
+        if (now >= _deadline)
+        {
+            if (_phase == Phase.Return)
+            {
+                if (busy) return Fail(ctx, L10n.Text("返回入口时对话未关闭", "Dialog still open while returning."));
+                StopMovement();
+                Go(Phase.Done, now, 0);
+                return true;
+            }
+            if (_phase == Phase.Receipt)
+                ctx.RecordDiagnostic?.Invoke("grip-receipt-timeout", new { _vendor.ItemId, Received });
+            return Skip(ctx, now, busy, L10n.Text("等待超时", "Timed out"));
+        }
 		if (_phase == Phase.Return)
 		{
-			ctx.StatusLine = $"已核实兑换 {Received} 个{_vendor.Name}，返回入口";
-			if (busy) return false;
+			ctx.StatusLine = L10n.Text($"已核实兑换 {Received} 个{GripName}，返回入口", $"Verified {Received} × {GripName}. Returning to entrance.");
+			if (busy) { StopMovement(); return false; }
 			if (!Arrive(ctx, dungeon.NpcDataId)) return ctx.StatusIsError;
 			Go(Phase.Done, now, 0);
 			return true;
@@ -170,14 +254,26 @@ internal sealed class GripExchangeController : IDisposable
 		if (!ReadCount(out int count)) { _stock.Reset(); return false; }
 		if (_phase == Phase.Baseline)
 		{
-			ctx.StatusLine = "核对出本后的聚魔柄库存";
+			ctx.StatusLine = L10n.Text("核对出本后的聚魔柄库存", "Checking grip inventory after duty.");
 			if (busy) { _stock.Reset(); return false; }
 			if (!_stock.Stable(count, now)) return false;
-			_batch = new GripBatch(_sample!.Value, _initialReserve, count);
+			_batch = new GripBatch(_sample!.Value, _initialReserve, count, Cost);
 			Service.Log.Info($"[Grip] item={_vendor.ItemId} baseline={count}");
-			ctx.RecordDiagnostic?.Invoke("grip-baseline", new { _vendor.ItemId, count, _batch.Levels, reserve });
+			ctx.RecordDiagnostic?.Invoke("grip-baseline", new { _vendor.ItemId, count, _batch.Levels, reserve, cost=Cost });
 			Go(Phase.Approach, now, 25000);
 		}
+        var npc = NpcInteractionGuard.FindByBaseId(_vendor.NpcId);
+        float? distance = npc == null ? null : NpcInteractionGuard.InteractionRange.Distance(player.Position, npc.Position);
+        bool inRange = GripRecovery.InRange(_vendor.NpcId, npc?.BaseId, distance);
+        if (now >= _logAt || (npc != null && npc.GameObjectId != _npc))
+        {
+            var selected = Service.TargetManager.Target;
+            ctx.RecordDiagnostic?.Invoke("grip-target-check", new { phase=_phase.ToString(), expectedNpcBaseId=_vendor.NpcId,
+                npcId=_npc, resolvedId=npc?.GameObjectId, targetId=selected?.GameObjectId, targetBaseId=selected?.BaseId,
+                targetNull=selected==null, targetable=npc?.IsTargetable, distance, inRange, menu, prompt, talk, eventTalk });
+            _logAt = now + 1000;
+        }
+        if (npc != null && _npc != npc.GameObjectId) { _npc=npc.GameObjectId; _stableAt=0; }
 		var batch = _batch!;
 		if (count != batch.ExpectedCount && !_stock.Stable(count, now)) return false;
 		if (count == batch.ExpectedCount) _stock.Reset();
@@ -185,31 +281,62 @@ internal sealed class GripExchangeController : IDisposable
 		// Accept a stable +1 without sending Yes if that dialogue has already closed.
 		bool closedBeforeConfirm = _phase == Phase.Confirm && !busy;
 		var receipt = batch.ObserveCount(count, closedBeforeConfirm);
+        if (receipt != GripReceipt.Waiting)
+            ctx.RecordDiagnostic?.Invoke("grip-balance", new { _vendor.ItemId, cost=Cost, count, batch.Received, batch.Pending, rawText=_prompt, validated=_promptValid, receipt=receipt.ToString() });
 		if (receipt == GripReceipt.Unexpected)
 		{
 			// Never confirm another purchase with an unverified balance. Return
 			// only after the vendor has closed every dialogue.
-			if (busy) return false;
+			if (busy) return Skip(ctx, now, busy, L10n.Text("库存变化异常", "Unexpected inventory change."));
 			Service.Log.Warning($"[Grip] skip remaining phase={_phase} expected={batch.ExpectedCount} actual={count} received={batch.Received}");
 			ctx.RecordDiagnostic?.Invoke("grip-unexpected-count", new { phase = _phase.ToString(), _vendor.ItemId, expected = batch.ExpectedCount, count, batch.Received, batch.Pending });
 			Go(Phase.Return, now, 25000);
 			return false;
 		}
-		if (_phase == Phase.Receipt || (closedBeforeConfirm && receipt == GripReceipt.Received))
+		if (closedBeforeConfirm && receipt == GripReceipt.Received)
+        {
+            // A stable +1 is final, even when the prompt closed before DDH
+            // could see it. Do not select the recipe again during cleanup.
+            _receivedEarly = true;
+            Go(Phase.Receipt, now, 15000);
+        }
+        if (_phase == Phase.Receipt)
 		{
-			ctx.StatusLine = $"核对{_vendor.Name}到账，已兑换 {batch.Received} 个";
-			if (busy || batch.Pending) return false;
-			ctx.RecordDiagnostic?.Invoke("grip-verified", new { _vendor.ItemId, count, batch.Received, batch.Levels, closedBeforeConfirm, remaining = batch.Remaining(reserve) });
+			ctx.StatusLine = L10n.Text($"核对{GripName}到账，已兑换 {batch.Received} 个", $"Checking receipt of {GripName}. Verified: {batch.Received}");
+            var step = _cleanup.PollReceipt(now, _deadline, layer, batch.Pending);
+            if (step == GripCleanupStep.Inspect && GripDialogCleanup.CanDismissDuringReceipt(layer, batch.Pending))
+                TryDismiss(ctx, now, layer, active);
+            if (step != GripCleanupStep.Return || batch.Pending) return false;
+			ctx.RecordDiagnostic?.Invoke("grip-verified", new { _vendor.ItemId, count, batch.Received, batch.Levels, closedBeforeConfirm = _receivedEarly, remaining = batch.Remaining(reserve) });
 			Service.Log.Info($"[Grip] verified item={_vendor.ItemId} count={count} exchanged={batch.Received} remaining={batch.Remaining(reserve)}");
 			Go(settings.AutoExchangeGrips && batch.Remaining(reserve) > 0 ? Phase.Approach : Phase.Return, now, 25000, 550);
 			return false;
 		}
 		// An early close can also clear the NPC target before the inventory refresh.
 		// Only observe here. Never repeat the purchase or relax the prompt checks.
-		if (_phase == Phase.Confirm && !prompt && !talk) return false;
+		if (_phase == Phase.Confirm && !prompt && !talk && !eventTalk) return false;
+        if (foreign)
+        {
+            if (_phase == Phase.Approach) { StopMovement(); _stableAt = 0; }
+            return false;
+        }
+        if (_phase == Phase.Confirm && prompt)
+        {
+            if (!DeepDungeonUi.TryGetConfirmationPromptText(yes, out var text, out _, plainText:true) || string.IsNullOrWhiteSpace(text)) return false;
+            if (_prompt != text || _promptId != yes->Id)
+            {
+                _promptId = yes->Id;
+                _prompt = text;
+                _promptValid = _vendor.MatchesPrompt(text, EnglishDialogue);
+                ctx.RecordDiagnostic?.Invoke(_promptValid ? "grip-confirm-seen" : "grip-confirm-mismatch",
+                    new { rawText=text, normalizedText=GripVendor.Normalize(text), expected=_vendor.ExpectedPrompt(EnglishDialogue),
+                        EnglishDialogue, _vendor.ItemId, _vendor.Name, expectedCost=Cost, count, batch.Received, valid=_promptValid });
+            }
+            if (!_promptValid) return Skip(ctx, now, busy, L10n.Text("确认框物品或强化消耗不符", "Item or aetherpool cost mismatch."));
+        }
 		if (!settings.AutoExchangeGrips || batch.Remaining(reserve) == 0)
 		{
-			if (_phase != Phase.Approach || busy) return Fail(ctx, "已取消兑换，未确认当前对话");
+			if (_phase != Phase.Approach || busy) return Skip(ctx,now,busy,L10n.Text("已取消兑换","Exchange cancelled"));
 			Go(Phase.Return, now, 25000);
 			return false;
 		}
@@ -217,42 +344,62 @@ internal sealed class GripExchangeController : IDisposable
 		if (inventory == null) return false;
 		if (!GripBatch.HasBagSpace(count, inventory->GetEmptySlotsInBag()))
 		{
-			if (_phase != Phase.Approach) return Fail(ctx, "背包已满");
+			if (_phase != Phase.Approach) return Skip(ctx,now,busy,L10n.Text("背包已满","Inventory full"));
 			Service.Log.Warning("[Grip] 背包已满，跳过剩余兑换");
 			Go(Phase.Return, now, 25000);
 			return false;
 		}
 
-		ctx.StatusLine = $"兑换{_vendor.Name}，已兑换 {batch.Received} 个，还可兑换 {batch.Remaining(reserve)} 个";
-		if (_phase == Phase.Approach)
-		{
-			if (busy) return false;
-			if (!Arrive(ctx, _vendor.NpcId)) return ctx.StatusIsError;
-			var target = NpcInteractionGuard.FindByBaseId(_vendor.NpcId);
-			if (target == null || !target.IsTargetable) return false;
-			_npc = target.GameObjectId;
-			if (NpcInteractionGuard.TryInteract(_vendor.NpcId, "Grip", out _))
-				Go(Phase.Menu, now, 12000, 400);
-			return false;
-		}
+		ctx.StatusLine = L10n.Text($"兑换{GripName}，已兑换 {batch.Received} 个，还可兑换 {batch.Remaining(reserve)} 个",
+            $"Exchanging {GripName}. Verified: {batch.Received}, remaining: {batch.Remaining(reserve)}");
+        if (_phase == Phase.Approach)
+        {
+            if (busy || npc == null) { StopMovement(); _stableAt=0; return false; }
+            if (!Arrive(ctx, _vendor.NpcId, npc)) { _stableAt = 0; return false; }
+            if (_stableAt == 0) _stableAt = now;
+            if (now - _stableAt < 350) return false;
+            string speaker = PtEntryText.Normalize(npc.Name.TextValue);
+            if (NpcInteractionGuard.TryInteract(_vendor.NpcId, "Grip", out _, out var interacted, _npc))
+            {
+                _npc = _interactedNpc = interacted;
+                _vendorSpeaker = speaker;
+                Go(Phase.Menu, now, 12000, 400);
+            }
+            else _nextAction = now + 400;
+            return false;
+        }
 
-		var npc = Service.TargetManager.Target;
-		if (npc == null || npc.GameObjectId != _npc || npc.BaseId != _vendor.NpcId
-			|| !NpcInteractionGuard.InteractionRange.Contains(player.Position, npc.Position))
-			return Fail(ctx, "兑换 NPC 已变更");
-		if (_phase == Phase.Menu && prompt) return Fail(ctx, "出现非预期确认框");
-		if (talk && !prompt && !menu)
-		{
-			_nextAction = now + 500;
-			DeepDungeonUi.Fire(dialog, 0);
-			return false;
-		}
+        if (_phase == Phase.Menu && prompt)
+            return Skip(ctx, now, busy, L10n.Text("出现非预期确认框", "Unexpected confirmation."));
+        if (!inRange || (_phase == Phase.Menu && !busy))
+        {
+            if (_targetLost == 0) _targetLost = now;
+            var step = GripRecovery.LostTarget(now - _targetLost, busy, _phase == Phase.Menu, _retries);
+            if (step == GripRecovery.Step.Wait) return false;
+            if (step == GripRecovery.Step.Reapproach)
+            {
+                _retries++;
+                Go(Phase.Approach, now, 12000, 300);
+                return false;
+            }
+            return Skip(ctx, now, busy, L10n.Text("未找到可交互的兑换 NPC", "Exchange NPC unavailable."));
+        }
+        _targetLost=0;
+        if (layer is GripDialogLayer.Talk or GripDialogLayer.EventTalk)
+        {
+            if (IsVendorTalk(active))
+            {
+                _nextAction = now + 500;
+                DeepDungeonUi.Fire(active, 0);
+            }
+            return false;
+        }
 		if (_phase == Phase.Menu && menu)
 		{
 			if (!EntryUiReader.TryReadMenu(choices, out var labels, out var list)) return false;
 			if (!_vendor.MatchesMenu(labels, EnglishDialogue) || list->GetItemDisabledState(_vendor.MenuIndex))
-				return Fail(ctx, "兑换菜单位置、名称不符或尚未解锁");
-			if (!DeepDungeonUi.Fire(choices, _vendor.MenuIndex)) return Fail(ctx, "选择制作选项失败");
+				return Skip(ctx, now, busy, L10n.Text("兑换菜单不符或尚未解锁", "Unexpected or locked exchange menu."));
+			if (!DeepDungeonUi.Fire(choices, _vendor.MenuIndex)) return Skip(ctx, now, busy, L10n.Text("选择制作选项失败", "Could not select crafting option."));
 			batch.RecordMenuSelection();
 			Go(Phase.Confirm, now, 12000, 350);
 			ctx.RecordDiagnostic?.Invoke("grip-menu-selected", new { _vendor.NpcId, _vendor.ItemId, count, batch.Received });
@@ -260,21 +407,73 @@ internal sealed class GripExchangeController : IDisposable
 		}
 		if (_phase == Phase.Confirm && prompt)
 		{
-			if (!DeepDungeonUi.TryGetConfirmationPromptText(yes, out var text, out _)) return false;
-			if (!_vendor.MatchesPrompt(text, EnglishDialogue)) return Fail(ctx, "确认框物品或强化消耗不符");
 			var button = ((AddonSelectYesno*)yes)->YesButton;
 			if (button == null || !button->IsEnabled) return false;
-			if (!batch.BeginConfirmation(reserve, count)) return Fail(ctx, "底线或库存校验失败");
+			if (!GripRecovery.Authorize(batch, reserve, count, _promptValid, inRange)) return Skip(ctx, now, busy, L10n.Text("底线或库存校验失败", "Reserve or inventory check failed."));
 			Go(Phase.Receipt, now, 15000, 350);
-			if (!DeepDungeonUi.Fire(yes, 0)) return Fail(ctx, "确认结果未知，停止重试");
-			ctx.RecordDiagnostic?.Invoke("grip-confirm-sent", new { _vendor.ItemId, count, batch.Received });
+			if (!DeepDungeonUi.Fire(yes, 0)) return Skip(ctx, now, busy, L10n.Text("确认结果未知，停止重试", "Confirmation uncertain. No retry."));
+			ctx.RecordDiagnostic?.Invoke("grip-confirm-sent", new { _vendor.ItemId, count, batch.Received, rawText=_prompt, expectedCost=Cost, validated=_promptValid });
 		}
 		return false;
 	}
 
-	private bool Arrive(RunContext ctx, uint npcId)
+    private unsafe bool IsVendorTalk(AtkUnitBase* addon)
+    {
+        if (string.IsNullOrEmpty(_vendorSpeaker) || addon == null || !addon->IsAddonAndNodesReady()) return false;
+        for (int i = 0; i < Math.Min(96, (int)addon->AtkValuesCount); ++i)
+            if (GripDialogCleanup.MatchesSpeaker(_vendorSpeaker, EntryUiReader.StringAt(addon, i)))
+                return true;
+        return false;
+    }
+
+    private unsafe void TryDismiss(RunContext ctx, long now, GripDialogLayer layer, AtkUnitBase* active)
+    {
+        // Only an actual interaction grants ownership. Do not close by name:
+        // SelectString can have multiple instances and only one was checked.
+        if (_vendorSpeaker == null || active == null || !active->IsAddonAndNodesReady()) return;
+        switch (layer)
+        {
+            case GripDialogLayer.Prompt:
+                if (_phase != Phase.Closing ||
+                    !DeepDungeonUi.TryGetConfirmationPromptText(active, out var current, out _, plainText:true) ||
+                    !GripDialogCleanup.CanDecline(_vendor, EnglishDialogue, _promptId, _prompt, active->Id, current)) return;
+                var no = ((AddonSelectYesno*)active)->NoButton;
+                if (no == null || !no->IsEnabled) return;
+                break;
+            case GripDialogLayer.Menu:
+                if (!EntryUiReader.TryReadMenu(active, out var labels, out _) || !_vendor.MatchesMenu(labels, EnglishDialogue)) return;
+                break;
+            case GripDialogLayer.Talk:
+            case GripDialogLayer.EventTalk:
+                if (!IsVendorTalk(active)) return;
+                break;
+            default:
+                return;
+        }
+        if (!_cleanup.TryDispatch(layer, now, out int attempt)) return;
+        bool sent;
+        switch (layer)
+        {
+            case GripDialogLayer.Prompt:
+                sent = DeepDungeonUi.Fire(active, 1); // No
+                break;
+            case GripDialogLayer.Menu:
+                active->FireCloseCallback();
+                sent = true;
+                break;
+            case GripDialogLayer.Talk:
+            case GripDialogLayer.EventTalk:
+                sent = DeepDungeonUi.Fire(active, 0); // Next line
+                break;
+            default:
+                return;
+        }
+        ctx.RecordDiagnostic?.Invoke("grip-dialog-dismiss", new { phase=_phase.ToString(), layer=layer.ToString(), attempt, sent, Received });
+    }
+
+	private bool Arrive(RunContext ctx, uint npcId, global::Dalamud.Game.ClientState.Objects.Types.IGameObject? resolved = null)
 	{
-		var target = NpcInteractionGuard.FindByBaseId(npcId);
+		var target = resolved ?? NpcInteractionGuard.FindByBaseId(npcId);
 		var player = Service.LocalPlayer;
 		if (target == null || player == null || !target.IsTargetable)
 		{
@@ -282,7 +481,7 @@ internal sealed class GripExchangeController : IDisposable
 			return false;
 		}
 		_nav ??= new NavigationHelper(ctx.Navigator);
-		var range = NpcInteractionGuard.InteractionRange;
+		var range = ApproachRange;
 		var decision = _approach.Update(target.Position, player.Position, range.Radius, false, false, false,
 			VNav.NavmeshReady(), DateTime.UtcNow, out var reason);
 		switch (decision)
@@ -295,15 +494,52 @@ internal sealed class GripExchangeController : IDisposable
 				break;
 			case OutsideApproachDecision.Stopped:
 			case OutsideApproachDecision.Failed:
-				Fail(ctx, reason);
+				StopMovement();
+                Service.Log.Warning("[Grip] " + reason);
+                if (_phase == Phase.Approach && _retries++ >= 2) Skip(ctx, Environment.TickCount64, false, L10n.Text("未能接近兑换 NPC", "Could not approach exchange NPC."));
+                else _nextAction = Environment.TickCount64 + 1000;
 				break;
 		}
 		return false;
 	}
 
-	private void Go(Phase next, long now, int timeout, int delay = 0)
-	{
-		_phase = next;
+	private bool Skip(RunContext ctx, long now, bool busy, string reason)
+    {
+        StopMovement();
+        ctx.RecordDiagnostic?.Invoke("grip-skipped", new { reason, phase=_phase.ToString(), busy, Received, cost=Cost });
+        Service.Log.Warning($"[Grip] {_phase}: {reason}");
+        Service.Chat.Print(L10n.Text($"[深宫引路人] 跳过本轮剩余聚魔柄兑换。{reason}", $"[DDH] Skipping remaining grip exchanges. {reason}"));
+        // UI gaps between the prompt, menu and a final Talk can look idle.
+        Go(Phase.Closing, now, 6000);
+        return false;
+    }
+
+    private void Go(Phase next, long now, int timeout, int delay = 0)
+    {
+        _owner?.RecordDiagnostic?.Invoke("grip-phase-transition", new { from=_phase.ToString(), to=next.ToString(),
+            elapsedMs=_since == 0 ? 0 : now-_since, retries=_retries, _vendor.ItemId, cost=Cost, Received });
+        _since = now;
+        _stableAt=_targetLost=_logAt=0;
+        // Preserve the previous NPC and its cleanup budget until another
+        // interaction succeeds. Reapproach after losing a target starts clean.
+        if (next is Phase.Approach or Phase.Return)
+        {
+            _prompt = null;
+            _promptValid = false;
+        }
+        if (next == Phase.Menu)
+        {
+            _receivedEarly = false;
+            _cleanup.Reset();
+        }
+        else if (_phase == Phase.Approach || (next == Phase.Approach && _phase != Phase.Receipt))
+        {
+            // A failed/abandoned approach never owns a new dialog. In
+            // particular, Closing must not act on a previous purchase.
+            _vendorSpeaker = null;
+            _interactedNpc = 0;
+        }
+        _phase = next;
 		_deadline = now + timeout;
 		_nextAction = now + delay;
 	}
@@ -311,12 +547,25 @@ internal sealed class GripExchangeController : IDisposable
 	private bool Fail(RunContext ctx, string reason)
 	{
 		Service.Log.Warning($"[Grip] phase={_phase} dungeon={_dungeon} verified={Received} reason={reason}");
+        _failedAt = _phase;
 		_phase = Phase.Done;
 		StopMovement();
-		ctx.StatusLine = "聚魔柄兑换已停止，" + reason;
+		ctx.StatusLine = L10n.Text("聚魔柄兑换已停止，", "Grip exchange stopped. ") + reason;
 		ctx.StatusIsError = true;
 		return true;
 	}
+
+    // Quick export includes only two full runs. Keep the reason and the
+    // preceding exchange events even after a failed restart and a takeover.
+    internal void CaptureInterruption(DeepDungeonRunRecorder recorder, string reason)
+    {
+        if (!Active && !_failedAt.HasValue) return;
+        recorder.TryCaptureIncidentSnapshot("grip-interrupted", _sampleFloor, "聚魔柄兑换期间停止探索",
+            new { reason, dungeon = _dungeon, phase = (_failedAt ?? _phase).ToString(),
+                layer = _lastLayer.ToString(), elapsedMs = _since == 0 ? 0 : Environment.TickCount64 - _since,
+                _vendor.ItemId, Received, pending = _batch?.Pending ?? false,
+                _cleanup.PromptAttempts, _cleanup.MenuAttempts, _cleanup.TalkAttempts });
+    }
 
 	private void StopMovement()
 	{
@@ -329,6 +578,22 @@ internal sealed class GripExchangeController : IDisposable
 		_approach.Dispose();
 		_nav?.Cancel();
 	}
+}
+
+internal static class GripRecovery
+{
+    internal enum Step { Wait, Reapproach, Skip }
+    internal static bool InRange(uint expected, uint? resolved, float? meters) =>
+        expected != 0 && expected == resolved && meters >= 0 && meters <= NpcInteractionGuard.MaxInteractDistance;
+    internal static bool SameVendor(ulong interacted, ulong liveId, uint expected, uint actual, float distance,
+        string? speaker, string name) =>
+        interacted != 0 && interacted == liveId && InRange(expected, actual, distance) &&
+        GripDialogCleanup.MatchesSpeaker(speaker, name);
+
+    internal static bool Authorize(GripBatch batch, int reserve, int count, bool validPrompt, bool inRange) =>
+        validPrompt && inRange && batch.BeginConfirmation(reserve, count);
+    internal static Step LostTarget(long ms, bool busy, bool beforeSelection, int retries) =>
+        ms < 1800 ? Step.Wait : !busy && beforeSelection && retries < 2 ? Step.Reapproach : Step.Skip;
 }
 
 internal sealed class GripCountSample

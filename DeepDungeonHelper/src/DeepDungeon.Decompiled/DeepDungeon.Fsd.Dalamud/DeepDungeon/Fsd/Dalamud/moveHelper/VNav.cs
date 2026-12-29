@@ -11,6 +11,7 @@ public static class VNav
 	private static readonly NavigationRouter Router = new(Navex, new MeshDriver(), new DirectDriver(),
 		() => Environment.TickCount64, message => Service.Log.Info("[DDH/Nav] " + message));
 
+	internal static NavigationRouter TerminalRouter => Router;
 	internal static long RequestId => Router.RequestId;
 	internal static void Cancel(long id) => Router.Cancel(id);
 	internal static void Tick() => Router.Tick();

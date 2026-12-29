@@ -38,6 +38,8 @@ public sealed class FsdSettings : MovementOptions
 
 	public StrategyBook Strategies { get; set; } = new();
 
+	public bool SmartProtectPartyFromRanged { get; set; }
+
 	public bool PartyMonitor { get; set; }
 
 	public FarmingSettings Farming { get; set; } = new FarmingSettings();

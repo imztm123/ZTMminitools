@@ -88,7 +88,8 @@ public static class EurekaOrthosPolicy
 
 	public static bool AllowsAutomaticStone(uint dungeonId, byte stoneId, EurekaOrthosStonePurpose purpose, FarmingMode? mode)
 	{
-		if (!IsEurekaOrthos(dungeonId))
+		if (mode == FarmingMode.HoardDiscovery) return false;
+        if (!IsEurekaOrthos(dungeonId))
 		{
 			return true;
 		}

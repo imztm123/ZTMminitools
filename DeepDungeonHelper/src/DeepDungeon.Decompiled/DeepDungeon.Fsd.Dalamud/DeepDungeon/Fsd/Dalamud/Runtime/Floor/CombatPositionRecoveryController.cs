@@ -432,7 +432,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_lastPosition = player;
 		}
 		int num;
-		if (attackRegion.Holding && target.IsTargetable && !needsSafetyPlan && !MechanicExecutionState.ActionsBlocked)
+		if (attackRegion.Holding && target.IsTargetable && !needsSafetyPlan && !MechanicExecutionState.ActionsBlocked
+            && context.Encounters is not EncounterMechanicHost { GazeTurn: not null }
+            && context.Encounters is not EncounterMechanicHost { WaitingForSerenity: true })
 		{
 			IGameObject? target2 = Service.TargetManager.Target;
 			num = ((target2 != null && target2.GameObjectId == gameObjectId) ? 1 : 0);

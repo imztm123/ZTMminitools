@@ -41,9 +41,10 @@ internal readonly record struct NavexProbe(NavexState State, string Detail = "")
 }
 
 // Navex 1.0.5.0 PluginIPC: Move.To returns a plan handle, not a success flag.
-internal sealed class NavexDriver : IRouteDriver
+internal sealed class NavexDriver : IRouteDriver, ITerminalGround
 {
 	private ulong _plan;
+	internal object? LastProbe { get; private set; }
 	private long _checkAt;
 	private bool _listed, _meshOnly;
 	public string Name => "Navex";
@@ -108,6 +109,7 @@ internal sealed class NavexDriver : IRouteDriver
 		{
 			_plan = Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To")
 				.InvokeFunc(destination, fly ? 0 : 1, 0.1f);
+			LastProbe = new { planId = _plan, phase = "submitted" };
 			return _plan != 0;
 		}
 		catch (Exception ex)
@@ -132,8 +134,10 @@ internal sealed class NavexDriver : IRouteDriver
 		try
 		{
 			var current = Current();
+			LastProbe = new { planId = _plan, currentPlanId = current, phase = "replaced" };
 			if (current != 0 && current != _plan) return RouteState.Idle;
 			var info = Api.GetIpcSubscriber<ulong, PlanInfo>("Navex.Plan.GetInfo").InvokeFunc(_plan);
+			LastProbe = new { planId = _plan, currentPlanId = current, info.State, info.PathStatus, info.Step, info.Total };
 			var state = Interpret(info.State);
 			if (current == 0 && state != RouteState.Failed) return RouteState.Idle;
 			remaining = info.Total - info.Step;
@@ -141,6 +145,7 @@ internal sealed class NavexDriver : IRouteDriver
 		}
 		catch (Exception ex)
 		{
+			LastProbe = new { planId = _plan, pollError = ex.GetType().Name };
 			try { Service.Log?.Debug("[DDH/Nav] Navex poll IPC unavailable; treating route as idle: " + ex.Message); } catch { }
 			return RouteState.Idle;
 		}
@@ -167,13 +172,15 @@ internal sealed class NavexDriver : IRouteDriver
 		return true;
 	}
 
-	internal Vector3? Nearest(Vector3 point)
+	internal Vector3? Nearest(Vector3 point) => Nearest(point, 0.25f, 4f);
+
+    public Vector3? Nearest(Vector3 point, float horizontal, float vertical)
 	{
 		try
 		{
 			if (!Ready) return null;
 			return Api.GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint")
-				.InvokeFunc(point, new Vector3(0.25f, 4f, 0.25f));
+				.InvokeFunc(point, new Vector3(horizontal, vertical, horizontal));
 		}
 		catch (Exception ex)
 		{
@@ -183,8 +190,18 @@ internal sealed class NavexDriver : IRouteDriver
 	}
 }
 
-internal sealed class MeshDriver : IRouteDriver
+internal sealed class MeshDriver : IRouteDriver, ITerminalGround
 {
+    public Vector3? Nearest(Vector3 point, float horizontal, float vertical)
+    {
+        foreach (string channel in new[] { "vnavmesh.Query.Mesh.NearestPoint", "vnav.Query.Mesh.NearestPoint" })
+        {
+            var query = Service.PluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>(channel);
+            if (query.HasFunction) return query.InvokeFunc(point, horizontal, vertical);
+        }
+        return null;
+    }
+
 	public string Name => "vnavmesh";
 	public bool Ready => VNavMeshIpc.NavmeshReady();
 	public bool Busy => VNavMeshIpc.Path.IsRunning() || VNavMeshIpc.SimpleMove.PathfindInProgress();

@@ -14,6 +14,10 @@ internal sealed class MechanicActionGate : IDisposable
 	private Hook<ActionManager.Delegates.UseActionLocation>? _location;
 
 	internal bool ActionsBlocked { get; set; }
+    internal bool GazeActive { get; set; }
+
+    internal static bool Blocked(bool restricted, bool gaze, ActionType type) =>
+        restricted || (gaze && type == ActionType.Action);
 
 	internal bool CapturesActionCalls
 	{
@@ -48,7 +52,7 @@ internal sealed class MechanicActionGate : IDisposable
 	private unsafe bool Use(ActionManager* self, ActionType type, uint id, ulong target, uint extra, ActionManager.UseActionMode mode, uint route, bool* area)
 	{
 		CombatActionEvidence? combatActionEvidence = _host.CombatActionEvidence;
-		bool actionsBlocked = ActionsBlocked;
+		bool actionsBlocked = Blocked(ActionsBlocked, GazeActive || _host.WaitingForSerenity, type);
 		ushort? before = null;
 		ulong? hardTarget = null;
 		if (combatActionEvidence != null)
@@ -139,7 +143,7 @@ internal sealed class MechanicActionGate : IDisposable
 	private unsafe bool UseLocation(ActionManager* self, ActionType type, uint id, ulong target, Vector3* location, uint extra, byte a7)
 	{
 		CombatActionEvidence combatActionEvidence = _host.CombatActionEvidence;
-		bool actionsBlocked = ActionsBlocked;
+		bool actionsBlocked = Blocked(ActionsBlocked, GazeActive || _host.WaitingForSerenity, type);
 		if (combatActionEvidence == null)
 		{
 			if (!actionsBlocked)
@@ -174,6 +178,7 @@ internal sealed class MechanicActionGate : IDisposable
 	public void Dispose()
 	{
 		ActionsBlocked = false;
+        GazeActive = false;
 		_location?.Dispose();
 		_location = null;
 		_use?.Dispose();

@@ -145,7 +145,7 @@ public static class GuideTheme
 		Section(L10n.Text("界面主题", "Theme"));
 		float space = ImGui.GetContentRegionAvail().X - Em;
 		float gap = ImGui.GetStyle().ItemSpacing.X;
-		bool stack = space < Em * 16 + gap * (Themes.Length - 1);
+		bool stack = space < Em * (L10n.English ? 25f : 16f) + gap * (Themes.Length - 1);
 		float width = Math.Max(1f, stack ? space : (space - gap * (Themes.Length - 1)) / Themes.Length);
 		bool apply = false;
 		string saved = L10n.Text(Themes[0].Label, Themes[0].English);
@@ -174,7 +174,7 @@ public static class GuideTheme
 			settings.Save();
 			apply = useFixed;
 		}
-		ImGui.SameLine();
+		if (ImGui.GetItemRectSize().X+Em*9 < space) ImGui.SameLine();
 		int language = (int)L10n.Current;
 		ImGui.SetNextItemWidth(Em * 8f);
 		if (ImGui.Combo("##ddhLanguage", ref language, LanguageNames, LanguageNames.Length))
@@ -255,17 +255,35 @@ public static class GuideTheme
 	}
 
 	internal static string? ScrollToSection;
-    public static void Section(string label)
+    private static string _found=string.Empty;
+    private static double _foundUntil;
+    internal static bool Highlight(string label)
     {
         if (ScrollToSection == label)
         {
-            ImGui.SetScrollFromPosY(ImGui.GetCursorPosY(), 0f);
+            ImGui.SetScrollFromPosY(Math.Max(0,ImGui.GetCursorPosY()-Em*.55f),0);
             ScrollToSection = null;
+            _found=label;
+            _foundUntil=ImGui.GetTime()+2.6;
         }
-		ImGui.Spacing();
+        return label==_found && ImGui.GetTime()<_foundUntil;
+    }
+
+    public static void Section(string label)
+    {
+        bool found=Highlight(label);
+        ImGui.Spacing();
 		var p = ImGui.GetCursorScreenPos();
 		var width = ImGui.GetContentRegionAvail().X;
-		Diamond(p + new Vector2(.48f, .52f) * Em, .46f * Em);
+        if (found)
+        {
+            var d=ImGui.GetWindowDrawList();
+            var min=p-new Vector2(3,2);
+            var max=p+new Vector2(width,Em+3);
+            d.AddRectFilled(min,max,ImGui.GetColorU32(Gold with { W=.18f }));
+            d.AddRectFilled(min,new Vector2(p.X-1,max.Y),ImGui.GetColorU32(Gold));
+        }
+        Diamond(p + new Vector2(.48f, .52f) * Em, .46f * Em);
 		ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 1.34f * Em);
 		ImGui.TextColored(Gold, label);
 		var start = new Vector2(ImGui.GetItemRectMax().X + Em * .6f, p.Y + Em * .55f);
@@ -369,6 +387,12 @@ public static class GuideTheme
 				dl.AddLine(p + new Vector2(x, 1.6f + MathF.Sin(x)), p + new Vector2(next, 1.6f + MathF.Sin(next)), 0xff000000u, 1.6f);
 				dl.AddLine(p + new Vector2(x, size.Y - 1.7f + MathF.Cos(x)), p + new Vector2(next, size.Y - 1.7f + MathF.Cos(next)), 0xff000000u, 1.6f);
 			}
+		}
+		if (gold && tab && Wild)
+		{
+			// A bookmark between the hand-drawn edge and the caption.
+			float x=p.X+size.X*.5f;
+			dl.AddTriangleFilled(new(x-Em*.29f,p.Y+2),new(x+Em*.29f,p.Y+2),new(x,p.Y+Em*.37f),ImGui.GetColorU32(Rgb(0x863818)));
 		}
 		if (gold && tab && !Wild) dl.AddLine(new(p.X + 2, end.Y - 2), end - new Vector2(2), ImGui.GetColorU32(Gold), 2.5f);
 		var t = p + (size - ImGui.CalcTextSize(label)) * .5f;
