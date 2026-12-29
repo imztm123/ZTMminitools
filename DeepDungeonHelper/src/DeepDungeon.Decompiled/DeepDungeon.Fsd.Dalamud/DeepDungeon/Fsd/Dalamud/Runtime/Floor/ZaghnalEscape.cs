@@ -16,11 +16,23 @@ internal sealed class ZaghnalEscape
     internal const float Margin = 5f;
     private const float ArrivalAllowance = 1f;
     internal static bool Applies(uint area, int floor, uint nameId) =>
-        area == 3 && floor is >= 93 and <= 95 && nameId == 12230;
+        area == 3 && (nameId, floor) is (12230, >= 93 and <= 95) or (12227, >= 95 and <= 98);
+
+    internal static bool ScansFloor(uint area, int floor) =>
+        Applies(area, floor, 12230) || Applies(area, floor, 12227);
+
+    internal static bool MatchesAction(uint nameId, uint action) => nameId switch
+    {
+        12227 => action == 32931,
+        12230 => action is 32937 or 33080 or 32888,
+        _ => false
+    };
+
+    internal string EscapeSource { get; private set; } = "orthos-zaghnal-escape";
 
     internal static float Radius(uint action) => action switch
     {
-        32937 => 30f, 33080 => 60f, 32888 => 10f, _ => 0f
+        32931 or 32937 => 30f, 33080 => 60f, 32888 => 10f, _ => 0f
     };
 
     private static Vector2 XZ(Vector3 p) => new(p.X, p.Z);
@@ -29,7 +41,7 @@ internal sealed class ZaghnalEscape
         internal float Clearance(Vector3 pos) => Vector2.Distance(XZ(pos), XZ(Center)) - Radius;
     }
 
-    private readonly record struct Cast(ulong Caster, uint Action, Circle Area, long Until);
+    private readonly record struct Cast(ulong Caster, uint NameId, uint Action, Circle Area, long Until, float Remaining);
     private readonly List<Cast> _casts = new();
     private readonly List<ulong> _nearby = new();
     private Circle[] _hazards = new Circle[8];
@@ -176,6 +188,7 @@ internal sealed class ZaghnalEscape
                 continue;
             }
             uint action = mob.CastActionId;
+            if (!MatchesAction(mob.NameId, action)) continue;
             float radius = Radius(action);
             if (radius == 0) continue;
             Vector3 center = mob.Position;
@@ -190,12 +203,12 @@ internal sealed class ZaghnalEscape
             ulong id = mob.GameObjectId;
             int index = _casts.FindIndex(c => c.Caster == id && c.Action == action);
             // Keep each cast for a short independent settlement window, even if aggro changes.
-            var cast = new Cast(id, action, circle, now + 350);
+            var cast = new Cast(id, mob.NameId, action, circle, now + 350, Math.Max(0, mob.TotalCastTime - mob.CurrentCastTime));
             if (index < 0)
             {
                 _casts.Add(cast);
-                record("orthos-zaghnal-cast", new { floor, action, id, center.X, center.Z, radius,
-                    distance = circle.Clearance(player) + radius, remaining = mob.TotalCastTime - mob.CurrentCastTime });
+                record(action == 32931 ? "orthos-fitter-cast" : "orthos-zaghnal-cast", new { floor, action, id, casterId = id, nameId = mob.NameId, center.X, center.Z, radius,
+                    distance = circle.Clearance(player) + radius, remaining = cast.Remaining });
             }
             else _casts[index] = cast;
         }
@@ -216,6 +229,13 @@ internal sealed class ZaghnalEscape
         // Brake before entering the margin. Distant casts alone do not freeze exploration.
         bool wasEvading = Evading;
         Evading = clearance < Margin + (wasEvading ? 4 : 2);
+        Cast nearest = default;
+        if (Evading)
+        {
+            foreach (var c in _casts)
+                if (c.Area.Clearance(player) <= clearance) { nearest = c; break; }
+            EscapeSource = nearest.Action == 32931 ? "orthos-fitter-escape" : "orthos-zaghnal-escape";
+        }
         if (!Evading || clearance >= Margin)
         {
             if (wasEvading || Evading) nav.Cancel();
@@ -230,10 +250,21 @@ internal sealed class ZaghnalEscape
             if (_destination is not { } old || !map.CanTraverse(player, old) ||
                 Clearance(hazards, old) < Margin || !SafeSegment(hazards, player, old))
             {
-                _destination = Find(hazards, player, seed =>
-                    CombatPositionNavigation.BitmapGroundPoint(map, seed) is { } point &&
-                    map.CanStand(point) && map.CanTraverse(player, point) ? point : null);
-                record("orthos-zaghnal-escape", new { floor, player.X, player.Z, clearance, margin = Margin,
+                Vector3? Project(Vector3 seed) =>
+                    map.CanTraverse(player, seed) && CombatPositionNavigation.BitmapGroundPoint(map, seed) is { } point &&
+                    map.CanStand(point) && map.CanTraverse(player, point) ? point : null;
+                _destination = Find(hazards, player, Project);
+                bool detour = false;
+                if ((_destination is not { } direct || Clearance(hazards, direct) < Margin) &&
+                    BlastEscapeRoute.Next(hazards, player, map.CanTraverse, Project) is { } waypoint)
+                {
+                    _destination = waypoint;
+                    detour = true;
+                }
+                record(EscapeSource, new { floor, player.X, player.Z, clearance, margin = Margin, detour,
+                    casterId = nearest.Caster, nameId = nearest.NameId, action = nearest.Action,
+                    centerX = nearest.Area.Center.X, centerZ = nearest.Area.Center.Z, radius = nearest.Area.Radius,
+                    distance = clearance + nearest.Area.Radius, remaining = nearest.Remaining,
                     count = hazards.Length, goalX = _destination?.X, goalZ = _destination?.Z });
             }
         }

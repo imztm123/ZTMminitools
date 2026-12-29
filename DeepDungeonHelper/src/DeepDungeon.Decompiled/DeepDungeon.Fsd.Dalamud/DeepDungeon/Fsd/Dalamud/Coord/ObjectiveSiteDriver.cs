@@ -204,6 +204,20 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	internal bool WaitingForUnlock => _workPolicy.TreasureLeader && !_activity.PassageOpen
 		&& !_activity.InCombat && _routeResolved && _routeWork.Count == 0 && !Head.HasValue;
 
+	internal string? PartyLampWaitReason { get; private set; }
+
+	internal static string DescribeMissingPartyLamp(IReadOnlyList<FloorObjectEvidence> actors, bool seen)
+	{
+		if (actors.Count == 0) return seen ? "出口物件已消失，等待重新观测。" : "未发现出口物件，等待灯笼出现。";
+		if (actors.All(a => NativePassageAvailability.IsRemoved(a.BaseId, a.SharedTimelineState)))
+			return "已观测的出口物件均已移除，等待新灯笼出现。";
+		if (actors.Any(a => NativePassageAvailability.IsPendingLamp(a.BaseId, a.SharedTimelineState)))
+			return "出口暂时不可用，等待灯笼就绪。";
+		return "未找到可进入的出口，请检查传送点和可达路线。";
+	}
+
+	private bool _seenPartyLamp;
+
 	internal bool PassageSearchExhausted { get; private set; }
 
 	internal void SetHoardAbandonContext(bool hoardMode, bool normalMonsterFloor, bool playerAlive, bool inCombat, bool transitioning, bool evidenceValid, bool noActiveChestOperation)
@@ -1180,11 +1194,15 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		ObjectiveSite? objectiveSite = null;
 		bool flag10 = PassageSearchAllowedAfterHoardAbandon(passageOpen, inCombat, flag9, list3.Count == 0 && list6.Count == 0);
-		PassageSearchExhausted = (flag10 && num16 == 0) & exhausted;
+		bool partyExit = FixedPartyRuntimeBridge.TeamSize > 1 && passageOpen;
+		if (partyExit && evidence.PassageActors.Count > 0) _seenPartyLamp = true;
+		PartyLampWaitReason = partyExit && flag10 && num16 == 0 && !passageGoal.HasValue && !awaitingMarkers
+			? DescribeMissingPartyLamp(evidence.PassageActors, _seenPartyLamp) : null;
+		PassageSearchExhausted = !partyExit && flag10 && num16 == 0 && exhausted;
 		string text2;
 		if (flag10 && num16 == 0 && !passageGoal.HasValue)
 		{
-			text2 = (PassageSearchExhausted ? "已完成地图标记的出口探查，找不到尚可尝试的灯笼。" : DescribePassageBlock(evidence));
+			text2 = PartyLampWaitReason ?? (PassageSearchExhausted ? "已完成地图标记的出口探查，找不到尚可尝试的灯笼。" : DescribePassageBlock(evidence));
 		}
 		else
 		{
@@ -1669,7 +1687,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		// The object list can briefly lose the lamp when crossing rooms.
 		// Never carry a missing actor across floors or over positive removal evidence.
-		bool verifyingAbsence = FixedPartyRuntimeBridge.TeamSize > 1 && _activity.PassageOpen
+		bool partyExit = FixedPartyRuntimeBridge.TeamSize > 1 && _activity.PassageOpen;
+		bool verifyingAbsence = partyExit
 			&& _passageWindow.AwaitingConfirmation(list.Count, evidence.Available && evidence.ScannedObjectCount > 0,
 				evidence.RefreshSequence, Environment.TickCount64);
 		if (verifyingAbsence && Head is { Kind: ObjectiveSiteKind.Passage } prior
@@ -1693,7 +1712,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		goto IL_0274;
 		IL_0274:
 		ulong committed = (ulong)num3;
-		if (committed != 0L)
+		if (!partyExit && committed != 0L)
 		{
 			PassageGoal? selectedPassage = _selectedPassage;
 			if (selectedPassage.HasValue)
@@ -1705,7 +1724,11 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				}
 			}
 		}
-		PassageGoal? result = PassageGoalPolicy.Select(list, list2, (Vector3 point) => distance.Meters(player, point), (PassageGoal goal) => !_failedWorkKeys.ContainsKey(goal.Key) && !_observedPassageWork.Contains(goal.Key), committed);
+		bool Eligible(PassageGoal goal) => !_failedWorkKeys.ContainsKey(goal.Key) && !_observedPassageWork.Contains(goal.Key);
+		if (partyExit)
+			return PassageGoalPolicy.SelectParty(list, list2, point => distance.Meters(player, point), Eligible,
+				_selectedPassage?.ActorId ?? 0, committed);
+		PassageGoal? result = PassageGoalPolicy.Select(list, list2, point => distance.Meters(player, point), Eligible, committed);
 		if (result.HasValue || verifyingAbsence || !_activity.PassageOpen || !evidence.Available || evidence.ScannedObjectCount == 0 || num == 0)
 		{
 			return result;

@@ -64,23 +64,23 @@ internal static class DeepDungeonSceneObservation
 					targetable = gameObject.IsTargetable,
 					eventState = address->EventState,
 					passageEligible = PassageLocator.IsAvailablePassage(gameObject),
-					visibility = address->Visibility,
+					visibility = ObjectLayoutCompat.Visibility(address),
 					renderFlags = (ulong)address->RenderFlags,
 					targetableFlags = (byte)address->TargetableStatus,
-					sharedTimelineState = address2->SharedTimelineState,
-					arg = address2->Arg,
-					eventFlags = address2->Flags,
+					sharedTimelineState = ObjectLayoutCompat.SharedTimelineState(address2),
+					arg = ObjectLayoutCompat.Arg(address2),
+					eventFlags = ObjectLayoutCompat.Flags(address2),
 					drawObjectPresent = (address->DrawObject != null),
 					drawVisible = ((address->DrawObject != null) ? new bool?(address->DrawObject->IsVisible) : ((bool?)null)),
 					sharedGroup = ((sharedGroupLayoutInstance == null) ? null : new
 					{
-						active = ptr->IsActive,
+						active = LayoutCompat.IsActive(ptr),
 						flags1 = ptr->Flags1,
 						flags2 = ptr->Flags2,
 						flags3 = ptr->Flags3,
 						prefabFlags1 = sharedGroupLayoutInstance->PrefabFlags1,
 						prefabFlags2 = sharedGroupLayoutInstance->PrefabFlags2,
-						playingTimelineIndex = sharedGroupLayoutInstance->PlayingTimelineIndex
+						playingTimelineIndex = LayoutCompat.PlayingTimelineIndex(sharedGroupLayoutInstance)
 					})
 				});
 			}

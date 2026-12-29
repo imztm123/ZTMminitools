@@ -27,18 +27,18 @@ internal readonly record struct TeamRoster(string Key, int Index, int Count, ulo
 		int length = party.Length;
 		if (length > 4) { error = "组队模式最多支持 4 人。"; return false; }
 		if (length < 2 || Service.LocalPlayer == null) return false;
-		ulong self = Service.PlayerState.ContentId;
+		ulong self = (ulong)Service.PlayerState.ContentId;
 		if (self == 0) return false;
 		int leaderIndex = (int)party.PartyLeaderIndex;
 		if (leaderIndex < 0 || leaderIndex >= length) return false;
-		ulong leader = party[leaderIndex]?.ContentId ?? 0;
+		ulong leader = (ulong)(party[leaderIndex]?.ContentId ?? 0);
 		List<ulong> ids = new();
 		for (int i = 0; i < length; i++)
 		{
 			var p = party[i];
-			if (p == null || p.ContentId == 0 || ids.Contains(p.ContentId)) return false;
-			ids.Add(p.ContentId);
-			uint job = p.ContentId == self ? Service.LocalPlayer.ClassJob.RowId : p.ClassJob.RowId;
+			if (p == null || p.ContentId == 0 || ids.Contains((ulong)p.ContentId)) return false;
+			ids.Add((ulong)p.ContentId);
+			uint job = (ulong)p.ContentId == self ? Service.LocalPlayer.ClassJob.RowId : p.ClassJob.RowId;
 			if (job == 0 && mode == FarmingMode.DeepProgression)
 			{
 				error = LoadingJob;
@@ -185,7 +185,7 @@ internal sealed class TeamLobby : IDisposable
 		_floor = floor;
 		_plan = plan;
 		_prefix = Prefix(plan, floor);
-		Service.Chat.ChatMessage += Receive;
+		ChatEvents.Message += Receive;
 	}
 
 	internal static string Prefix(FarmingPlan plan, int floor) =>
@@ -331,7 +331,7 @@ internal sealed class TeamLobby : IDisposable
 			{
 				var p = Service.PartyList[i];
 				if (p == null) { Trace("party-unavailable"); return; }
-				members.Add(new(p.ContentId, p.Name.TextValue, p.World.RowId, p.World.ValueNullable?.Name.ToString() ?? ""));
+				members.Add(new((ulong)p.ContentId, p.Name.TextValue, p.World.RowId, p.World.ValueNullable?.Name.ToString() ?? ""));
 			}
 			var sender = message.OriginalSender.IsEmpty ? message.Sender : SeString.Parse(message.OriginalSender.Data.Span);
 			var player = sender?.Payloads.OfType<PlayerPayload>().FirstOrDefault();
@@ -366,6 +366,6 @@ internal sealed class TeamLobby : IDisposable
 	{
 		if (_closed) return;
 		_closed = true;
-		Service.Chat.ChatMessage -= Receive;
+		ChatEvents.Message -= Receive;
 	}
 }

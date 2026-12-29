@@ -29,6 +29,7 @@ internal sealed class SiteSearchBoundary
 
 	internal SiteWorkToken HeadToken => _driver.HeadToken;
 
+	internal bool WaitingForUnlock => _driver.WaitingForUnlock;
 	internal bool KnowledgeHoardAcquired => _driver.KnowledgeHoardAcquired;
 
 	internal bool CommitProtected

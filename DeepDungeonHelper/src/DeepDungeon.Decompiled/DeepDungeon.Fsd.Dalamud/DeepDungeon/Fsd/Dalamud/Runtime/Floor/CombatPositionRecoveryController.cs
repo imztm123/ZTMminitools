@@ -37,13 +37,13 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private bool _recovering;
 
-	private bool _hadAttackOpportunity;
+	private CombatAttackWindow _window;
+	private string _raiseDecision = "not-attempted";
 
 	private bool _wasDriving;
 
 	private int _failures;
 
-	private TimeSpan _attackTime;
 
 	private bool _suspended;
 	private bool _combatRaiseLease;
@@ -57,12 +57,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private Vector3 _fallbackEnteredPlayerPos;
 	private Vector3 _fallbackEnteredTargetPos;
 	private bool _fallbackEnteredFromStall;
-	private DateTime _actionEvidenceWindowStartUtc;
 	private DateTime _lastActionEvidenceStepAtUtc;
 	private DateTime _offsetRegionSearchStartedAtUtc;
 	private ulong _offsetRegionSearchTargetId;
 
-	private DateTime _attackWindowStartedAt;
 
 	private readonly CombatAttackNoProgressTracker _attackNoProgress = new CombatAttackNoProgressTracker();
 
@@ -82,10 +80,12 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		{
 			ReleaseCombatRaise();
 			_suspended = true;
+			_lastActionEvidenceStepAtUtc = default;
 		}
 		_offsetRegionSearchStartedAtUtc = default;
 		_offsetRegionSearchTargetId = 0uL;
-		_hadAttackOpportunity = (_wasDriving = false);
+		_window.Interrupt();
+		_wasDriving = false;
 		_pullRecovery.HandleAttackSuspended();
 	}
 
@@ -100,8 +100,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		_availabilitySnapshot.Clear();
 		BlockedAggroId = 0uL;
 		_recovering = false;
-		_attackTime = default;
-		_attackWindowStartedAt = default;
+		_window.Interrupt();
 		if (hadState)
 		{
 			record("combat-pull-reset", new
@@ -241,7 +240,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 		_trapLocked = locked;
 		_lastUpdate = now;
-		_attackWindowStartedAt = _actionEvidenceWindowStartUtc = _lastActionEvidenceStepAtUtc = default;
+		_window.Interrupt();
+		_lastActionEvidenceStepAtUtc = default;
 		_offsetRegionSearchStartedAtUtc = default;
 		_wasDriving = false;
 		ResetAttackRecoveryTimers(_id);
@@ -272,8 +272,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			CancelSurfaceNavigation(surface, missingId);
 			_id = 0uL;
 			_recovering = false;
-			_attackTime = default;
-			_attackWindowStartedAt = default;
+			_window.Interrupt();
 			return;
 		}
 		if (!context.Duty.IsBossFloor && !context.MayAttackClearingTarget(current, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen))
@@ -304,7 +303,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		}
 	}
 
-	internal NavOutcome Navigate(NavigationSurface surface, IBattleChara target, Vector3 player, Vector3 targetPosition, float range, DateTime now, bool allowImmediateUnaggroedRaise = false)
+	internal NavOutcome Navigate(NavigationSurface surface, IBattleChara target, Vector3 player, Vector3 targetPosition, float range, DateTime now, bool allowImmediateUnaggroedRaise = false, bool proactivePull = false)
 	{
 		_diagPlayerPosition = player;
 		_diagTargetPosition = targetPosition;
@@ -329,11 +328,11 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_hp = target.CurrentHp;
 			_aggroObserved = CombatTargetingHelpers.IsEngaged(target);
 			_lastUpdate = now;
-			_attackTime = (_stalledMovementTime = default);
-			_recovering = (_hadAttackOpportunity = (_wasDriving = false));
+			surface.FailedStands.Clear();
+			_stalledMovementTime = default;
+			_recovering = _wasDriving = false;
 			_lastPosition = player;
-			_attackWindowStartedAt = default;
-			_actionEvidenceWindowStartUtc = default;
+			_window.Interrupt();
 			_lastActionEvidenceStepAtUtc = default;
 			_attackNoProgress.Reset(gameObjectId);
 		}
@@ -394,6 +393,10 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_hp = target.CurrentHp;
 			return UpdatePullRecovery(surface, target, player, targetPosition, range, now);
 		}
+		bool canReposition = CombatAttackWindow.CanReposition(proactivePull && !context.HasHoardBlocker && !allowImmediateUnaggroedRaise,
+			context.Duty.IsBossFloor, _aggroObserved || CombatTargetingHelpers.IsFighting(target) ||
+			CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen, range);
+		if (!canReposition) surface.FailedStands.Clear();
 		bool needsSafetyPlan = surface.NeedsSafetyPlan;
 		NavigationState navigationState = surface.NavigateToAttack(gameObjectId, targetPosition, player, range);
 		NavigationRegionGoal attackRegion = surface.AttackRegion;
@@ -407,8 +410,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			{
 				BlockedAggroId = 0uL;
 			}
-			_attackTime = default;
-			_attackWindowStartedAt = default;
+			_window.Interrupt();
+			surface.FailedStands.Clear();
 			_attackNoProgress.Reset(gameObjectId);
 			if (_recovering)
 			{
@@ -439,76 +442,74 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			num = 0;
 		}
 		bool flag = (byte)num != 0;
-		if (flag)
-		{
-			if (_attackWindowStartedAt == default(DateTime))
-			{
-				_attackWindowStartedAt = now;
-			}
-			if (_actionEvidenceWindowStartUtc == default(DateTime))
-			{
-				_actionEvidenceWindowStartUtc = now;
-			}
-			if (_hadAttackOpportunity)
-			{
-				_attackTime += timeSpan;
-			}
-		}
-		else
-		{
-			_actionEvidenceWindowStartUtc = default;
-		}
-		_hadAttackOpportunity = flag;
+		_window.Observe(flag, now, timeSpan);
 		if (inCombat)
 		{
 			_attackNoProgress.Reset(gameObjectId);
 		}
 		bool hasOffsetOrLease = _combatRaiseLease || CombatPositionNavigation.CurrentYOffset < CombatOffsetRaisePolicy.RaiseOffset;
-		if (hasOffsetOrLease && flag && _actionEvidenceWindowStartUtc != default(DateTime)
-			&& now - _actionEvidenceWindowStartUtc >= TimeSpan.FromSeconds(2.5)
+		if (hasOffsetOrLease && flag && _window.ContinuousSince != default(DateTime)
+			&& now - _window.ContinuousSince >= TimeSpan.FromSeconds(2.5)
 			&& (_lastActionEvidenceStepAtUtc == default(DateTime) || now - _lastActionEvidenceStepAtUtc >= TimeSpan.FromSeconds(3.0)))
 		{
-			DateTime checkSince = _lastActionEvidenceStepAtUtc > _actionEvidenceWindowStartUtc
+			DateTime checkSince = _lastActionEvidenceStepAtUtc > _window.ContinuousSince
 				? _lastActionEvidenceStepAtUtc
-				: _actionEvidenceWindowStartUtc;
+				: _window.ContinuousSince;
 			if (actionEvidence != null && actionEvidence.HasUnansweredTargetedActionsSince(gameObjectId, checkSince, minCalls: 2))
 			{
 				_lastActionEvidenceStepAtUtc = now;
 				// If a mimic blocks raising, keep the stall timer alive so the
 				// region search rejects this spot and moves at the original depth.
-				if (AdvanceOffsetOnStall(surface))
+				if (AdvanceOffsetOnStall(surface, out _))
 				{
-					_attackTime = default;
-					_attackWindowStartedAt = default;
-					_hadAttackOpportunity = false;
+					return NavOutcome.Pending;
 				}
 			}
 		}
-		bool rejectedAction = hasOffsetOrLease && flag && _attackTime >= CombatOffsetRaisePolicy.OffsetActionRejectedLimit
-			&& actionEvidence != null && actionEvidence.HasRejectedTargetedActionSince(gameObjectId, _attackWindowStartedAt);
+		bool rejectedAction = hasOffsetOrLease && flag && _window.Elapsed >= CombatOffsetRaisePolicy.OffsetActionRejectedLimit
+			&& actionEvidence != null && actionEvidence.HasRejectedTargetedActionSince(gameObjectId, _window.StartedAt);
 		TimeSpan timeSpan2 = CombatOffsetRaisePolicy.GetNoProgressLimit(
 			hasOffsetOrLease,
 			_recovering,
 			rejectedAction,
 			CombatPositionPolicy.UnknownNoProgressLimit,
 			TimeSpan.FromSeconds(6L));
-		if (flag && _attackTime >= timeSpan2)
+		if (flag && _window.Elapsed >= timeSpan2)
 		{
+			if (AdvanceOffsetOnStall(surface, out bool otherUntried)) return NavOutcome.Pending;
 			if (_recovering)
 			{
-				AdvanceOffsetOnStall(surface);
+				bool unanswered = actionEvidence?.HasUnansweredTargetedActionsSince(gameObjectId, _window.ContinuousSince, requireSent: true) == true;
+				bool switchTarget = CombatAttackWindow.ShouldSwitch(canReposition, CombatPositionNavigation.CurrentYOffset, otherUntried, unanswered,
+					surface.FailedStands.Repositioned(gameObjectId, player));
 				record("sight-recovery-position-rejected", new
 				{
+					currentYOffset = CombatPositionNavigation.CurrentYOffset,
+					combatRaiseLease = _combatRaiseLease,
+					combatRaisePhase = _combatRaisePhase.ToString(),
+					flexibleDynamicOffset = IsFlexibleDynamicOffsetEnabled,
+					raiseDecision = _raiseDecision,
+					attackSeconds = _window.Elapsed.TotalSeconds,
 					targetId = gameObjectId,
+					canReposition, unanswered, switchTarget,
+					playerPos = Position(player), targetPos = Position(targetPosition),
 					reason = "attack-no-progress"
 				});
+				if (switchTarget)
+					return FailTarget(surface, "unanswered-after-reposition", _hp);
 				if (_attackNoProgress.RecordRejection(gameObjectId, inCombat, targetHpDropped, targetChanged: false))
 				{
 					int rejectCount = _attackNoProgress.Rejections;
 					record("combat-attack-no-progress-exhausted", new
 					{
+						currentYOffset = CombatPositionNavigation.CurrentYOffset,
+						combatRaiseLease = _combatRaiseLease,
+						combatRaisePhase = _combatRaisePhase.ToString(),
+						flexibleDynamicOffset = IsFlexibleDynamicOffsetEnabled,
+						raiseDecision = _raiseDecision,
+						attackSeconds = _window.Elapsed.TotalSeconds,
 						targetId = gameObjectId,
-						rejectCount,
+						rejectCount, unanswered, canReposition,
 						reason = "attack-no-progress-exhausted"
 					});
 					_attackNoProgress.Reset(gameObjectId);
@@ -517,20 +518,25 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			}
 			else
 			{
-				AdvanceOffsetOnStall(surface);
 				RecordStalledAttack(target, player, attackRegion.Holding, now);
 				telemetry?.ObserveStalledEngageRecoveryStarted();
 				record("sight-recovery-started", new
 				{
+					currentYOffset = CombatPositionNavigation.CurrentYOffset,
+					combatRaiseLease = _combatRaiseLease,
+					combatRaisePhase = _combatRaisePhase.ToString(),
+					flexibleDynamicOffset = IsFlexibleDynamicOffsetEnabled,
+					raiseDecision = _raiseDecision,
+					attackSeconds = _window.Elapsed.TotalSeconds,
 					targetId = gameObjectId,
 					reason = "no-target-progress",
 					failures = _failures
 				});
 			}
 			_recovering = true;
-			_attackTime = default;
-			_attackWindowStartedAt = default;
-			_hadAttackOpportunity = false;
+			_window.Interrupt();
+			if (canReposition)
+				surface.FailedStands.Reject(gameObjectId, player);
 			NavigationPath path = attackRegion.Path;
 			if ((object)path != null)
 			{
@@ -647,9 +653,15 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			Vector3 position = target.Position;
 			record("combat-attack-no-progress", new
 			{
+				currentYOffset = CombatPositionNavigation.CurrentYOffset,
+				combatRaiseLease = _combatRaiseLease,
+				combatRaisePhase = _combatRaisePhase.ToString(),
+				flexibleDynamicOffset = IsFlexibleDynamicOffsetEnabled,
+				raiseDecision = _raiseDecision,
+				attackSeconds = _window.Elapsed.TotalSeconds,
 				floor = context.Duty.Floor,
 				observedAtUtc = now,
-				attackWindowStartedAtUtc = _attackWindowStartedAt,
+				attackWindowStartedAtUtc = _window.StartedAt,
 				inCombat = Service.Condition[ConditionFlag.InCombat],
 				fsdTargetId = target.GameObjectId,
 				fsdTargetEntityId = target.EntityId,
@@ -660,7 +672,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 				holding = holding,
 				playerPosition = new { player.X, player.Y, player.Z },
 				targetPosition = new { position.X, position.Y, position.Z },
-				native = actionEvidence.Snapshot(_attackWindowStartedAt)
+				native = actionEvidence.Snapshot(_window.StartedAt)
 			});
 		}
 		catch (Exception exception)
@@ -956,8 +968,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		CancelSurfaceNavigation(surface, 0uL);
 		surface.AttackRegion.ClearRejected();
 		_recovering = false;
-		_attackTime = default;
-		_attackWindowStartedAt = default;
+		_window.Interrupt();
 		_stalledMovementTime = default;
 		_wasDriving = false;
 		record("combat-pull-recovered", new
@@ -1007,10 +1018,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		chase.ReleaseTarget(targetId);
 		context.ClearingTargetId = null;
 		_id = 0uL;
-		_attackWindowStartedAt = default;
+		_window.Interrupt();
 		_attackNoProgress.Reset(targetId);
 		_recovering = false;
-		_attackTime = default;
 		_stalledMovementTime = default;
 		record("combat-pull-cooldown", new
 		{
@@ -1114,16 +1124,18 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		record("combat-target-no-longer-eligible", new { targetId = id });
 	}
 
-	private bool CanRaiseCurrentTarget()
+	private bool CanRaiseCurrentTarget() => RaiseBlockReason() == null;
+
+	private string? RaiseBlockReason()
 	{
-		if (!IsFlexibleDynamicOffsetEnabled || _id == 0 || Service.LocalPlayer is not { IsDead: false } player
-			|| Service.GameObjects.SearchById(_id) is not IBattleChara mob || mob.EntityId != _entityId) return false;
-		if (!context.MayAttackClearingTarget(mob, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen)) return false;
-        if (context.HasHoardBlocker && !CombatTargetingHelpers.IsEngaged(mob)) return false;
-		// Last-resort authorization permits a deep pull only, never a blind raise into an elite.
-		if (context.IsPullExcluded(mob) && !CombatTargetingHelpers.IsEngaged(mob)) return false;
-		return !PriorityAggroTargeting.IsMimic(mob.NameId)
-			&& !PriorityAggroTargeting.MimicNearby(player.Position, mob.Position);
+		if (!IsFlexibleDynamicOffsetEnabled) return "flexible-disabled";
+		if (_id == 0 || Service.LocalPlayer is not { IsDead: false } player
+			|| Service.GameObjects.SearchById(_id) is not IBattleChara mob || mob.EntityId != _entityId) return "invalid-player-or-target";
+		if (!context.MayAttackClearingTarget(mob, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen)) return "target-ineligible";
+		if (context.HasHoardBlocker && !CombatTargetingHelpers.IsEngaged(mob)) return "hoard-blocker";
+		if (context.IsPullExcluded(mob) && !CombatTargetingHelpers.IsEngaged(mob)) return "pull-excluded";
+		return PriorityAggroTargeting.IsMimic(mob.NameId) || PriorityAggroTargeting.MimicNearby(player.Position, mob.Position)
+			? "mimic-nearby" : null;
 	}
 
 	private NavOutcome FailTarget(NavigationSurface surface, string reason, uint hp)
@@ -1186,7 +1198,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		context.ClearingTargetId = null;
 		CancelSurfaceNavigation(surface, id);
 		_id = 0uL;
-		_attackWindowStartedAt = default;
+		_window.Interrupt();
 		_attackNoProgress.Reset(id);
 		setStatus("Switching target after combat position recovery failed");
 		return NavOutcome.Pending;
@@ -1356,24 +1368,34 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		return false;
 	}
 
-	private bool AdvanceOffsetOnStall(NavigationSurface surface)
+	private bool AdvanceOffsetOnStall(NavigationSurface surface, out bool otherUntried)
 	{
-		if (!CanRaiseCurrentTarget())
+		otherUntried = false;
+		if (RaiseBlockReason() is { } reason)
 		{
+			_raiseDecision = reason;
 			ReleaseCombatRaise();
 			return false;
 		}
 		if (_combatRaiseLease)
 		{
-			if (_combatLeaseTarget >= 0f) return false;
+			if (_combatLeaseTarget >= 0f) { _raiseDecision = "lease-at-limit"; return false; }
 			StepCombatRaiseShallower(surface, "attack-stall", fastStallStep: true);
+			_raiseDecision = _combatRaiseLease ? "lease-stepped" : "lease-released";
 			return _combatRaiseLease;
 		}
 		bool targetAggroed = EnemyChaseHelper.IsAggroedToPlayer(_entityId);
 		if (!targetAggroed && !FlexibleDynamicOffsetPolicy.AllowsUnaggroedCombatRaise(IsFlexibleDynamicOffsetEnabled, !_allowImmediateUnaggroedRaise && HasOtherUntriedHostileOnFloor(_id, DateTime.UtcNow)))
+		{
+			otherUntried = true;
+			_raiseDecision = "other-untried-hostile";
 			return false;
+		}
 		CombatOffsetLeasePhase nextPhase = targetAggroed ? CombatOffsetLeasePhase.FallbackKill : CombatOffsetLeasePhase.PullAggro;
-		return TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "early-attack-stall");
+		bool acquired = TryAcquireCombatRaiseLease(nextPhase, surface, _diagPlayerPosition, _diagTargetPosition, _diagRange, "early-attack-stall");
+		_raiseDecision = acquired ? "lease-acquired" : RaiseBlockReason() ??
+			(CombatPositionNavigation.CurrentYOffset >= CombatOffsetRaisePolicy.RaiseOffset ? "offset-at-limit" : "no-stable-offset");
+		return acquired;
 	}
 
 	internal static Vector3 ComputeSightProbeOrigin(Vector3 player, Vector3 target, float range)
@@ -1455,10 +1477,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	private void ResetAttackRecoveryTimers(ulong targetId)
 	{
-		_attackTime = default;
+		_window.Interrupt();
 		_stalledMovementTime = default;
 		_recovering = false;
-		_hadAttackOpportunity = false;
 		_attackNoProgress.Reset(targetId);
 	}
 

@@ -256,6 +256,11 @@ internal sealed class DungeonEntryController : IDisposable
 			}
 			else if (!_bound.HasValue)
 			{
+				context.RecordDiagnostic?.Invoke("entry-create-slots", new
+				{
+					preferred = _preferredSlot,
+					slots = entryUiObservation.Slots.Select(s => new { s.Index, s.Empty, s.Enterable, s.StartFloor }).ToArray()
+				});
 				SaveSlotSnapshot[] array = entryUiObservation.Slots.Where((SaveSlotSnapshot slot) => slot.Empty && slot.Enterable).ToArray();
 				if (array.Length == 0)
 				{

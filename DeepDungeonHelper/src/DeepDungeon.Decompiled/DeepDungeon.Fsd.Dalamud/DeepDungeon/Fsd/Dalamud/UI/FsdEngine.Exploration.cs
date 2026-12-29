@@ -22,25 +22,18 @@ internal partial class FsdEngine
 	private void DrawFarmingSelection(bool running)
 	{
 		FarmingSettings farming = _configuration.Farming;
-		int currentItem = farming.DungeonId switch
-		{
-			1u => 1,
-			2u => 2,
-			EurekaOrthosPolicy.DungeonId => 3,
-			_ => 0,
-		};
+		if (_encounters is DeepDungeon.Fsd.Dalamud.Encounter.EncounterMechanicHost { OptionalWarning: { } warning })
+            ImGui.TextWrapped(L10n.Text("机制事件输入不完整，建议手动接管。", "Mechanic input incomplete. Take over manually.") + " " + warning);
+        uint[] dungeonIds = FarmingDungeonIds;
+        string[] labels = DungeonLabelsFor(dungeonIds.Length == 4);
+		int currentItem = Array.IndexOf(dungeonIds, farming.DungeonId);
+		if (currentItem < 0) ImGui.TextWrapped(PtUnavailable);
 		ImGui.BeginDisabled(running);
 		DrawField(L10n.Text("探索地宫", "Dungeon"), 7);
-		if (ImGui.Combo("##fsdDungeon", ref currentItem, FarmingDungeonLabels, FarmingDungeonLabels.Length))
+		if (ImGui.Combo("##fsdDungeon", ref currentItem, labels, labels.Length))
 		{
 			FarmingSettings farmingSettings = farming;
-			uint newDungeonId = currentItem switch
-			{
-				1 => 1u,
-				2 => 2u,
-				3 => EurekaOrthosPolicy.DungeonId,
-				_ => 4u,
-			};
+			uint newDungeonId = dungeonIds[Math.Clamp(currentItem, 0, dungeonIds.Length - 1)];
 			farmingSettings.DungeonId = newDungeonId;
 			if (farming.Mode == FarmingMode.SpeedLeveling)
 			{
@@ -59,6 +52,7 @@ internal partial class FsdEngine
 			ClearStalePauseFeedback();
 		}
 		ImGui.EndDisabled();
+		if (currentItem < 0) return;
 		FarmingMode[] availableModes = [FarmingMode.Hoard, FarmingMode.Aetherpool, FarmingMode.HoardDiscovery,
 			FarmingMode.DeepProgression, FarmingMode.SpeedLeveling, FarmingMode.DeepProgression];
 		int rushIndex = availableModes.Length - 1;
@@ -95,6 +89,7 @@ internal partial class FsdEngine
 			ClearStalePauseFeedback();
 		}
 		ImGui.EndDisabled();
+		DrawClimbReminder(farmingMode);
 		ImGui.BeginDisabled(running);
 		if (farming.TeamEnabled)
 		{
@@ -356,6 +351,7 @@ internal partial class FsdEngine
 			}
 		}
 		ImGui.EndDisabled();
+		DrawClimbReminder(farmingMode);
 		ImGui.SameLine();
 		ImGui.BeginDisabled(!active);
 		if (Bevel("##fsf_stop_top", L10n.Text("停止探索", "Stop"), w))
@@ -573,6 +569,34 @@ internal partial class FsdEngine
 		if (farmingMode == FarmingMode.Hoard) DrawSessionStats();
 		else DrawClimbStats(farmingMode);
 		DrawHarvestHistory();
+	}
+
+	// Solo, rush and fixed-party climbs share DeepProgression.
+	private static void DrawClimbReminder(FarmingMode mode)
+	{
+		if (mode != FarmingMode.DeepProgression || !ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+		ImGui.PushStyleColor(ImGuiCol.PopupBg, Rgb(0x102b36));
+		ImGui.PushStyleColor(ImGuiCol.Border, Rgb(0x53c8c3));
+		ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 2f);
+		ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(.9f, .7f) * Em);
+		try
+		{
+			ImGui.BeginTooltip();
+			try
+			{
+				ImGui.TextColored(Rgb(0x82efe2), L10n.Text("登顶建议 · 提前设置楼层通知", "Climb tip · Set an early floor alert"));
+				ImGui.TextColored(Rgb(0xf2fbff), L10n.Text("建议在远程消息提醒中，将「即将进入指定楼层」设在高风险层段前几层。",
+					"In Remote notifications, set “Approaching floor” a few floors before the risky section."));
+				ImGui.TextColored(Rgb(0xf2fbff), L10n.Text("这样能给你留出时间值守或手动接管。死亡通知只能在倒下后发出。",
+					"This gives you time to watch or take over. Death alerts arrive only after you fall."));
+			}
+			finally { ImGui.EndTooltip(); }
+		}
+		finally
+		{
+			ImGui.PopStyleVar(2);
+			ImGui.PopStyleColor(2);
+		}
 	}
 
 	private void DrawStopWarning(bool mini = false)

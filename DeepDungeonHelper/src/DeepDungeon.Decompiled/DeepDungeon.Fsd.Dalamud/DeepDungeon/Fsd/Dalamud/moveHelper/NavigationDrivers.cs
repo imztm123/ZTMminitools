@@ -104,9 +104,18 @@ internal sealed class NavexDriver : IRouteDriver
 
 	public bool Start(Vector3 destination, bool fly)
 	{
-		_plan = Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To")
-			.InvokeFunc(destination, fly ? 0 : 1, 0.1f);
-		return _plan != 0;
+		try
+		{
+			_plan = Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To")
+				.InvokeFunc(destination, fly ? 0 : 1, 0.1f);
+			return _plan != 0;
+		}
+		catch (Exception ex)
+		{
+			_plan = 0;
+			try { Service.Log?.Debug("[DDH/Nav] Navex start IPC unavailable; falling back: " + ex.Message); } catch { }
+			return false;
+		}
 	}
 
 	internal static RouteState Interpret(int state) => state switch
@@ -120,24 +129,39 @@ internal sealed class NavexDriver : IRouteDriver
 	public RouteState Poll(out int remaining)
 	{
 		remaining = 0;
-		var current = Current();
-		if (current != 0 && current != _plan) return RouteState.Idle;
-		var info = Api.GetIpcSubscriber<ulong, PlanInfo>("Navex.Plan.GetInfo").InvokeFunc(_plan);
-		var state = Interpret(info.State);
-		if (current == 0 && state != RouteState.Failed) return RouteState.Idle;
-		remaining = info.Total - info.Step;
-		return state;
+		try
+		{
+			var current = Current();
+			if (current != 0 && current != _plan) return RouteState.Idle;
+			var info = Api.GetIpcSubscriber<ulong, PlanInfo>("Navex.Plan.GetInfo").InvokeFunc(_plan);
+			var state = Interpret(info.State);
+			if (current == 0 && state != RouteState.Failed) return RouteState.Idle;
+			remaining = info.Total - info.Step;
+			return state;
+		}
+		catch (Exception ex)
+		{
+			try { Service.Log?.Debug("[DDH/Nav] Navex poll IPC unavailable; treating route as idle: " + ex.Message); } catch { }
+			return RouteState.Idle;
+		}
 	}
 
 	public bool Stop()
 	{
-		// Release only our plan. Unlike a global stop this cannot interrupt another plugin's route.
-		if (_plan != 0 && Current() == _plan)
+		try
 		{
-			var release = Api.GetIpcSubscriber<ulong, object>("Navex.Plan.Release");
-			if (release.HasAction) release.InvokeAction(_plan);
-			else Api.GetIpcSubscriber<ulong, bool>("Navex.Plan.Cancel").InvokeFunc(_plan);
-			if (Current() == _plan) return false;
+			// Release only our plan. Unlike a global stop this cannot interrupt another plugin's route.
+			if (_plan != 0 && Current() == _plan)
+			{
+				var release = Api.GetIpcSubscriber<ulong, object>("Navex.Plan.Release");
+				if (release.HasAction) release.InvokeAction(_plan);
+				else Api.GetIpcSubscriber<ulong, bool>("Navex.Plan.Cancel").InvokeFunc(_plan);
+				if (Current() == _plan) return false;
+			}
+		}
+		catch (Exception ex)
+		{
+			try { Service.Log?.Debug("[DDH/Nav] Navex stop IPC unavailable; clearing local plan: " + ex.Message); } catch { }
 		}
 		_plan = 0;
 		return true;
@@ -145,9 +169,17 @@ internal sealed class NavexDriver : IRouteDriver
 
 	internal Vector3? Nearest(Vector3 point)
 	{
-		if (!Ready) return null;
-		return Api.GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint")
-			.InvokeFunc(point, new Vector3(0.25f, 4f, 0.25f));
+		try
+		{
+			if (!Ready) return null;
+			return Api.GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint")
+				.InvokeFunc(point, new Vector3(0.25f, 4f, 0.25f));
+		}
+		catch (Exception ex)
+		{
+			try { Service.Log?.Debug("[DDH/Nav] Navex ground query unavailable: " + ex.Message); } catch { }
+			return null;
+		}
 	}
 }
 

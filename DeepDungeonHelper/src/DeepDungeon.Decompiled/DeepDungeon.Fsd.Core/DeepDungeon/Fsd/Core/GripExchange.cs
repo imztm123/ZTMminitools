@@ -17,7 +17,10 @@ public readonly record struct GripVendor(uint NpcId, int MenuIndex, uint ItemId,
 		_ => null
 	};
 
-	private static string Normalize(string text) => string.Concat(text.Where(c =>
+	private static string Normalize(string text) => string.Concat(text
+        .Replace("製作", "制作").Replace("確定", "确定").Replace("嗎", "吗").Replace("正統", "正统")
+        .Replace("裝備", "装备").Replace("強化", "强化").Replace("減少", "减少").Replace("會", "会")
+        .Replace("・", "·").Where(c =>
 		!char.IsWhiteSpace(c) && c is not ('“' or '”' or '「' or '」' or '『' or '』' or '《' or '》' or '"')));
 
 	// The client language, not the DDH display language, determines the actual dialogue.
@@ -33,7 +36,7 @@ public readonly record struct GripVendor(uint NpcId, int MenuIndex, uint ItemId,
 	public bool MatchesMenu(IReadOnlyList<string> labels, bool english = false)
 	{
 		if (english && EnglishAction == null) return false;
-		string expected = english ? Normalize(EnglishAction + ".") : "制作" + Name;
+		string expected = english ? Normalize(EnglishAction + ".") : "制作" + Normalize(Name);
 		return MenuIndex < labels.Count && Normalize(labels[MenuIndex]) == expected
 			&& labels.Count(label => Normalize(label) == expected) == 1;
 	}
@@ -48,7 +51,7 @@ public readonly record struct GripVendor(uint NpcId, int MenuIndex, uint ItemId,
 		}
 		// National client CtsDdd1..4Reward. Check the item AND the exact cost.
 		string text = Normalize(prompt).Replace("(", "（").Replace(")", "）").Replace("?", "？");
-		return text.TrimEnd('。') == $"确定要制作{Name}吗？※聚魔装备（武器·盾）和聚魔装备（防具）的强化值都会减少10";
+		return text.TrimEnd('。') == $"确定要制作{Normalize(Name)}吗？※聚魔装备（武器·盾）和聚魔装备（防具）的强化值都会减少10";
 	}
 }
 
@@ -73,6 +76,10 @@ public sealed class GripBatch(GripLevels start, int reserve, int initialCount)
 	public int Received { get; private set; }
 	public int ExpectedCount => initialCount + Received;
 	public bool Pending { get; private set; }
+	// The client can complete a validated menu selection before DDH sees Yes/No.
+	// Each successful menu dispatch can account for at most one such receipt.
+	private bool _menuSelected;
+	public void RecordMenuSelection() => _menuSelected = true;
 	public int Remaining(int currentReserve) => Levels.Available(Math.Max(reserve, currentReserve));
 
 	// All four grip items stack to 999 on the CN client.
@@ -86,10 +93,12 @@ public sealed class GripBatch(GripLevels start, int reserve, int initialCount)
 		return true;
 	}
 
-	public GripReceipt ObserveCount(int inventory)
+	public GripReceipt ObserveCount(int inventory, bool vendorClosed = false)
 	{
 		if (inventory == ExpectedCount) return GripReceipt.Waiting;
-		if (!Pending || inventory != ExpectedCount + 1) return GripReceipt.Unexpected;
+		if (inventory != ExpectedCount + 1 || (!Pending && !(_menuSelected && vendorClosed && Remaining(reserve) > 0)))
+			return GripReceipt.Unexpected;
+		_menuSelected = false;
 		Received++;
 		Pending = false;
 		return GripReceipt.Received;

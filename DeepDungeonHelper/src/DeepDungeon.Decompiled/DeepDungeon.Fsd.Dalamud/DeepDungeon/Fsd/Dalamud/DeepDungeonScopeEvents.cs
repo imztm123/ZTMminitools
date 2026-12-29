@@ -29,7 +29,7 @@ internal sealed class ClientStateScopeEvents : IDeepDungeonScopeEvents, IDisposa
 		{
 			return;
 		}
-		Service.ClientState.TerritoryChanged += OnTerritoryChanged;
+		ClientStateEventCompat.SubscribeTerritoryChanged(Service.ClientState, OnTerritoryChanged);
 		Service.ClientState.Login += OnLogin;
 		Service.ClientState.Logout += OnLogout;
 		_bound = true;
@@ -76,6 +76,8 @@ internal sealed class ClientStateScopeEvents : IDeepDungeonScopeEvents, IDisposa
 		_territoryChanged?.Invoke(territoryId);
 	}
 
+	private void OnTerritoryChangedApi13(ushort territoryId) => OnTerritoryChanged(territoryId);
+
 	private void OnLogin()
 	{
 		_login?.Invoke();
@@ -95,7 +97,7 @@ internal sealed class ClientStateScopeEvents : IDeepDungeonScopeEvents, IDisposa
 		_disposed = true;
 		if (_bound)
 		{
-			Service.ClientState.TerritoryChanged -= OnTerritoryChanged;
+			ClientStateEventCompat.UnsubscribeTerritoryChanged(Service.ClientState, OnTerritoryChanged);
 			Service.ClientState.Login -= OnLogin;
 			Service.ClientState.Logout -= OnLogout;
 			_bound = false;

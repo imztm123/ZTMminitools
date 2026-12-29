@@ -251,17 +251,18 @@
     <Reference Include="DeepDungeon.MechanicRuntime">
       <HintPath>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</HintPath>
     </Reference>
-    <Reference Include="OmenTools">
+    <Reference Include="OmenTools" Condition="'$(DDHRegion)' != 'TW'">
       <HintPath>$(DDHLib)\OmenTools.dll</HintPath>
     </Reference>
-    <Reference Include="FFXIVClientStructs.Expansion">
+    <Reference Include="FFXIVClientStructs.Expansion" Condition="'$(DDHRegion)' != 'TW'">
       <HintPath>$(DDHLib)\FFXIVClientStructs.Expansion.dll</HintPath>
     </Reference>
     <Reference Include="GuerrillaNtp">
       <HintPath>$(DDHLib)\GuerrillaNtp.dll</HintPath>
     </Reference>
     <Reference Include="TerraFX.Interop.Windows">
-      <HintPath>$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath Condition="'$(DDHRegion)' == 'TW'">$(DalamudLibPath)\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath Condition="'$(DDHRegion)' != 'TW'">$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
     </Reference>
     <Reference Include="TinyPinyin">
       <HintPath>$(DDHLib)\TinyPinyin.dll</HintPath>
@@ -284,5 +285,12 @@
     <Reference Include="InteropGenerator.Runtime">
       <HintPath>$(DalamudLibPath)\InteropGenerator.Runtime.dll</HintPath>
     </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(DDHRegion)' == 'TW'">
+    <Compile Include="..\Compat\Api13\**\*.cs" Link="Compat\Api13\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Remove="DeepDungeon\Fsd\Dalamud\Runtime\Helpers\NativeDeepDungeonLogMessageSource.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DDHRegion)' != 'TW'">
+    <Compile Include="..\Compat\Api15\**\*.cs" Link="Compat\Api15\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

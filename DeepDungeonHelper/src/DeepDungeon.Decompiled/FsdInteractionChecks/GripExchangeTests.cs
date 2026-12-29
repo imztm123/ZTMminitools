@@ -72,6 +72,51 @@ public class GripExchangeTests
 	}
 
 	[Fact]
+	public void PotdEarlyReceiptUsesOneBudgetUnitAndContinuesUntilReserve()
+	{
+		var batch = new GripBatch(new(99, 99), 10, 137);
+		for (int i = 0; i < 8; i++)
+		{
+			batch.RecordMenuSelection();
+			Assert.Equal(GripReceipt.Waiting, batch.ObserveCount(137 + i, vendorClosed: true));
+			Assert.Equal(GripReceipt.Received, batch.ObserveCount(138 + i, vendorClosed: true));
+			Assert.Equal(GripReceipt.Waiting, batch.ObserveCount(138 + i, vendorClosed: true));
+			Assert.Equal(i + 1, batch.Received);
+			Assert.Equal(7 - i, batch.Remaining(10));
+			Assert.False(batch.Pending);
+		}
+		Assert.Equal(new GripLevels(19,19), batch.Levels);
+		Assert.False(batch.BeginConfirmation(10, 145));
+	}
+
+	[Fact]
+	public void EarlyReceiptRequiresOneVerifiedMenuCloseAndExactlyOneItem()
+	{
+		var batch = new GripBatch(new(99,99), 10, 137);
+		Assert.Equal(GripReceipt.Unexpected, batch.ObserveCount(138, vendorClosed: true));
+		batch.RecordMenuSelection();
+		Assert.Equal(GripReceipt.Unexpected, batch.ObserveCount(138, vendorClosed: false));
+		Assert.Equal(GripReceipt.Unexpected, batch.ObserveCount(139, vendorClosed: true));
+		Assert.Equal(GripReceipt.Unexpected, batch.ObserveCount(136, vendorClosed: true));
+		Assert.Equal(0, batch.Received);
+		Assert.Equal(GripReceipt.Received, batch.ObserveCount(138, vendorClosed: true));
+		Assert.Equal(GripReceipt.Unexpected, batch.ObserveCount(139, vendorClosed: true));
+		Assert.Equal(0, batch.Remaining(80));
+		Assert.Equal(1, batch.Received);
+	}
+
+	[Fact]
+	public void NormalReceiptConsumesTheSameMenuSelection()
+	{
+		var batch = new GripBatch(new(99, 99), 10, 137);
+		batch.RecordMenuSelection();
+		Assert.True(batch.BeginConfirmation(10, 137));
+		Assert.Equal(GripReceipt.Received, batch.ObserveCount(138));
+		Assert.Equal(GripReceipt.Unexpected, batch.ObserveCount(139, vendorClosed: true));
+		Assert.Equal(1, batch.Received);
+	}
+
+	[Fact]
 	public void UnrelatedInventoryChangesCannotConfirm()
 	{
 		var batch = new GripBatch(new(60,60), 50, 2);

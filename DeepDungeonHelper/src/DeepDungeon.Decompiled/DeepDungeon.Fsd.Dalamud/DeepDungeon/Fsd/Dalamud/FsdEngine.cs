@@ -183,6 +183,10 @@ internal partial class FsdEngine : IDisposable
 
 	private readonly NativeDeepDungeonLogMessageSource _logMessageSource;
 
+	internal NativeDeepDungeonLogMessageSource LogMessageSource => _logMessageSource;
+
+	internal IEncounterSource EncounterSource => _encounters;
+
 	private readonly FsdRotationController _rotationControl;
 
 	private readonly FsdCameraController _camera = new FsdCameraController();
@@ -298,7 +302,19 @@ internal partial class FsdEngine : IDisposable
 	private static readonly string[] HoardFloorsetLabelsZh = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
 	private static readonly string[] HoardFloorsetLabelsEn = new string[3] { "Floors 21–30", "Floors 31–40", "Floors 71–80" };
 
-	private static string[] FarmingDungeonLabels => L10n.Labels(FarmingDungeonLabelsZh, FarmingDungeonLabelsEn);
+	private static string PtUnavailable => L10n.Text("当前客户端无法确认朝圣交错路数据，请选择其他迷宫。", "Pilgrim’s Traverse data unavailable. Select another dungeon.");
+	private static string[] FarmingDungeonLabels => DungeonLabelsFor(PilgrimsTraverseAvailability.IsAvailable);
+	private static string[] DungeonLabelsFor(bool includePt) => includePt
+		? L10n.Labels(FarmingDungeonLabelsZh, FarmingDungeonLabelsEn)
+		: L10n.Labels(FarmingDungeonLabelsWithoutPtZh, FarmingDungeonLabelsWithoutPtEn);
+
+	private static uint[] FarmingDungeonIds => PilgrimsTraverseAvailability.IsAvailable
+		? new uint[4] { 4u, 1u, 2u, 3u }
+		: new uint[3] { 1u, 2u, 3u };
+
+	private static readonly string[] FarmingDungeonLabelsWithoutPtZh = new string[3] { "死者宫殿", "天之御柱", "正统优雷卡" };
+
+	private static readonly string[] FarmingDungeonLabelsWithoutPtEn = new string[3] { "Palace of the Dead", "Heaven-on-High", "Eureka Orthos" };
 	private static readonly string[] FarmingDungeonLabelsZh = new string[4] { "朝圣交错路", "死者宫殿", "天之御柱", "正统优雷卡" };
 	private static readonly string[] FarmingDungeonLabelsEn = new string[4] { "Pilgrim's Traverse", "Palace of the Dead", "Heaven-on-High", "Eureka Orthos" };
 
@@ -455,6 +471,15 @@ internal partial class FsdEngine : IDisposable
 
 	public object StartPilgrimsTraverseFsd(int startFloor, int targetLoops, bool infinite, string? confirmation, string? leaveModeOverride = null)
 	{
+		if (!PilgrimsTraverseAvailability.IsAvailable)
+		{
+			return new
+			{
+				ok = false,
+				error = PtUnavailable,
+				snapshot = GetMobPilotSnapshot()
+			};
+		}
 		if (!string.Equals(confirmation, "start-pt-ddh", StringComparison.Ordinal))
 		{
 			return new
@@ -617,6 +642,18 @@ internal partial class FsdEngine : IDisposable
 
 	public object GetPilgrimsTraverseFsdPreflight(int startFloor)
 	{
+		if (!PilgrimsTraverseAvailability.IsAvailable)
+		{
+			return new
+			{
+				ok = false,
+				ready = false,
+				startFloor = startFloor,
+				blockers = new string[1] { PtUnavailable },
+				warnings = Array.Empty<string>(),
+				snapshot = GetMobPilotSnapshot()
+			};
+		}
 		List<string> list = new List<string>();
 		List<string> list2 = new List<string>();
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
@@ -779,6 +816,15 @@ internal partial class FsdEngine : IDisposable
 
 	public object StartPilgrimsTraverseDeleteSaveSlot(int slotNumber, string? confirmation)
 	{
+		if (!PilgrimsTraverseAvailability.IsAvailable)
+		{
+			return new
+			{
+				ok = false,
+				error = PtUnavailable,
+				snapshot = GetMobPilotSnapshot()
+			};
+		}
 		if (!string.Equals(confirmation, "delete-pt-save-slot", StringComparison.Ordinal))
 		{
 			return new
@@ -1437,7 +1483,7 @@ internal partial class FsdEngine : IDisposable
 		_spinBossMovementFactory = spinBossMovementFactory;
 		_stateObserver = stateObserver;
 		_logMessageSource = new NativeDeepDungeonLogMessageSource(Service.GameInteropProvider);
-		Service.Chat.ChatMessage += ObserveTrap;
+		ChatEvents.Message += ObserveTrap;
 	}
 
 	private void EnsureGeneralAssists()
@@ -1463,7 +1509,7 @@ internal partial class FsdEngine : IDisposable
 	public void Initialize()
 	{
 		EnsureGeneralAssists();
-		Service.ClientState.TerritoryChanged += OnTerritoryChanged;
+		ClientStateEventCompat.SubscribeTerritoryChanged(Service.ClientState, OnTerritoryChanged);
 		try
 		{
 			_fsfScenarioIndex = GetEffectiveScenarioIndex();
@@ -1482,7 +1528,9 @@ internal partial class FsdEngine : IDisposable
 
 	private int GetEffectiveScenarioIndex()
 	{
-		int necromancerFsdScenarioIndex = _configuration.NecromancerFsdScenarioIndex;
+        // Do not migrate or overwrite a user's selection while game data is unavailable.
+        if (_configuration.Farming.DungeonId == 4 && !PilgrimsTraverseAvailability.IsAvailable) return 1;
+        int necromancerFsdScenarioIndex = _configuration.NecromancerFsdScenarioIndex;
 		if ((necromancerFsdScenarioIndex == 4 || necromancerFsdScenarioIndex == 5) && _configuration.Farming.Mode != FarmingMode.SpeedLeveling && _configuration.Farming.Mode != FarmingMode.Hoard && _configuration.Farming.Mode != FarmingMode.HoardDiscovery && _configuration.Farming.Mode != FarmingMode.Aetherpool)
 		{
 			_configuration.Farming.DungeonId = ((_configuration.NecromancerFsdScenarioIndex == 4) ? 1u : 2u);
@@ -1493,7 +1541,7 @@ internal partial class FsdEngine : IDisposable
 		uint dungeonId = _configuration.Farming.DungeonId;
 		if (dungeonId != 1 && dungeonId != 2 && dungeonId != 3 && dungeonId != 4)
 		{
-			_configuration.Farming.DungeonId = 4u;
+			_configuration.Farming.DungeonId = PilgrimsTraverseAvailability.IsAvailable ? 4u : 1u;
 		}
 		if (EurekaOrthosPolicy.IsEurekaOrthos(_configuration.Farming.DungeonId))
 		{
@@ -1519,6 +1567,8 @@ internal partial class FsdEngine : IDisposable
 			Service.Log.Error($"[FsdEngine] Error in OnTerritoryChanged: {value}");
 		}
 	}
+
+	private void OnTerritoryChangedApi13(ushort territoryId) => OnTerritoryChanged(territoryId);
 
 	private void CheckDeepDungeonState()
 	{
@@ -1659,6 +1709,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		_recoveryDispatchedThisFrame = recoveryDispatched;
 		RefreshDeepDungeonStateSnapshot();
+		TwRuntimeProbe.ObserveFrame(_currentInDeepDungeon, (ushort)Service.ClientState.TerritoryType);
 		_scopeService?.Update(in _currentDeepDungeonState);
         _configuration.SelectMovementScope(_currentDeepDungeonState.IsValid ? _currentDeepDungeonState.DungeonId : 0,
             BossKiteSpeedPauseBridge.OrthosGuard(in _currentDeepDungeonState, Service.Condition[ConditionFlag.InCombat],
@@ -1960,7 +2011,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
-		Service.Chat.ChatMessage -= ObserveTrap;
+			ChatEvents.Message -= ObserveTrap;
 		VNav.Reset();
 		Utilities.DirectMovementController.StopOffsetSyncPulse();
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
@@ -1971,7 +2022,7 @@ internal partial class FsdEngine : IDisposable
 		DisposeNotifications();
 		FloorMapSource.Live?.Dispose();
 		_rotationControl.Reset();
-		Service.ClientState.TerritoryChanged -= OnTerritoryChanged;
+		ClientStateEventCompat.UnsubscribeTerritoryChanged(Service.ClientState, OnTerritoryChanged);
 		ResetRoomPresentation();
 		_detailedMapCatalogManager.ReleaseRunSnapshot();
 		_detailedMapCatalogManager.Dispose();
@@ -2098,6 +2149,7 @@ internal partial class FsdEngine : IDisposable
 	{
 		FarmingSettings farming = _configuration.Farming;
 		uint dungeonId = farming.DungeonId;
+		if (dungeonId == 4 && !PilgrimsTraverseAvailability.IsAvailable) return new FsdControlResult(false, PtUnavailable);
 		uint num = ((dungeonId == 1 || dungeonId == 2 || EurekaOrthosPolicy.IsEurekaOrthos(dungeonId)) ? farming.DungeonId : 4u);
 		if (request.Scenario == FsdStartScenario.ControlledSurvey)
 		{
@@ -2134,7 +2186,9 @@ internal partial class FsdEngine : IDisposable
 	public bool TryStartFarming(FsdFarmingRequest request, out string error)
 	{
 		var (farmingMode2, saveUse2, num4, num5, infinite, farmingTargets2, fsdStartRequest2, num6) = request;
-		FixedPartyOptions fixedParty = request.FixedParty;
+		TraceTwDetection($"start mode={farmingMode2} dungeon={num6} party={request.FixedParty.Enabled}", true);
+		if (num6 == 4 && !PilgrimsTraverseAvailability.IsAvailable) { error = PtUnavailable; return false; }
+        FixedPartyOptions fixedParty = request.FixedParty;
 		if (fixedParty.Enabled && (farmingMode2 is not (FarmingMode.SpeedLeveling or FarmingMode.DeepProgression or FarmingMode.Hoard) || !Enum.IsDefined(fixedParty.Role)))
 		{
 			error = L10n.Text("固定队模式或职责不正确。", "Invalid party mode or role.");
@@ -2895,6 +2949,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			return new FsdControlResult(Ok: false, _checkpointIssue?.Message ?? L10n.Text("没有暂停中的登顶任务。", "No paused climb."));
 		}
+		if (checkpoint.Plan.DungeonId == 4 && !PilgrimsTraverseAvailability.IsAvailable) return new FsdControlResult(false, PtUnavailable);
 		if (!EurekaOrthosPolicy.AllowsProgressionPause(checkpoint.Plan.DungeonId))
 		{
 			return new FsdControlResult(Ok: false, L10n.Text("目前地宫暂不开放暂停档案持久化与恢复。", "Persistent pauses and resume unavailable here."));
@@ -3560,24 +3615,31 @@ internal partial class FsdEngine : IDisposable
 
 	private void RecordRotationControl(FsdRotationControlEvent control)
 	{
-		IExposedPlugin exposedPlugin = Service.PluginInterface.InstalledPlugins.FirstOrDefault((IExposedPlugin plugin) => MatchesRotationProvider(control.Provider, plugin.InternalName));
-		_ddHost?.FloorController.RecordReplayEvent("rotation-control", new
+		try
 		{
-			provider = control.Provider.ToString(),
-			Enabled = control.Enabled,
-			before = control.Before.ToString(),
-			after = control.After.ToString(),
-			Accepted = control.Accepted,
-			Reason = control.Reason,
-			DungeonId = control.DungeonId,
-			Floor = control.Floor,
-			plugin = exposedPlugin?.InternalName,
-			version = exposedPlugin?.Version.ToString(),
-			playerAvailable = (Service.LocalPlayer != null),
-			job = Service.LocalPlayer?.ClassJob.RowId,
-			inCombat = Service.Condition[ConditionFlag.InCombat],
-			state = _currentDeepDungeonState
-		});
+			IExposedPlugin exposedPlugin = Service.PluginInterface.InstalledPlugins.FirstOrDefault((IExposedPlugin plugin) => MatchesRotationProvider(control.Provider, plugin.InternalName));
+			_ddHost?.FloorController.RecordReplayEvent("rotation-control", new
+			{
+				provider = control.Provider.ToString(),
+				Enabled = control.Enabled,
+				before = control.Before.ToString(),
+				after = control.After.ToString(),
+				Accepted = control.Accepted,
+				Reason = control.Reason,
+				DungeonId = control.DungeonId,
+				Floor = control.Floor,
+				plugin = exposedPlugin?.InternalName,
+				version = exposedPlugin?.Version.ToString(),
+				playerAvailable = (Service.LocalPlayer != null),
+				job = Service.LocalPlayer?.ClassJob.RowId,
+				inCombat = Service.Condition[ConditionFlag.InCombat],
+				state = _currentDeepDungeonState
+			});
+		}
+		catch (Exception ex)
+		{
+			try { Service.Log?.Debug("[FSD.Rotation] replay/plugin metadata unavailable: " + ex.Message); } catch { }
+		}
 	}
 
 	private bool IsRotationProviderLoaded(FsdRotationProvider provider)
@@ -4458,7 +4520,7 @@ internal partial class FsdEngine : IDisposable
 			7u => L10n.Text("敌人变化", "Alteration"),
 			8u => L10n.Text("解咒", "Purity"),
 			9u => L10n.Text("运气", "Fortune"),
-			10u => L10n.Text("变形", "Witching"),
+			10u => L10n.Text("魔陶器：形态变化", "Pomander of Witching"),
 			11u => L10n.Text("解除", "Serenity"),
 			12u => L10n.Text("愤怒", "Rage"),
 			13u => L10n.Text("梦魔", "Lust"),
@@ -4480,7 +4542,7 @@ internal partial class FsdEngine : IDisposable
 			29u => L10n.Text("敌人变化原型魔陶器", "Protomander of Alteration"),
 			30u => L10n.Text("解咒原型魔陶器", "Protomander of Purity"),
 			31u => L10n.Text("运气原型魔陶器", "Protomander of Fortune"),
-			32u => L10n.Text("变形原型魔陶器", "Protomander of Witching"),
+			32u => L10n.Text("魔科学器：形态变化", "Protomander of Witching"),
 			33u => L10n.Text("解除原型魔陶器", "Protomander of Serenity"),
 			34u => L10n.Text("感知宝藏原型魔陶器", "Protomander of Intuition"),
 			35u => L10n.Text("重生原型魔陶器", "Protomander of Raising"),

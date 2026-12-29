@@ -37,6 +37,9 @@ internal sealed class ExitPassageOp : FloorOperation
 
 	private float _partyWaitSeconds;
 	private ushort? _lampState;
+	private uint? _lampBaseId;
+	internal object WaitEvidence => new { baseId = _lampBaseId, actorId = _actorId, state = _lampState,
+		partyWait = _partyWaitSeconds, waiting = WaitingForParty, waitingForLamp = WaitingForLamp };
 	private bool _waitingForLamp;
 
 	internal bool WaitingForParty { get; private set; }
@@ -61,7 +64,7 @@ internal sealed class ExitPassageOp : FloorOperation
 
 	internal override string Describe()
 	{
-		return $"room={_passageRoom} ph={_stage} nav={_nav.Attempts}/{_nav.MaxAttempts} dest={_nav.Destination} wait={_transitionWaitSeconds:0.0} unobserved={_unobservedSeconds:0.0} pushed={_pushCompleted} partyWait={_partyWaitSeconds:0.0} waiting={WaitingForParty} actor={_actorId} state={_lampState} pendingLamp={_waitingForLamp} replans={_movement.Replans}";
+		return $"room={_passageRoom} ph={_stage} nav={_nav.Attempts}/{_nav.MaxAttempts} dest={_nav.Destination} wait={_transitionWaitSeconds:0.0} unobserved={_unobservedSeconds:0.0} pushed={_pushCompleted} partyWait={_partyWaitSeconds:0.0} waiting={WaitingForParty} baseId={_lampBaseId} actor={_actorId} state={_lampState} pendingLamp={_waitingForLamp} replans={_movement.Replans}";
 	}
 
 	internal ExitPassageOp(Vector3 passageDestination, int floor, int passageRoom, Func<Vector3?> repositionAnchor, Func<Vector3?> passageTarget, Func<Vector3?> passageActorTarget, ulong actorId)
@@ -86,6 +89,7 @@ internal sealed class ExitPassageOp : FloorOperation
 		Vector3 vector = _walkingTarget() ?? _initialTarget;
 		bool party = FixedPartyRuntimeBridge.TeamSize > 1;
 		_lampState = null;
+		_lampBaseId = null;
 		_waitingForLamp = false;
 		Vector3? vector2 = _actorTarget();
 		if (_actorId != 0L)
@@ -101,6 +105,7 @@ internal sealed class ExitPassageOp : FloorOperation
 						continue;
 					}
 					_lampState = passageActor.SharedTimelineState;
+					_lampBaseId = passageActor.BaseId;
 					// A Palace lamp is a valid destination while the party is
 					// fighting (16). Start the transfer clock only once ready (4).
 					_waitingForLamp = party && passageActor.BaseId == 2007188 && _lampState != 4;
@@ -110,6 +115,20 @@ internal sealed class ExitPassageOp : FloorOperation
 						Failure = FailureKind.PassageRemoved;
 						return OpStatus.Failed;
 					}
+					if (party && facts.PassageOpen && NativePassageAvailability.IsPendingLamp(passageActor.BaseId, passageActor.SharedTimelineState))
+					{
+						// Keep the operation, but never press into a state-16 lantern or accrue transfer time.
+						_waitingForLamp = WaitingForParty = true;
+						_stage = Stage.Approach;
+						_transitionWaitSeconds = _unobservedSeconds = 0;
+						_evidenceWhenUnobserved = null;
+						_pushCompleted = false;
+						if (!facts.InCombat && !facts.PlayerDead) _partyWaitSeconds += authority.HeldDt;
+						if (_partyWaitSeconds >= 180f)
+							PartyProblem = "等待灯笼就绪已超过 3 分钟，出口仍暂时不可用，请检查队伍和传送点状态。";
+						Claim = MoveClaim.Hold(Priority);
+						return OpStatus.Running;
+					}
 					if (!NativePassageAvailability.IsAvailable(passageActor.BaseId, passageActor.SharedTimelineState))
 					{
 						vector2 = null;
@@ -117,6 +136,19 @@ internal sealed class ExitPassageOp : FloorOperation
 					break;
 				}
 			}
+		}
+		if (party && facts.PassageOpen && _actorId != 0 && !vector2.HasValue)
+		{
+			// The driver normally chooses another goal after the observation window.
+			// Never push toward stale coordinates if the object table stops refreshing.
+			_stage = Stage.Approach;
+			_waitingForLamp = WaitingForParty = true;
+			_transitionWaitSeconds = 0;
+			_pushCompleted = false;
+			if (!facts.InCombat && !facts.PlayerDead) _unobservedSeconds += authority.HeldDt;
+			if (_unobservedSeconds >= 60f) PartyProblem = "出口物件已消失，等待重新观测超过 60 秒，请检查传送点。";
+			Claim = MoveClaim.Hold(Priority);
+			return OpStatus.Running;
 		}
 		Vector3 center = vector2 ?? vector;
 		bool near = new NavigationRange(3.5f).Contains(facts.PlayerPosition, center);
@@ -144,6 +176,7 @@ internal sealed class ExitPassageOp : FloorOperation
 			if (_stage == Stage.PushThrough) _stage = Stage.Approach;
 			if (_partyWaitSeconds >= 180f)
 			{
+				WaitingForParty = true;
 				PartyProblem = _waitingForLamp
 					? "传送点等待超时，请检查队伍战斗状态和灯笼是否就绪。"
 					: "等待队友集合已超过 3 分钟，请检查队友位置和战斗状态。";

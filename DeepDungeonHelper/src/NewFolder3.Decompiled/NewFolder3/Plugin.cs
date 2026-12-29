@@ -211,6 +211,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			FixedPartyOffsetBridge.Register(yAxisController.AcquireTemporaryOffsetLease, yAxisController.ReleaseTemporaryZeroOffsetLease);
 			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset, ProductIdentity.ReleaseDate, _configuration.Notifications, () => _configuration.SaveNotifications());
 			_application = application;
+			application.WriteTwStartupDiagnostics(pluginLog, gameData);
 			_window = new FsdWindow(_application, _yAxis, () => _windowCoordinator?.ToggleFromMain());
 			_miniWindow = new FsdMiniWindow(_application, () => _windowCoordinator?.ToggleFromMini());
 			_windowCoordinator = new FsdWindowModeCoordinator(new WindowOpenState(_window), new WindowOpenState(_miniWindow));

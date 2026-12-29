@@ -737,7 +737,7 @@ internal sealed class AutoSprintController : IDisposable
 			}
 			snapshot = *detail;
 			snapshotCaptured = true;
-			manager->SetCooldown(ActionType.Action, SprintActionId, 0f, 0f);
+			// API13 has no ActionManager.SetCooldown entry point; clear the recast detail directly below.
 			detail->IsActive = false;
 			detail->Elapsed = 0f;
 			detail->Total = 0f;

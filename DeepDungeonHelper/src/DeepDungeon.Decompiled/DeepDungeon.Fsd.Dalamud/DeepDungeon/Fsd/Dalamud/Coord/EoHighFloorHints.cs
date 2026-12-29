@@ -10,7 +10,11 @@ internal static class EoHighFloorHints
     private static readonly ArenaBoundsSquare Wide = new(50f, allowObstacleMap:true);
 
     internal static bool Applies(ushort zone, uint dungeon, int floor, bool boss) =>
-        zone == 1108 && dungeon == 3 && floor is >= 91 and <= 98 && !boss;
+        dungeon == 3 && !boss && (zone == 1108 && floor is >= 91 and <= 98 ||
+                                  zone == 1107 && floor is >= 86 and <= 89);
+
+    internal static bool AllowCast(ushort zone, uint nameId, uint action) =>
+        zone == 1107 ? nameId == 12220 && action == 32772 : zone == 1108 && action != 32772;
 
     internal static bool Inject(AIHints hints, WorldState world)
     {
@@ -20,6 +24,7 @@ internal static class EoHighFloorHints
             if (a.Type is not (ActorType.Enemy or ActorType.Helper) || a.IsAlly ||
                 a.CastInfo is not { EventHappened:false } cast || !cast.IsSpell() ||
                 cast.NPCRemainingTime <= 0 || (a.IsDead && cast.Action.ID != 32874)) continue;
+            if (!AllowCast(world.CurrentZone, a.NameID, cast.Action.ID)) continue;
             wide |= Add(hints, a.InstanceID, cast.Action.ID, a.Position, cast.LocXZ,
                 cast.Rotation, world.FutureTime(cast.NPCRemainingTime));
         }
@@ -29,6 +34,7 @@ internal static class EoHighFloorHints
 
     internal static ShapeDistance? Shape(uint action, WPos origin, Angle rotation) => action switch
     {
+        32772 => new SDCircle(origin,22), // Orthos Wraith: 20m Scream plus tracking buffer
         32878 => new SDCircle(origin,30),
         32877 or 32874 => new SDCircle(origin,10),
         32876 => new SDDonut(origin,8,40),
@@ -75,7 +81,7 @@ internal static class EoHighFloorHints
             }
         }
         hints.AddForbiddenZone(shape,activation,source,singleImpact:true);
-        return action is 32878 or 32895;
+        return action is 32772 or 32878 or 32895;
     }
 
     private static bool NativeMatch(ShapeDistance existing,WPos at,ShapeDistance expected,WPos origin)

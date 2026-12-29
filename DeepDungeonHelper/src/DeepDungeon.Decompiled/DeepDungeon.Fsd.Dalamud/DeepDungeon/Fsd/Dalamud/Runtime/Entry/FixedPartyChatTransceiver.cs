@@ -34,7 +34,7 @@ internal sealed class FixedPartyChatTransceiver : IDisposable
 	{
 		_onContentMessage = onMessage;
 		_onMessage = (sender, kind) => onMessage(sender, kind, 0uL);
-		Service.Chat.ChatMessage += OnChatMessage;
+		ChatEvents.Message += OnChatMessage;
 	}
 
 	public bool SendReady(DateTime now, ulong contentId = 0uL)
@@ -156,7 +156,7 @@ internal sealed class FixedPartyChatTransceiver : IDisposable
 		if (!_disposed)
 		{
 			_disposed = true;
-			Service.Chat.ChatMessage -= OnChatMessage;
+			ChatEvents.Message -= OnChatMessage;
 		}
 	}
 }

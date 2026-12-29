@@ -13,7 +13,11 @@ public sealed class FsdSettings : MovementOptions
 	public bool UseEnglishUi { get; set; }
 #endif
 
+#if DDH_TW
+	public bool UseTraditionalChineseUi { get; set; } = true;
+#else
 	public bool UseTraditionalChineseUi { get; set; }
+#endif
 
 	public string UiThemeId { get; set; } = "starlight-gold";
 

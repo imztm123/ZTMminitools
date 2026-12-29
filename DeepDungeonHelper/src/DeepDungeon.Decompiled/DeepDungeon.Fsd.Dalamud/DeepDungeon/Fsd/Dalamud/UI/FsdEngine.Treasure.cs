@@ -117,6 +117,10 @@ internal partial class FsdEngine
 			_configuration.Save();
 		}
 		if (!enabled) return;
+		ImGui.TextWrapped(L10n.Traditional
+			? "請關閉 YesAlready 外掛，以免自動確認兌換指令，導致聚魔柄到帳偵測異常。"
+			: L10n.Text("请关闭 YesAlready 插件，以免自动确认兑换指令，导致聚魔柄到账检测异常。",
+				"Disable YesAlready. Automatic confirmation can interfere with grip exchange verification."));
 		int reserve = _configuration.GripReserve;
 		ImGui.SetNextItemWidth(Em * 10);
 		if (ImGui.InputInt(L10n.Text("保留强化等级##gripReserve", "Keep at least##gripReserve"), ref reserve))

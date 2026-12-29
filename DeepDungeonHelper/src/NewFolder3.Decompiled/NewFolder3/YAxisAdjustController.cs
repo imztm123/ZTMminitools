@@ -29,7 +29,7 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private readonly IPluginLog _log;
 
-	private Hook<ZoneClient.Delegates.SendPacket>? _hook;
+	private Hook<ZoneSendPacketDelegate>? _hook;
 
 	private const double TemporaryZeroOffsetTimeoutSeconds = 7.0;
 
@@ -61,7 +61,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		get
 		{
-			Hook<ZoneClient.Delegates.SendPacket> hook = _hook;
+		Hook<ZoneSendPacketDelegate> hook = _hook;
 			return !_groundTeamJob && hook != null && hook.IsEnabled
 				? TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, true)
 				: 0f;
@@ -210,7 +210,7 @@ internal sealed class YAxisAdjustController : IDisposable
 				{
 					throw new InvalidOperationException("Movement packet opcodes are unavailable.");
 				}
-				_hook = DService.Instance().Hook.HookFromMemberFunction<ZoneClient.Delegates.SendPacket>(typeof(ZoneClient.MemberFunctionPointers), "SendPacket", OnSendPacket);
+				_hook = ZoneSendPacketCompat.TryHook(OnSendPacket);
 				_hook.Enable();
 				if (!_hook.IsEnabled)
 				{
@@ -230,7 +230,7 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private void RefreshAppliedOffset()
 	{
-		Hook<ZoneClient.Delegates.SendPacket>? hook = _hook;
+			Hook<ZoneSendPacketDelegate>? hook = _hook;
 		_appliedOffset = _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, hook != null && hook.IsEnabled);
 	}
 

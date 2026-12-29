@@ -46,7 +46,7 @@ public sealed class DeepDungeonUi
 		}
 		AtkValue atkValue = addon->AtkValues[10];
 		AtkValueType type = atkValue.Type;
-		if (type != AtkValueType.String && type != AtkValueType.ConstString && type != AtkValueType.ManagedString)
+		if (type != AtkValueType.String && type != AtkValueType.ManagedString)
 		{
 			return false;
 		}
@@ -100,7 +100,7 @@ public sealed class DeepDungeonUi
 				return false;
 			}
 			int num = slotIndex;
-			AgentId.DeepDungeonSaveData.SendEvent(0uL, num, 0);
+			if (!SaveEventCompat.Submit(num, 0)) return false;
 			try
 			{
 				Service.Log.Info($"[DeepDungeonUi] ClickSaveSlotForEntry via Agent: slot={num}, mode=0");
@@ -125,7 +125,7 @@ public sealed class DeepDungeonUi
 				return false;
 			}
 			int num = slotIndex;
-			AgentId.DeepDungeonSaveData.SendEvent(0uL, num, 1);
+			if (!SaveEventCompat.Submit(num, 1)) return false;
 			try
 			{
 				Service.Log.Info($"[DeepDungeonUi] ClickSaveSlotForDelete via Agent: slot={num}, mode=1");
@@ -329,7 +329,7 @@ public sealed class DeepDungeonUi
 				error = "confirmation prompt node is unavailable";
 				return false;
 			}
-			prompt = promptText->NodeText.ExtractText();
+			prompt = promptText->NodeText.ToString();
 			return true;
 		}
 		catch (Exception ex)
@@ -616,7 +616,7 @@ public sealed class DeepDungeonUi
 					handler.AppendLiteral(")=");
 					stringBuilder4.Append(ref handler);
 					AtkValueType type = reference.Type;
-					if (type == AtkValueType.String || type == AtkValueType.ConstString || type == AtkValueType.ManagedString)
+		if (type == AtkValueType.String || type == AtkValueType.ManagedString)
 					{
 						stringBuilder.Append(reference.String.ToString());
 					}
@@ -697,7 +697,7 @@ public sealed class DeepDungeonUi
 					handler.AppendLiteral(",pending=");
 					handler.AppendFormatted(ptr->IsUpdatePending);
 					handler.AppendLiteral(",renderers=");
-					handler.AppendFormatted(ptr->AllocatedItemRendererListLength);
+					handler.AppendFormatted(ptr->GetItemCount());
 					stringBuilder5.Append(ref handler);
 				}
 				detail.Append("; ");

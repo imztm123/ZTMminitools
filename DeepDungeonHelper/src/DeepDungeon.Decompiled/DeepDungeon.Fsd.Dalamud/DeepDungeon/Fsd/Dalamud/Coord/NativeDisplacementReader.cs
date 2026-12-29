@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
-using FFXIVClientStructs.FFXIV.Client.Game.Control.MoveControl;
 using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Coord;
@@ -40,7 +39,11 @@ public static class NativeDisplacementReader
 		{
 			return null;
 		}
-		MoveController* ptr = &character->MoveController;
+		FFXIVClientStructs.FFXIV.Client.Game.Control.MoveControl.MoveController* ptr = NativeMoveControlCompat.Get(character);
+		if (ptr == null)
+		{
+			return null;
+		}
 		if (ptr->OwnerObject != character)
 		{
 			return null;

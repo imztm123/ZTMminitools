@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -105,7 +106,14 @@ internal sealed class EntranceWindowCleanup
 		{
 			return true;
 		}
-		foreach (PtEntryText item in PtEntryText.AllSupported)
+		IReadOnlyList<PtEntryText> supported;
+		try { supported = PtEntryText.AllSupported; }
+		catch (Exception ex)
+		{
+			try { Service.Log?.Warning("[EntryCleanup] supported entrance text unavailable: " + ex.Message); } catch { }
+			return false;
+		}
+		foreach (PtEntryText item in supported)
 		{
 			if (name == "SelectYesno" && DeepDungeonUi.TryGetConfirmationPromptText(addon, out string prompt, out error) && (PtEntryText.Normalize(prompt) == item["ENTER_FIXED_Q"] || PtEntryText.Normalize(prompt) == item["ENTER_SOLO"]))
 			{
@@ -133,7 +141,7 @@ internal sealed class EntranceWindowCleanup
 		{
 			if (child->ParentId != parent->Id)
 			{
-				return child->BlockedParentId == parent->Id;
+				return AtkUnitBaseCompat.BlockedParentId(child) == parent->Id;
 			}
 			return true;
 		}

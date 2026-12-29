@@ -32,6 +32,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 
 	private readonly ChimeraChargeHints _chargeHints = new();
     private IDisposable? _chargeEvents;
+    private readonly Pt99ArenaGuard _pt99 = new();
+    private IDisposable? _pt99MapEffects;
     private readonly AIHints _aiHints = new AIHints();
 
 	private DateTime _nextHintsRebuildUtc = DateTime.MinValue;
@@ -211,6 +213,22 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		pluginInterface.Create<Service>(Array.Empty<object>());
 	}
 
+	internal string? OptionalWarning { get; private set; }
+    private bool _firstFrameObserved;
+    private long _nextOptionalWarning, _showWarningUntil;
+    internal string InputStatus => $"session={(_initFailed ? "failed" : _session == null ? "pending" : "created")} coreEvents={_events?.IsAvailable.ToString() ?? "pending"} actorCast={_castLocations?.HookActive.ToString() ?? "pending"} mapEffect={_mapEffects?.HookActive.ToString() ?? "pending"} firstFrame={_firstFrameObserved} available={IsAvailable} error={LastError ?? OptionalWarning ?? "none"}";
+    private void ReportOptional(string? cast, string? map)
+    {
+        string? warning = cast == null ? map : map == null ? cast : cast + " / " + map;
+        if (warning == null && Environment.TickCount64 < _showWarningUntil) return;
+        if (warning != null) _showWarningUntil = Environment.TickCount64 + 10000;
+        if (warning == OptionalWarning) return;
+        OptionalWarning = warning;
+        if (warning == null || Environment.TickCount64 < _nextOptionalWarning) return;
+        _nextOptionalWarning = Environment.TickCount64 + 30000;
+        Service.Log.Warning("[Encounter] Partial input, manual supervision required: " + warning);
+    }
+
 	private void EnsureSession()
 	{
 		if (_session != null || _initFailed)
@@ -225,6 +243,10 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			ZoneModuleManager.Config.MinMaturity = BossModuleInfo.Maturity.WIP;
 			_session = new MechanicSession(ResolveGameVersion());
             var world = _session.World;
+            _pt99MapEffects = world.MapEffect.Subscribe(op =>
+            {
+                if (Pt99ArenaGuard.Active(_encounterSnapshot)) _pt99.MapEffect(op.Index, op.State);
+            });
             _chargeEvents = world.Actors.CastEvent.Subscribe((actor, ev) =>
                 _chargeHints.Effect(actor.InstanceID,actor.OID,ev.Action.ID,world.CurrentTime));
 			_feed = new MechanicWorldFeed(_session);
@@ -267,7 +289,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			{
 				var (num2, b) = tuple;
 				var (num3, b2) = _healthFloor;
-				if ((num2 != num3 || b != b2) && (_eventFailure != null || _castLocations?.Failure != null || _mapEffects?.Failure != null))
+				if ((num2 != num3 || b != b2) && _eventFailure != null)
 				{
 					Service.Log.Information($"[Encounter] Rebuilding faulted input session on floor {_healthFloor.Floor} -> {tuple.Item2}.");
 					Reset();
@@ -292,22 +314,25 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			{
 				throw new InvalidOperationException(_eventFailure);
 			}
-			_castLocations?.BeginFrame((ushort)Service.ClientState.TerritoryType, utcNow, Service.LocalPlayer != null);
-			string text = _castLocations?.Failure;
-			if (text != null)
-			{
-				throw new InvalidOperationException(text);
-			}
-			MechanicWorldFrame mechanicWorldFrame = MechanicWorldSampler.Capture(_castLocations, utcNow, _session.Displacements);
-			_session.BeginFrame(utcNow);
+			string? castError = null;
+            try
+            {
+                _castLocations?.BeginFrame((ushort)Service.ClientState.TerritoryType, utcNow, Service.LocalPlayer != null);
+                castError = _castLocations?.Failure ?? (_castLocations?.HookActive == true ? null : "ActorCast inactive");
+            }
+            catch (Exception ex) { castError = "ActorCast: " + ex.Message; }
+            MechanicWorldFrame mechanicWorldFrame = MechanicWorldSampler.Capture(castError == null ? _castLocations : null, utcNow, _session.Displacements);
+            _session.BeginFrame(utcNow);
 			_feed.ApplyFrame(mechanicWorldFrame);
-			_mapEffects?.Drain(_feed, mechanicWorldFrame.Territory, Service.LocalPlayer != null);
-			string text2 = _mapEffects?.Failure;
-			if (text2 != null)
-			{
-				throw new InvalidOperationException(text2);
-			}
-			if (_feed.Flush() != 0)
+			string? mapError = null;
+            try
+            {
+                _mapEffects?.Drain(_feed, mechanicWorldFrame.Territory, Service.LocalPlayer != null);
+                mapError = _mapEffects?.Failure ?? (_mapEffects?.HookActive == true ? null : "MapEffect inactive");
+            }
+            catch (Exception ex) { mapError = "MapEffect: " + ex.Message; }
+            ReportOptional(castError, mapError);
+            if (_feed.Flush() != 0)
 			{
 				_nextHintsRebuildUtc = DateTime.MinValue;
 			}
@@ -316,6 +341,11 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			UpdateForbiddenZones();
 			UpdateExecutionRestrictions();
 			IsAvailable = true;
+            if (!_firstFrameObserved)
+            {
+                _firstFrameObserved = true;
+                Service.Log.Info("[Encounter] first completed frame: " + InputStatus);
+            }
 			LastError = null;
 			_lastHostError = null;
 			LastActorCount = mechanicWorldFrame.Actors.Length;
@@ -474,9 +504,10 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 				_hintTerritory = currentZone;
 				_nextHintsRebuildUtc = currentTime + HintsRebuildInterval;
 				Potd180EncounterAdapter.BeforeHints(activeModule);
+                if (currentZone == 1108 && flag) ExcaliburBlades.Install(activeModule);
 				_session.UpdateHints(_hintsBuilder, _aiHints, 0, moveImminent: false);
                 _wideLocalArena = false;
-                if (currentZone == 1108 && !flag)
+                if (currentZone is 1107 or 1108 && !flag)
                 {
                     var current = ReadStableDeepDungeonFloor();
                     if (EoHighFloorHints.Applies(currentZone,current.Dungeon,current.Floor,flag))
@@ -637,7 +668,9 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 	}
 
 	private void DisposeSessionResources()
-	{
+    {
+        _firstFrameObserved = false;
+        OptionalWarning = null;
 		try
 		{
 			_castLocations?.Dispose();
@@ -667,7 +700,10 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		_hintsBuilder = null;
 		try
 		{
-			_chargeEvents?.Dispose();
+			_pt99MapEffects?.Dispose();
+            _pt99MapEffects = null;
+            _pt99.Reset();
+            _chargeEvents?.Dispose();
             _chargeEvents = null;
             _session?.Dispose();
 		}
@@ -780,7 +816,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 					{
 						at = DateTime.UtcNow;
 					}
-					combatActionEvidence.Observe(new CombatActionEvidence.EffectReceipt(at, actorId, header->ActionType, header->ActionId, num, header->SourceSequence, header->GlobalSequence, array));
+					combatActionEvidence.Observe(new CombatActionEvidence.EffectReceipt(at, actorId, (byte)header->ActionType, header->ActionId, num, header->SourceSequence, header->GlobalSequence, array));
 				}
 			}
 			bool flag3 = false;
@@ -812,7 +848,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			{
 				receivedAt = default;
 			}
-			MechanicEventActionEffect mechanicEventActionEffect = new MechanicEventActionEffect(SanitizeId(actorId), header->ActionType, header->ActionId, SanitizeId(num), header->AnimationLock, (targetPos != null) ? (*targetPos) : Vector3.Zero, header->GlobalSequence, header->SourceSequence, header->RotationInt, array)
+			MechanicEventActionEffect mechanicEventActionEffect = new MechanicEventActionEffect(SanitizeId(actorId), (byte)header->ActionType, header->ActionId, SanitizeId(num), header->AnimationLock, (targetPos != null) ? (*targetPos) : Vector3.Zero, header->GlobalSequence, header->SourceSequence, header->RotationInt, array)
 			{
 				ReceivedAt = receivedAt,
 				LocalPosition = value.Item2,
@@ -834,7 +870,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			{
 				Service.Log.Debug($"[Encounter] timeline-receipt action={header->ActionId} seq={header->GlobalSequence} received={value.Item1:O} observed={valueOrDefault.ObservedAt:O} timeline={valueOrDefault.TimelineId} tick={valueOrDefault.Timestamp:R} speed={valueOrDefault.Speed:R}");
 			}
-			LogFirstSeenActionEffect(actorId, header->ActionType, header->ActionId);
+			LogFirstSeenActionEffect(actorId, (byte)header->ActionType, header->ActionId);
 		}
 		catch (Exception ex)
 		{
@@ -953,7 +989,9 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_planningBuilder = new EncounterHintSnapshotBuilder();
 		}
 		_encounterSnapshot = _planningBuilder.Capture(_session, _aiHints);
-		if (_encounterSnapshot is { Territory: 1103, BossOID: 15772 } special &&
+		if (_encounterSnapshot is { Territory: 1290 } pt99)
+            _encounterSnapshot = _pt99.Protect(pt99);
+        else if (_encounterSnapshot is { Territory: 1103, BossOID: 15772 } special &&
             _session.BossModules.ActiveModule?.PrimaryActor is { } primary && primary.InstanceID == special.EncounterId &&
             _session.World.Party.Player() is { } player)
         {

@@ -12,5 +12,7 @@
   </PropertyGroup>
   <PropertyGroup />
   <ItemGroup />
-  <ItemGroup />
+  <ItemGroup Condition="'$(DDHRegion)' == 'TW'">
+    <Compile Include="..\Compat\Api13\BclCompat.cs" Link="Compat\Api13\BclCompat.cs" />
+  </ItemGroup>
 </Project>

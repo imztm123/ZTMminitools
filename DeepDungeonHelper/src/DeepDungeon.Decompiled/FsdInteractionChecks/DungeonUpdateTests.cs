@@ -188,7 +188,27 @@ public sealed class DungeonUpdateTests
         Assert.Equal("chest:2",Assert.Single(pinned));
     }
 
+    [Fact]
+    public void Orthos_neutral_cast_scope_preserves_both_species()
+    {
+        for (int floor = 92; floor <= 99; ++floor)
+        {
+            Assert.Equal(floor is >= 93 and <= 98, ZaghnalEscape.ScansFloor(3, floor));
+            Assert.Equal(floor is >= 95 and <= 98, ZaghnalEscape.Applies(3, floor, 12227));
+            Assert.Equal(floor is >= 93 and <= 95, ZaghnalEscape.Applies(3, floor, 12230));
+            Assert.False(ZaghnalEscape.Applies(2, floor, 12227));
+        }
+        Assert.True(ZaghnalEscape.MatchesAction(12227,32931));
+        Assert.False(ZaghnalEscape.MatchesAction(12230,32931));
+        Assert.False(ZaghnalEscape.MatchesAction(12227,32937));
+        Assert.Equal(10f,ZaghnalEscape.Radius(32888));
+        ZaghnalEscape.Circle[] hazards = [new(Vector3.Zero,ZaghnalEscape.Radius(32931))];
+        var goal = ZaghnalEscape.Find(hazards,new Vector3(12,-7,0),p=>p);
+        Assert.True(goal.HasValue && ZaghnalEscape.Clearance(hazards,goal.Value)>=5.5f);
+    }
+
     [Theory]
+    [InlineData(32931,30)]
     [InlineData(32937,30)]
     [InlineData(33080,60)]
     public void Roar_leaves_five_metres_after_arrival_even_with_height_offset(int action,int radius)

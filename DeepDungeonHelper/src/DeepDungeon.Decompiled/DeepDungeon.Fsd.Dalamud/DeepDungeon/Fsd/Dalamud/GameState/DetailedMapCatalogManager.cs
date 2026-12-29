@@ -159,6 +159,8 @@ internal sealed class DetailedMapCatalogManager : IDisposable
 
 	internal static string? GetScenarioKey(int scenarioIndex)
 	{
+		if (!PilgrimsTraverseAvailability.IsAvailable)
+			return null;
 		switch (scenarioIndex)
 		{
 		case 0:

@@ -46,18 +46,10 @@ internal static class EntryUiReader
 		if (ptr != null)
 		{
 			ContentsFinderQueueInfo* ptr2 = &ptr->QueueInfo;
-			queueMatches = ptr2->PoppedQueueEntry.ContentType == ContentsType.Regular && text.MatchesDuty(ptr2->PoppedQueueEntry.Id, floor);
+			queueMatches = QueueInfoCompat.PoppedMatches(ptr2, text, floor);
 			if (!queueMatches & pending)
 			{
-				Span<ContentsId> queuedEntries = ptr2->QueuedEntries;
-				for (int i = 0; i < queuedEntries.Length; i++)
-				{
-					ContentsId contentsId = queuedEntries[i];
-					if (contentsId.ContentType == ContentsType.Regular && text.MatchesDuty(contentsId.Id, floor))
-					{
-						queueMatches = true;
-					}
-				}
+				queueMatches = QueueInfoCompat.QueuedMatches(ptr2, text, floor);
 			}
 		}
 		string[] priority = Priority;
@@ -320,7 +312,7 @@ internal static class EntryUiReader
 		}
 		ref AtkValue reference = ref addon->AtkValues[index];
 		AtkValueType type = reference.Type;
-		if ((type != AtkValueType.String && type != AtkValueType.ConstString && type != AtkValueType.ManagedString) || !reference.String.HasValue)
+			if ((type != AtkValueType.String && type != AtkValueType.ManagedString) || !reference.String.HasValue)
 		{
 			return "";
 		}

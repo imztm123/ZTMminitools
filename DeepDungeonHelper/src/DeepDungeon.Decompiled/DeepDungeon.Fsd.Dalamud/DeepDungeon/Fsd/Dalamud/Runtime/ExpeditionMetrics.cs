@@ -64,7 +64,7 @@ internal sealed class ExpeditionMetrics
     internal void Trap(string text, long ms)
     {
         if (_first == 0 || (_lastTrap != 0 && ms - _lastTrap < 1500)) return;
-        if (!(text.Contains("陷阱") && (text.Contains("触发") || text.Contains("踩到") || text.Contains("踩中"))) &&
+        if (!(text.Contains("陷阱") && (text.Contains("触发") || text.Contains("觸發") || text.Contains("踩到") || text.Contains("踩中"))) &&
             !(text.Contains("trap", StringComparison.OrdinalIgnoreCase) &&
             (text.Contains("trigger", StringComparison.OrdinalIgnoreCase) || text.Contains("sprung", StringComparison.OrdinalIgnoreCase)))) return;
         _traps++;

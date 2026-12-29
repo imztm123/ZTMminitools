@@ -36,7 +36,7 @@ internal sealed class MemberDutyConfirmController : IDisposable
 		EntryUiObservation ui = EntryUiReader.Read(_text, _floor);
 		if (ui.Kind != EntryUiKind.DutyConfirmation
 			|| !ui.QueueMatches
-			|| ui.QueueState != FFXIVClientStructs.FFXIV.Client.Enums.ContentsFinderQueueState.Ready
+			|| ui.QueueState != ContentsFinderQueueState.Ready
 			|| ui.ConfirmDisabled)
 		{
 			_status = "等待固定队进本确认窗（目标地宫/层段匹配且 Ready）";

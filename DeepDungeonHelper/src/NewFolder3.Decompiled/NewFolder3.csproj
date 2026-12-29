@@ -2,9 +2,9 @@
   <PropertyGroup>
     <DefineConstants Condition="'$(DDHGlobal)' == 'true'">$(DefineConstants);DDH_GLOBAL</DefineConstants>
     <AssemblyName>DeepDungeonHelper</AssemblyName>
-    <Version>1.0.3.5</Version>
+    <Version>1.0.3.6</Version>
     <Version Condition="'$(DDHRegion)' == 'TW'">1.0.3.6</Version>
-    <Version Condition="'$(DDHGlobal)' == 'true'">1.0.3.6</Version>
+    <Version Condition="'$(DDHGlobal)' == 'true'">1.0.3.7</Version>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
     <TargetFramework>$(DDHNet)-windows7.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
@@ -26,7 +26,7 @@
     </Reference>
     <ProjectReference Include="..\DeepDungeon.Decompiled\DeepDungeon.Fsd.Dalamud\DeepDungeon.Fsd.Dalamud.csproj" />
     <ProjectReference Include="..\DeepDungeon.Decompiled\DeepDungeon.Fsd.Runtime\DeepDungeon.Fsd.Runtime.csproj" />
-    <Reference Include="OmenTools">
+    <Reference Include="OmenTools" Condition="'$(DDHRegion)' != 'TW'">
       <HintPath>$(DDHLib)\OmenTools.dll</HintPath>
     </Reference>
     <Reference Include="FFXIVClientStructs">
@@ -35,7 +35,7 @@
     <Reference Include="Dalamud.Bindings.ImGui">
       <HintPath>$(DalamudLibPath)\Dalamud.Bindings.ImGui.dll</HintPath>
     </Reference>
-    <Reference Include="FFXIVClientStructs.Expansion">
+    <Reference Include="FFXIVClientStructs.Expansion" Condition="'$(DDHRegion)' != 'TW'">
       <HintPath>$(DDHLib)\FFXIVClientStructs.Expansion.dll</HintPath>
     </Reference>
     <Reference Include="InteropGenerator.Runtime">
@@ -48,7 +48,8 @@
       <HintPath>$(DDHLib)\GuerrillaNtp.dll</HintPath>
     </Reference>
     <Reference Include="TerraFX.Interop.Windows">
-      <HintPath>$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath Condition="'$(DDHRegion)' == 'TW'">$(DalamudLibPath)\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath Condition="'$(DDHRegion)' != 'TW'">$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
     </Reference>
     <Reference Include="TinyPinyin">
       <HintPath>$(DDHLib)\TinyPinyin.dll</HintPath>
@@ -60,5 +61,15 @@
     <None Update="DeepDungeonHelper.TW.json" Condition="'$(DDHRegion)' == 'TW'" TargetPath="DeepDungeonHelper.json" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
     <None Update="DeepDungeonHelper.json" Condition="'$(DDHRegion)' == 'CN'" CopyToOutputDirectory="Always" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(DDHRegion)' == 'TW'">
+    <Compile Include="..\DeepDungeon.Decompiled\Compat\Api13\GlobalAliases.cs" Link="Compat\Api13\GlobalAliases.cs" />
+    <Compile Include="..\DeepDungeon.Decompiled\Compat\Api13\BclCompat.cs" Link="Compat\Api13\BclCompat.cs" />
+  </ItemGroup>
   <PropertyGroup><DirectoryBuildTargetsPath>$(MSBuildProjectDirectory)\..\DeepDungeon.Decompiled\Directory.Build.targets</DirectoryBuildTargetsPath></PropertyGroup>
+  <Target Name="DdhTwRuntimeFiles" AfterTargets="ResolveReferences" BeforeTargets="_CopyFilesMarkedCopyLocal" Condition="'$(DDHRegion)' == 'TW'">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+         Condition="!$([System.String]::Copy('%(ReferenceCopyLocalPaths.Filename)').StartsWith('DeepDungeon')) and '%(ReferenceCopyLocalPaths.Filename)' != 'GuerrillaNtp' and '%(ReferenceCopyLocalPaths.Filename)' != 'TinyPinyin'" />
+    </ItemGroup>
+  </Target>
 </Project>

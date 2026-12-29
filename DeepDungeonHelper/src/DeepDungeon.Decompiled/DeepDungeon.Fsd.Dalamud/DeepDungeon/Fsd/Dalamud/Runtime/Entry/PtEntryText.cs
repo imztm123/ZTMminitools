@@ -101,7 +101,7 @@ internal sealed class PtEntryText
 
 	private readonly string[] _soloExplainLines;
 
-	public static PtEntryText Current => ForDungeon(4u);
+	public static PtEntryText Current => ForDungeon(PilgrimsTraverseAvailability.IsAvailable ? 4u : 3u);
 
 	public static IReadOnlyList<PtEntryText> AllSupported
 	{
@@ -112,7 +112,18 @@ internal sealed class PtEntryText
 			EntrySheetSpec[] specs = Specs;
 			foreach (EntrySheetSpec entrySheetSpec in specs)
 			{
-				list.Add(ForDungeon(entrySheetSpec.DungeonId));
+				if (entrySheetSpec.DungeonId == 4u && !PilgrimsTraverseAvailability.IsAvailable)
+					continue;
+				try
+				{
+					list.Add(ForDungeon(entrySheetSpec.DungeonId));
+				}
+				catch (Exception ex)
+				{
+					// A missing or changed raw entrance sheet must not disable entry cleanup
+					// for the other three deep dungeons (P0 for TW 7.3).
+					try { Service.Log?.Warning($"[PtEntryText] entry text unavailable for dungeon {entrySheetSpec.DungeonId}; skipped: {ex.Message}"); } catch { }
+				}
 			}
 			return list;
 		}
@@ -142,10 +153,24 @@ internal sealed class PtEntryText
 
 	public static bool TryForDungeon(uint dungeonId, out PtEntryText text)
 	{
+		if (dungeonId == 4u && !PilgrimsTraverseAvailability.IsAvailable)
+		{
+			text = null;
+			return false;
+		}
 		if (Specs.Any((EntrySheetSpec s) => s.DungeonId == dungeonId))
 		{
-			text = ForDungeon(dungeonId);
-			return true;
+			try
+			{
+				text = ForDungeon(dungeonId);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				try { Service.Log?.Warning($"[PtEntryText] entry text unavailable for dungeon {dungeonId}: {ex.Message}"); } catch { }
+				text = null;
+				return false;
+			}
 		}
 		text = null;
 		return false;

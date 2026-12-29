@@ -35,6 +35,17 @@ internal sealed class ChimeraChargeHints
     // MechanicSession dispatches these on the world update thread, before Capture.
     internal void Effect(ulong caster, uint oid, uint action, DateTime now)
     {
+        // When the cast snapshot was skipped, the real charge effect still
+        // identifies the order and the landing time. Ignore helpers here.
+        if (oid == 15772 && caster != 0 && action is Cold or Thunder &&
+            (_boss != caster || _charge != action || now > _land.AddSeconds(7)))
+        {
+            Reset();
+            _boss = caster;
+            _charge = action;
+            Land(now);
+            return;
+        }
         if (_charge == 0 || (caster != _boss && oid != 9020)) return;
         if (action == _charge && caster == _boss && !_voiceOneDone)
         {
@@ -98,7 +109,11 @@ internal sealed class ChimeraChargeHints
             Reset();
             return s;
         }
-        if (!_landed) Land(now);
+        // A missing cast flag in the last few frames is not a landing.
+        // Keep the stretch until the scheduled impact or actual effect/model.
+        if (!_landed && now < _land && model != (_charge == Cold ? 4 : 5))
+            return _targeted ? Add(s,new SDCircle(center,15.6f),_land) : s;
+        if (!_landed) Land(_land);
         if (!_modelSeen && !_voiceOneDone && model == (_charge == Cold ? 4 : 5))
         {
             _modelSeen = true;

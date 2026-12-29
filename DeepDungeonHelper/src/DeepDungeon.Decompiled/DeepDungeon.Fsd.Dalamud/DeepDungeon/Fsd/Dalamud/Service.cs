@@ -71,6 +71,9 @@ internal sealed class Service
 	internal static ICommandManager CommandManager { get; private set; } = null;
 
 	[PluginService]
+	internal static IGameConfig GameConfig { get; private set; } = null;
+
+	[PluginService]
 	internal static IKeyState KeyState { get; private set; } = null;
 
 	internal static IPlayerCharacter? LocalPlayer => GameObjects.LocalPlayer;

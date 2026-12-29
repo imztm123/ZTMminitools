@@ -1016,8 +1016,8 @@ public static class EurekaOrthosStormsPolicy
 
 public static class FixedPartyRevivePromptPolicy
 {
-	private static readonly string[] Dangerous = { "退出", "放弃", "退本", "删除", "离开副本", "abandon", "leave", "delete", "exit", "withdraw" };
-	private static readonly string[] Revive = { "复活", "苏生", "接受复活", "revive", "raise", "resurrect" };
+	private static readonly string[] Dangerous = { "退出", "放弃", "退本", "删除", "离开副本", "退出", "放棄", "退本", "刪除", "離開副本", "abandon", "leave", "delete", "exit", "withdraw" };
+	private static readonly string[] Revive = { "复活", "苏生", "接受复活", "復活", "蘇生", "接受復活", "revive", "raise", "resurrect" };
 
 	public static bool ShouldConfirm(string? prompt)
 	{

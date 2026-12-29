@@ -40,7 +40,7 @@ internal static class PassageLocator
 			if (actor.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && IsPassageBase(actor.BaseId) && actor.Address != IntPtr.Zero)
 			{
 				int room2 = ((list.Count > 0) ? list.MinBy((PassageSearchPoint point) => Vector3.DistanceSquared(point.Position, actor.Position)).Room : (-1));
-				list2.Add(new PassageBeacon(actor.GameObjectId, actor.BaseId, ((EventObject*)actor.Address)->SharedTimelineState, room2, actor.Position));
+				list2.Add(new PassageBeacon(actor.GameObjectId, actor.BaseId, ObjectLayoutCompat.SharedTimelineState((EventObject*)actor.Address), room2, actor.Position));
 			}
 		}
 		Vector3 from = Service.LocalPlayer?.Position ?? center;
@@ -104,7 +104,7 @@ internal static class PassageLocator
 		{
 			if (obj.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && obj.Address != IntPtr.Zero)
 			{
-				return NativePassageAvailability.IsAvailable(obj.BaseId, ((EventObject*)obj.Address)->SharedTimelineState);
+				return NativePassageAvailability.IsAvailable(obj.BaseId, ObjectLayoutCompat.SharedTimelineState((EventObject*)obj.Address));
 			}
 			return false;
 		}

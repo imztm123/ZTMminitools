@@ -215,6 +215,12 @@ public sealed class GenericDeleteSaveFlow
 			}
 			if (slots.Single((SaveSlotSnapshot slot) => slot.Index == _slotIndex).Empty)
 			{
+				if (!_targetSlotObservedEmptyAfterDelete)
+					_ctx?.RecordDiagnostic?.Invoke("save-cleanup-verified", new
+					{
+						slot = _slotIndex, submitted = _deleteSubmittedAt.HasValue,
+						slots = slots.Select(s => new { s.Index, s.Empty, s.Enterable, s.StartFloor }).ToArray()
+					});
 				_targetSlotObservedEmptyAfterDelete = true;
 				SetStatus($"{_dungeon.Name} Del: slot {_slotIndex + 1} verified empty");
 				DeepDungeonUi.TryCloseAddon("DeepDungeonSaveData");

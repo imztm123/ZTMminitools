@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Runtime;
+using DeepDungeon.Fsd.Dalamud.GameState;
 using static DeepDungeon.Fsd.Dalamud.GuideTheme;
 
 namespace DeepDungeon.Fsd.Dalamud;
@@ -17,7 +18,7 @@ internal partial class FsdEngine
     private static readonly string[] AreasEn = ["All areas","Palace","Heaven","Orthos","Pilgrim"];
     private static readonly string[] RuleModesZh = ["全部模式","挖宝藏","强化／陶片","宝藏发现成就","死灵术士","速刷练级","登顶速刷","组队挖宝","组队登顶","组队练级"];
     private static readonly string[] RuleModesEn = ["All modes","Hoard","Potsherds","Hoard achievement","Necromancer","Leveling","Summit rush","Party hoard","Party climb","Party leveling"];
-    private static readonly string[] ItemNamesZh = ["咒印解除","全景","强化攻击","强化防御","增加宝箱","减少敌人","改变敌人","解除诅咒","提高掉落","魔女化","魔法效果解除","","","感知宝藏","重生",""];
+    private static readonly string[] ItemNamesZh = ["咒印解除","全景","强化攻击","强化防御","增加宝箱","减少敌人","改变敌人","解除诅咒","提高掉落","形态变化","魔法效果解除","","","感知宝藏","重生",""];
     private static readonly string[] ItemNamesEn = ["Safety","Sight","Strength","Steel","Affluence","Flight","Alteration","Purity","Fortune","Witching","Serenity","","","Intuition","Raising",""];
     private static readonly string[] TriggersZh = ["默认条件","仅 Boss","战斗中","仇恨怪 ≥ 3","普通层","仅挖宝","禁止自动使用","传送门开启"];
     private static readonly string[] TriggersEn = ["Default","Boss only","Combat","3+ enemies","Non-boss","Hoard only","Never","Passage open"];
@@ -64,7 +65,7 @@ internal partial class FsdEngine
             }
             for (int i=0; i<16; ++i)
                 if (!StrategyBook.IsExclusive(i)) Option(0,i);
-            for (int d=1; d<=4; ++d)
+            for (int d=1; d<=(PilgrimsTraverseAvailability.IsAvailable ? 4 : 3); ++d)
             {
                 if (area != 0 && area != d) continue;
                 ImGui.Separator();
@@ -106,6 +107,11 @@ internal partial class FsdEngine
     {
         var conditions = L10n.Labels(TriggersZh, TriggersEn);
         string[] areas = L10n.Labels(AreasZh, AreasEn);
+        if (!PilgrimsTraverseAvailability.IsAvailable)
+        {
+            areas = areas[..4];
+            if (_ruleDungeon == 4) { _ruleDungeon = 0; _ruleSlot = 3; }
+        }
         ImGui.TextColored(Gold,L10n.Text("留空的道具按插件默认逻辑走。","Items without rules use the default logic."));
         ImGui.TextWrapped(L10n.Text("只在匹配层段生效。优先匹配更具体的迷宫和模式，再取较窄层段，同范围以后保存的为准。","Rules apply only in range. More specific area/mode wins, then narrower range, then newest."));
         ImGui.TextWrapped(L10n.Text("优先级 0 表示不自动使用，包括默认条件和溢出处理。1–9 数值越大越优先。默认条件沿用原策略并限制保留量。","Priority 0 disables automatic use, including default and overflow uses. Higher priorities (1–9) go first. Default keeps the original strategy and applies reserves."));
@@ -136,6 +142,9 @@ internal partial class FsdEngine
                 Pick("##when",ref _trigger,conditions);
             } finally { ImGui.EndTable(); }
         }
+        if (_ruleSlot == 9 && _ruleDungeon is 0 or 3)
+            ImGui.TextWrapped(L10n.Text("形态变化会使周围的敌人变形。正统优雷卡不自动使用此道具，自定义规则也不会生效。",
+                "Witching transforms nearby enemies. Automatic use is disabled in Eureka Orthos, even with a custom rule."));
         if (StrategyBook.IsStone(_ruleSlot))
             ImGui.TextWrapped(_ruleDungeon switch
             {
@@ -171,7 +180,7 @@ internal partial class FsdEngine
         for (int i=0;i<book.Rules.Count;i++)
         {
             var r = book.Rules[i];
-            if (!StrategyBook.Valid(r)) continue;
+            if (!StrategyBook.Valid(r) || r.Dungeon >= areas.Length) continue;
             ImGui.Separator();
             ImGui.TextColored(Gold,$"{areas[r.Dungeon]} · {ModeLabels[r.Mode]} · {r.First}–{r.Last}");
             ImGui.TextWrapped($"{RuleItemLabel(r.Dungeon,r.Slot,L10n.English)}  /  {conditions[(int)r.Trigger]}  /  {L10n.Text("保留","Keep")} {r.Reserve}  /  P{r.Priority}");

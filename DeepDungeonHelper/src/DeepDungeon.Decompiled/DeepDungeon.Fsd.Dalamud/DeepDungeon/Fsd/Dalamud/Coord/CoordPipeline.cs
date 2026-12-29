@@ -261,6 +261,8 @@ internal sealed class CoordPipeline
 				movementOutcome = outcome.ToString(),
 				partySize = FixedPartyRuntimeBridge.TeamSize,
 				leaderWaitOutside = FixedPartyRuntimeBridge.LeaderWaitOutside,
+				passage = PassageOperation?.WaitEvidence,
+				waitingForUnlock = search?.WaitingForUnlock == true,
 				navFailure = native.LastNavFailure,
 				mechanicEngaged = planForHazards,
 				maskedSec = _objectiveMaskedSec,

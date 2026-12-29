@@ -13,6 +13,12 @@ public static class Eo99TransitionPolicy
 		return dungeonId == EurekaOrthosPolicy.DungeonId && floor == 99 && !inCombat && passageOpen;
 	}
 
+	public static bool WaitExpired(System.DateTime started, System.DateTime missingSince, System.DateTime now)
+	{
+		var since = started != default ? started : missingSince;
+		return since != default && (now - since).TotalSeconds >= 60;
+	}
+
 	public static bool ShouldDeferDutyCompletion(bool terminalRewardsRequired, int floor)
 	{
 		return terminalRewardsRequired && floor < 100;

@@ -28,16 +28,82 @@ public sealed class PartyPassageTests : IDisposable
 
 	public void Dispose() => FixedPartyRuntimeBridge.Clear();
 
-	private void Tick(float x = 0, int ticks = 1, ushort state = 4, ulong actor = 123)
+	private void Tick(float x = 0, int ticks = 1, ushort state = 4, ulong actor = 123, uint baseId = 2007188)
 	{
 		var pos = new Vector3(x, -7, 0);
 		for (int i = 0; i < ticks; i++)
 		{
-			var lamp = new FloorObjectEvidence(1, actor, (uint)actor, 2007188, Vector3.Zero, false, "EventObj", 0, state);
+			var lamp = new FloorObjectEvidence(1, actor, (uint)actor, baseId, Vector3.Zero, false, "EventObj", 0, state);
 			var snapshot = new FloorObjectEvidenceSnapshot(true, 1, _seconds, T0.AddSeconds(_seconds), pos, 5, [], [], [], [lamp]);
 			var facts = Facts(pos) with { PassageOpen = true, Evidence = snapshot };
 			Assert.Equal(OpStatus.Running, _exit.Tick(facts, _native, T0.AddSeconds(++_seconds), new OpAuthority(true, 1f, 0)));
 		}
+	}
+
+	private static PassageGoal? PartyGoal(ushort first, ushort second, ulong committed = 0)
+	{
+		PassageBeacon[] lamps = [new(122,2009507,first,17,Vector3.One),new(123,2009507,second,17,Vector3.Zero)];
+		return PassageGoalPolicy.SelectParty(lamps, [new PassageSearchPoint(17,Vector3.UnitZ)],
+			p => p.Length(), _ => true, 123, committed);
+	}
+
+	[Fact]
+	public void Leader_keeps_state16_as_hold_only_and_resumes_on_ready()
+	{
+		FixedPartyRuntimeBridge.LeaderWaitOutside = true;
+		Assert.Equal(123UL, PartyGoal(4,4)?.ActorId);
+		Tick(3.4f, 2, baseId:2009507);
+		Assert.True(_exit.WaitingForParty);
+		Assert.False(NativePassageAvailability.IsAvailable(2009507,16));
+		Assert.Equal(123UL, PartyGoal(1024,16)?.ActorId);
+		Tick(3.4f, 25, 16, baseId:2009507);
+		Assert.True(_exit.WaitingForLamp);
+		Assert.IsType<HoldVerb>(_exit.Claim.Verb);
+		Assert.Contains("wait=0.0", _exit.Describe());
+		Assert.Null(_exit.PartyProblem);
+		_waiting = false;
+		Tick(3.4f, baseId:2009507);
+		Assert.IsType<GoToVerb>(_exit.Claim.Verb);
+		Tick(baseId:2009507);
+		Assert.Contains("WaitForTransition",_exit.Describe());
+		Assert.Equal(OpStatus.Succeeded,_exit.Tick(Facts(Vector3.Zero) with { Floor=2 },_native,T0,OpAuthority.None));
+	}
+
+	[Fact]
+	public void Ready_alternative_beats_pending_or_removed_and_search_never_enters_removed()
+	{
+		Assert.Equal(122UL, PartyGoal(4,16,123)?.ActorId);
+		Assert.Equal(122UL, PartyGoal(4,1024,123)?.ActorId);
+		Assert.True(PartyGoal(1024,1024,123)?.IsSearch);
+		Assert.Null(PassageGoalPolicy.SelectParty([new PassageBeacon(123,2009507,1024,17,Vector3.Zero)],
+			[], _=>0, _=>true, 123, 123));
+		var removed = new FloorObjectEvidence(1,123,123,2009507,Vector3.Zero,false,"EventObj",0,1024);
+		Assert.Contains("均已移除",ObjectiveSiteDriver.DescribeMissingPartyLamp([removed],true));
+		Assert.Contains("已消失",ObjectiveSiteDriver.DescribeMissingPartyLamp([],true));
+		Assert.Contains("未发现",ObjectiveSiteDriver.DescribeMissingPartyLamp([],false));
+	}
+
+	[Fact]
+	public void Party_pending_lamp_timeout_is_explicit_even_outside_trigger_range()
+	{
+		_waiting = false;
+		Tick(3.4f, 180, 16, baseId:2009507);
+		Assert.Contains("灯笼就绪",_exit.PartyProblem);
+		Assert.IsType<HoldVerb>(_exit.Claim.Verb);
+		Assert.Null(_exit.Failure);
+	}
+
+	[Fact]
+	public void Missing_lamp_has_its_own_bounded_recheck_while_held_op_is_not_idle()
+	{
+		var idle = new FloorNoProgressConditions(true,true,true,false,true,false,false,false,false,true,17,WaitingForLamp:true);
+		var held = idle with { ObjectiveNone=false, OperationAbsent=false };
+		var watch = new FloorNoProgressWatchdog();
+		Assert.Equal(FloorNoProgressAction.None,watch.Observe(held,T0));
+		Assert.Equal(FloorNoProgressAction.None,watch.Observe(held,T0.AddSeconds(90)));
+		Assert.Equal(FloorNoProgressAction.None,watch.Observe(idle,T0.AddSeconds(91)));
+		Assert.Equal(FloorNoProgressAction.Recalculate,watch.Observe(idle,T0.AddSeconds(106)));
+		Assert.Equal(FloorNoProgressAction.Stop,watch.Observe(idle,T0.AddSeconds(151)));
 	}
 
 	[Fact]

@@ -6,6 +6,26 @@ namespace DeepDungeon.Fsd.Core;
 
 public static class PassageGoalPolicy
 {
+	// A party may keep observing an already identified lamp. Never navigate into a
+	// pending lamp, and prefer another ready actor over waiting for the old one.
+	public static PassageGoal? SelectParty(IReadOnlyList<PassageBeacon> beacons, IEnumerable<PassageSearchPoint> searchPoints,
+		Func<Vector3, float> distance, Func<PassageGoal, bool> eligible, ulong previousActor, ulong committedActor)
+	{
+		PassageGoal? pending = null;
+		foreach (var lamp in beacons)
+		{
+			if (!NativePassageAvailability.IsPendingLamp(lamp.BaseId, lamp.State)) continue;
+			if (committedActor == lamp.ActorId) committedActor = 0;
+			if (lamp.ActorId != 0 && lamp.ActorId == previousActor)
+			{
+				var goal = new PassageGoal(lamp.Room, lamp.Position, lamp.ActorId);
+				if (eligible(goal)) pending = goal;
+			}
+		}
+		var ready = Select(beacons, Array.Empty<PassageSearchPoint>(), distance, eligible, committedActor);
+		return ready ?? pending ?? Select(beacons, searchPoints, distance, eligible);
+	}
+
 	public static PassageGoal? Select(IEnumerable<PassageBeacon> beacons, IEnumerable<PassageSearchPoint> searchPoints, Func<Vector3, float> distance, Func<PassageGoal, bool> eligible, ulong committedActor = 0uL, int? requestedRoom = null)
 	{
 		PassageGoal? result = null;

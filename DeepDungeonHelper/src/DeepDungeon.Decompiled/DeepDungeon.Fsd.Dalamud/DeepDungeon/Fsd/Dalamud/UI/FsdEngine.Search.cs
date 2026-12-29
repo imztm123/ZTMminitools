@@ -26,7 +26,7 @@ internal partial class FsdEngine
         new(Page.Treasure,"固定队协作","Fixed party","组队 队员 队长 实时状态 面板 集合 team"),
         new(Page.Treasure,"聚魔装备兑换","Aetherpool exchange","聚魔柄 强化 保留 自动兑换 grip"),
         new(Page.Assist,"恢复药剂","Potions","回血 恢复药 预设 库存 预警 阈值 复活 不死鸟 血量 藥水 healing preset"),
-        new(Page.Assist,"探索策略","Run strategy","魔陶器 原型 保留 优先级 使用条件 自动使用 传送门 魔香 魔石 亚灵体 增加宝箱 改变敌人 解除诅咒 提高掉落 魔女化 感知宝藏 怪物名单 黑名单 白名单 预设 分享 导入 导出 魔法效果解除 强化攻击 强化防御 全景 咒印解除 大漩涡 缓速 恐慌装甲 减少敌人 重生 preset pomander serenity magicite incense demiclone blacklist whitelist"),
+        new(Page.Assist,"探索策略","Run strategy","魔陶器 原型 保留 优先级 使用条件 自动使用 传送门 魔香 魔石 亚灵体 增加宝箱 改变敌人 解除诅咒 提高掉落 形态变化 Witching 感知宝藏 怪物名单 黑名单 白名单 预设 分享 导入 导出 魔法效果解除 强化攻击 强化防御 全景 咒印解除 大漩涡 缓速 恐慌装甲 减少敌人 重生 preset pomander serenity magicite incense demiclone blacklist whitelist"),
         new(Page.Assist,"自动进食","Food","食物 自动吃食物 吃饭 eat meal"),
         new(Page.Assist,"移动辅助","Movement","分宫 四宫 冲刺 跳过状态 防击退 强制移动 防擊退 強制移動 提高移动速度 加速 移速 sprint knockback speed"),
         new(Page.Settings,"界面主题","Theme","随机 固定主题 切换语言 简体中文 繁体中文 英语 英文 語言 語系 介面 language english"),

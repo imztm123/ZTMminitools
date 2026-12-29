@@ -676,7 +676,7 @@ public sealed class FloorPhaseController
         if (floorRuntime?.EvadingZaghnal == true)
         {
             ctx?.CombatAssist.Suspend();
-            status = "orthos-zaghnal-escape";
+            status = floorRuntime.EscapeSource;
             return false;
         }
 		if (floorRuntime != null && floorRuntime.Kind == FloorRuntimeKind.Boss && !floorRuntime.Boss.AllowsCombatAssist)

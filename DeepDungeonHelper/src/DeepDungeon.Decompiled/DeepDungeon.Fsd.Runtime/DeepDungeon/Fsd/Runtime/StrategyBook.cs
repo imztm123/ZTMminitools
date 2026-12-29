@@ -85,7 +85,7 @@ public sealed class StrategyBook
 
     private static readonly JsonSerializerOptions Strict = new() {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 6,
-        RespectRequiredConstructorParameters = true, AllowDuplicateProperties = false
+        RespectRequiredConstructorParameters = true
     };
     public static string Export(StrategyPreset preset) => JsonSerializer.Serialize(preset, Strict);
     public static bool Valid(ItemRule r) => r != null && r.Dungeon is >= 0 and <= 4 && r.Mode is >= 0 and <= 9
@@ -102,6 +102,7 @@ public sealed class StrategyBook
         if (text is not { Length: > 0 and <= 65536 } || Saved.Count >= 40) return false;
         try
         {
+            StrictJsonCompat.RejectDuplicateProperties(text);
             var preset = JsonSerializer.Deserialize<StrategyPreset>(text, Strict);
             if (!Valid(preset) || Saved.Any(p => string.Equals(p.Name, preset!.Name, StringComparison.OrdinalIgnoreCase))) return false;
             Saved.Add(preset!);

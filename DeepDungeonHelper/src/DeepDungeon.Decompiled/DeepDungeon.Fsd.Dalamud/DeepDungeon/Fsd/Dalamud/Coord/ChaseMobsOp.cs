@@ -51,7 +51,10 @@ internal sealed class ChaseMobsOp : FloorOperation
 			_searchArrivedAt = default;
 			if (!facts.PlayerDead && authority.MaskedDt == 0f)
 			{
-				Claim = new MoveClaim(Priority, new AttackTargetVerb(valueOrDefault.GameObjectId, valueOrDefault.LivePosition), -1L);
+				Claim = new MoveClaim(Priority, new AttackTargetVerb(valueOrDefault.GameObjectId, valueOrDefault.LivePosition)
+				{
+					IsProactivePull = !facts.PassageOpen && !facts.InCombat
+				}, -1L);
 			}
 			return OpStatus.Running;
 		}

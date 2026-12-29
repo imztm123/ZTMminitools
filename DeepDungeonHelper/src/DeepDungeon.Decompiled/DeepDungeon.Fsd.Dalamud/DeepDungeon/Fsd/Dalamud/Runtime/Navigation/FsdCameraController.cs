@@ -47,7 +47,7 @@ internal sealed class FsdCameraController
 		}
 		_lastPosition = position;
 		_lastTick = now;
-		if (Camera.GetCameraInputSource() != CameraInputSource.None)
+		if (CameraInputCompat.GetCameraInputSource() != 0)
 		{
 			_yaw = ptr2->DirH;
 			_velocityH = (_velocityV = 0f);

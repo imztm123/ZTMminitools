@@ -19,6 +19,22 @@ namespace FsdInteractionChecks;
 
 public sealed class StrategyFeatureTests
 {
+    [Fact]
+    public void Witching_is_common_slot_ten_and_distinct_from_alteration()
+    {
+        Assert.False(StrategyBook.IsExclusive(9));
+        foreach (var mode in Enum.GetValues<FarmingMode>())
+            Assert.False(EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(3, 9, mode));
+        foreach (int dungeon in new[] { 1, 2, 3, 4 })
+        {
+            Assert.True(StrategyBook.ValidSlot(dungeon,9));
+            Assert.Equal("Witching",FsdEngine.RuleItemLabel(dungeon,9,true));
+            Assert.Equal("Alteration",FsdEngine.RuleItemLabel(dungeon,6,true));
+            Assert.Equal(DdhLanguage.Chinese("形态变化"),FsdEngine.RuleItemLabel(dungeon,9,false));
+        }
+        Assert.Equal("形態變化",DdhLanguage.ToTraditional("形态变化"));
+    }
+
     private static readonly FarmingPlan Plan = new(FarmingMode.DeepProgression, default, 1, 1,
         false, false, true, false, false) { DungeonId = 3 };
     private static readonly ItemRule Emergency = new(3,4,71,80,12,1,ItemTrigger.Emergency,9);
@@ -66,7 +82,7 @@ public sealed class StrategyFeatureTests
         dd.DeepDungeonId=3;
         dd.Floor=72;
         dd.Items[12].Count=1;
-        dd.Items[12].IsUsable=true;
+        DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetUsable(ref dd.Items[12], true);
         dd.Items[5].Count=2;
         bool Dispatch(uint slot,InstanceContentDeepDungeon* state) => executor.CanDispatchPomander(slot,state,
             FarmingMode.DeepProgression,slot==12? FloorItemUsePurpose.EurekaOrthosStormsEmergency:FloorItemUsePurpose.Automatic,

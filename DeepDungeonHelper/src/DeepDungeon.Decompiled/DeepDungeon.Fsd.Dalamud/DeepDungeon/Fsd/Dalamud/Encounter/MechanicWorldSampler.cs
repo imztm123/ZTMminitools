@@ -149,20 +149,20 @@ internal static class MechanicWorldSampler
 					float rotation = (float.IsFinite(ptr2->CastRotation) ? ptr2->CastRotation : 0f);
 					FFXIVClientStructs.FFXIV.Common.Math.Vector3 vector = castInfo->TargetLocation;
 					float num2 = Math.Clamp(castInfo->CurrentCastTime, 0f, Math.Max(0f, castInfo->TotalCastTime));
-					if (castLocations != null && castLocations.TryGet(gameObject.EntityId, castInfo->ActionId, castInfo->ActionType, now, num2, out var position, out var rotation2))
+					if (castLocations != null && castLocations.TryGet(gameObject.EntityId, castInfo->ActionId, (byte)castInfo->ActionType, now, num2, out var position, out var rotation2))
 					{
 						vector = position;
 						rotation = rotation2;
 					}
 					else
 					{
-						if (castInfo->ActionType != 1 || !IsGroundTargeted(castInfo->ActionId))
+						if ((byte)castInfo->ActionType != 1 || !IsGroundTargeted(castInfo->ActionId))
 						{
 							vector = Service.GameObjects.SearchById(castInfo->TargetId)?.Position ?? gameObject.Position;
 						}
-						castLocations?.RememberFallback(gameObject.EntityId, castInfo->ActionId, castInfo->ActionType, now, num2, castInfo->TotalCastTime, vector, rotation);
+						castLocations?.RememberFallback(gameObject.EntityId, castInfo->ActionId, (byte)castInfo->ActionType, now, num2, castInfo->TotalCastTime, vector, rotation);
 					}
-					cast = new MechanicCastSnapshot(castInfo->ActionId, castInfo->ActionType == 1, castInfo->TargetId, rotation, vector, castInfo->TotalCastTime, castInfo->Interruptible)
+					cast = new MechanicCastSnapshot(castInfo->ActionId, (byte)castInfo->ActionType == 1, castInfo->TargetId, rotation, vector, castInfo->TotalCastTime, castInfo->Interruptible)
 					{
 						ElapsedTime = num2
 					};
@@ -210,7 +210,7 @@ internal static class MechanicWorldSampler
 					{
 						array[l] = ptr3[l];
 					}
-					(list3 ?? (list3 = new List<MechanicIncomingEffectSlot>(2))).Add(new MechanicIncomingEffectSlot(k, reference3.GlobalSequence, reference3.TargetIndex, reference3.ActionType, reference3.ActionId, reference3.Source, reference3.TargetConfirmed, array));
+					(list3 ?? (list3 = new List<MechanicIncomingEffectSlot>(2))).Add(new MechanicIncomingEffectSlot(k, reference3.GlobalSequence, reference3.TargetIndex, (byte)reference3.ActionType, reference3.ActionId, reference3.Source, reference3.TargetConfirmed, array));
 				}
 			}
 			if (list3 != null)
@@ -265,11 +265,11 @@ internal static class MechanicWorldSampler
 			{
 				if (partyMember.EntityId == num)
 				{
-					list[0] = new MechanicPartySlotDto(0, partyMember.ContentId, num, partyMember.Name.TextValue);
+					list[0] = new MechanicPartySlotDto(0, (ulong)partyMember.ContentId, num, partyMember.Name.TextValue);
 				}
 				else
 				{
-					list.Add(new MechanicPartySlotDto(list.Count, partyMember.ContentId, partyMember.EntityId, partyMember.Name.TextValue));
+					list.Add(new MechanicPartySlotDto(list.Count, (ulong)partyMember.ContentId, partyMember.EntityId, partyMember.Name.TextValue));
 				}
 			}
 		}

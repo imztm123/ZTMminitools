@@ -182,7 +182,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			if (Service.PartyList[i] is { } member)
 			{
-				members.Add((member.ContentId, member.Name.TextValue));
+				members.Add(((ulong)member.ContentId, member.Name.TextValue));
 			}
 		}
 		_leaderHandshake.ConfigureContentMembers(members, Service.PlayerState.ContentId, isLeader: true);

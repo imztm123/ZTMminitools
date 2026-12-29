@@ -124,11 +124,12 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private NavigationSurface? _navigation;
     private readonly ZaghnalEscape _zaghnal = new();
+    internal string EscapeSource => _zaghnal.EscapeSource;
     internal bool EvadingZaghnal => _zaghnal.Evading;
 
     internal unsafe bool TryEvadeZaghnal(InstanceContentDeepDungeon* dd)
     {
-        if (dd == null || dd->DeepDungeonId != 3 || dd->Floor is < 93 or > 95 ||
+        if (dd == null || !ZaghnalEscape.ScansFloor(dd->DeepDungeonId, dd->Floor) ||
             Service.LocalPlayer is not { IsDead: false } player || FixedPartyRuntimeBridge.BlocksFloorExploration)
             return false;
         EnsureCoordScope(dd);
@@ -141,7 +142,7 @@ internal sealed class FloorExplorationController : IDisposable
 
     internal IBattleNpc? PreventiveTarget()
     {
-        if (DungeonId != 3 || Floor is < 93 or > 95 || _ctx == null || _navigation == null ||
+        if (!ZaghnalEscape.ScansFloor(DungeonId, Floor) || _ctx == null || _navigation == null ||
             !ZaghnalEscape.MayPull(_normalActivity.InCombat, _normalActivity.PassageOpen,
                 ForceMovementInteractionProtected || _navigation.NeedsSafetyPlan ||
                 FixedPartyRuntimeBridge.BlocksFloorExploration || MechanicExecutionState.ActionsBlocked,
@@ -751,7 +752,7 @@ internal sealed class FloorExplorationController : IDisposable
 					{
 						num = CombatPositionPolicy.DefaultAttackRange(localPlayer.ClassJob.RowId);
 					}
-					return _coordRecoveryController.Navigate(_navigation, battleCharaByGameObjectId, localPlayer.Position, goal.Position, num, DateTime.UtcNow, goal.AllowUnaggroedRaise);
+					return _coordRecoveryController.Navigate(_navigation, battleCharaByGameObjectId, localPlayer.Position, goal.Position, num, DateTime.UtcNow, goal.AllowUnaggroedRaise, goal.IsProactivePull);
 				}
 			}
 		}
@@ -999,6 +1000,8 @@ internal sealed class FloorExplorationController : IDisposable
         _coordPipeline.Tick(Floor, RoomGraph.GetLocalPlayerRoomIndex(dd), DateTime.UtcNow, localPlayer.Position, _normalActivity.InCombat, localPlayer.IsDead, _normalActivity.PassageOpen, _navigation.NeedsSafetyPlan, passageDestination, passageRoomCenter, num, current, coordReal, passageActorPosition);
 		if (_ctx != null && _coordPipeline.PassageProblem is string problem)
 		{
+			RecordReplayEvent("party-passage-timeout", new { floor = Floor, problem,
+				passage = _coordPipeline.PassageOperation?.WaitEvidence, waitingForUnlock = _siteDriver?.WaitingForUnlock == true });
 			_ctx.StatusLine = problem;
 			_ctx.StatusIsError = true;
 			_setStatus(problem);
@@ -1082,7 +1085,8 @@ internal sealed class FloorExplorationController : IDisposable
 			ActiveChestOperation: activeChestOperation,
 			EvidenceValid: evidenceValid,
 			RoomIndex: roomIndex,
-			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true);
+			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true,
+			WaitingForLamp: _siteDriver?.PartyLampWaitReason != null);
 		FloorNoProgressAction action = _floorNoProgressWatchdog.Observe(in conditions, DateTime.UtcNow);
 		_lastFloorNoProgressAction = action;
 		if (action == FloorNoProgressAction.None)
@@ -1091,7 +1095,9 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		double idleSeconds = _floorNoProgressWatchdog.IdleSeconds(DateTime.UtcNow);
 		// A leader waiting for teammates still replans and keeps the 180s timeout.
-		RecordReplayEvent(conditions.WaitingForUnlock && action == FloorNoProgressAction.Recalculate
+		RecordReplayEvent(conditions.WaitingForLamp
+			? (action == FloorNoProgressAction.Stop ? "party-passage-timeout" : "party-passage-recheck")
+			: conditions.WaitingForUnlock && action == FloorNoProgressAction.Recalculate
 			? "treasure-leader-wait-recheck" : "floor-no-progress", new
 		{
 			floor = Floor,
@@ -1104,6 +1110,10 @@ internal sealed class FloorExplorationController : IDisposable
 			navigating,
 			activeChestOperation,
 			waitingForIntuition,
+			waitingForUnlock = conditions.WaitingForUnlock,
+			waitingForLamp = conditions.WaitingForLamp,
+			lampReason = _siteDriver?.PartyLampWaitReason,
+			lamps = ObjectEvidence.Current?.PassageActors.Select(a => new { baseId = a.BaseId, actorId = a.GameObjectId, state = a.SharedTimelineState }).ToArray(),
 			evidenceValid
 		});
 		if (action == FloorNoProgressAction.Recalculate)
@@ -1111,7 +1121,9 @@ internal sealed class FloorExplorationController : IDisposable
 			_siteSearch?.MarkRouteDirty();
 			return;
 		}
-		string text2 = conditions.WaitingForUnlock
+		string text2 = conditions.WaitingForLamp
+			? _siteDriver?.PartyLampWaitReason + " 等待出口已超过 60 秒，请检查传送点后接管。"
+			: conditions.WaitingForUnlock
 			? "等待队员激活传送点已超过 3 分钟，请检查队员的清怪进度。"
 			: "检测到连续 60 秒无目标、无操作、非战斗且非过图，已停止，等待人工接管。";
 		context.StatusLine = text2;
@@ -2301,7 +2313,7 @@ internal sealed class FloorExplorationController : IDisposable
 			BossEncounterActive: _coordPipeline?.CurrentEncounterOp != null,
 			IsReplanning: _lastFloorNoProgressAction == FloorNoProgressAction.Recalculate,
 			NoProgressIdleSeconds: idle > 0 ? idle : null,
-			WaitingForLamp: _coordPipeline?.PassageOperation?.WaitingForLamp == true,
+			WaitingForLamp: _coordPipeline?.PassageOperation?.WaitingForLamp == true || _siteDriver?.PartyLampWaitReason != null,
 			WaitingForParty: _coordPipeline?.PassageOperation?.WaitingForParty == true,
 			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true);
 	}

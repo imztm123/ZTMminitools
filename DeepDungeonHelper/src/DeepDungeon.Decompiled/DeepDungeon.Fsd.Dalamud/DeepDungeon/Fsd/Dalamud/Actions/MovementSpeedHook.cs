@@ -53,7 +53,7 @@ internal sealed class MovementSpeedHook : IMovementSpeedHook
 
 	private static int _nextHookId;
 
-	private static readonly int RepresentationContainerOffset = (int)Marshal.OffsetOf<GameCharacter>(nameof(GameCharacter.RepresentationContainer));
+	private static readonly int RepresentationContainerOffset = CharacterLayoutCompat.RepresentationContainerOffset;
 
 	private readonly int _hookId = Interlocked.Increment(ref _nextHookId);
 

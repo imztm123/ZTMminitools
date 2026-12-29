@@ -23,7 +23,7 @@ internal sealed class AutoFoodHelper
 	internal static string? Name(uint id)
 	{
 		if (id == 0 || Service.DataManager.GetExcelSheet<Item>().GetRowOrDefault(id) is not { } item ||
-			item.ItemAction.ValueNullable is not { } action || !IsFood(action.Action.RowId, action.Data[0]))
+			item.ItemAction.ValueNullable is not { } action || !IsFood(ItemActionCompat.GetActionId(action), action.Data[0]))
 			return null;
 		return item.Name.ToString();
 	}

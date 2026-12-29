@@ -110,6 +110,7 @@ public static class PalantirData
 		string palantirDbPath = GetPalantirDbPath();
 		if (!File.Exists(palantirDbPath))
 		{
+			try { Service.Log?.Debug("[PalantirData] Palantir markers database not found; Palantir import degrades silently: " + palantirDbPath); } catch { }
 			return false;
 		}
 		Assembly assembly = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault((Assembly a) => a.GetName().Name == "Microsoft.Data.Sqlite");
@@ -125,10 +126,12 @@ public static class PalantirData
 		}
 		if (assembly == null)
 		{
+			try { Service.Log?.Debug("[PalantirData] Microsoft.Data.Sqlite is not available; Palantir import degrades silently."); } catch { }
 			return false;
 		}
 		Type type = assembly.GetType("Microsoft.Data.Sqlite.SqliteConnection") ?? throw new InvalidDataException("Loaded Microsoft.Data.Sqlite has no SqliteConnection type.");
-		string text = "Data Source=" + palantirDbPath + ";Mode=ReadOnly;Cache=Shared";
+		// Bound waits so a Palantir/EF write lock cannot stall the framework thread for ~30 s.
+		string text = "Data Source=" + palantirDbPath + ";Mode=ReadOnly;Cache=Private;Default Timeout=2";
 		using IDisposable disposable = (IDisposable)(Activator.CreateInstance(type, text) ?? throw new InvalidDataException("Could not create Palantir SQLite connection."));
 		type.GetMethod("Open").Invoke(disposable, null);
 		ValidateSqliteSchema(type, disposable);

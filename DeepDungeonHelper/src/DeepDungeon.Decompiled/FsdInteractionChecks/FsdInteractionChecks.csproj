@@ -35,7 +35,7 @@
     <Reference Include="InteropGenerator.Runtime">
       <HintPath>$(DalamudLibPath)\InteropGenerator.Runtime.dll</HintPath>
     </Reference>
-    <Reference Include="FFXIVClientStructs.Expansion">
+    <Reference Include="FFXIVClientStructs.Expansion" Condition="'$(DDHRegion)' != 'TW'">
       <HintPath>$(DDHLib)\FFXIVClientStructs.Expansion.dll</HintPath>
     </Reference>
     <Reference Include="Dalamud">

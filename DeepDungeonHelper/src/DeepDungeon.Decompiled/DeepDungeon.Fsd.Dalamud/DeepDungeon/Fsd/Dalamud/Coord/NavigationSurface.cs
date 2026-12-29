@@ -313,7 +313,11 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 
 	internal Action? MovementCancelled { get; init; }
 
-	internal NavigationRegionGoal AttackRegion => _attackRegion ?? (_attackRegion = AttackRegionGoal.Create((INavigationGrid map, Vector3 seed) => CombatPositionNavigation.BitmapGroundPoint(map, seed), CheckAttackStand));
+	internal readonly Runtime.Floor.FailedAttackStands FailedStands = new();
+
+	internal NavigationRegionGoal AttackRegion => _attackRegion ?? (_attackRegion = AttackRegionGoal.Create((INavigationGrid map, Vector3 seed) => CombatPositionNavigation.BitmapGroundPoint(map, seed),
+		(stand, target, range, clearance) => FailedStands.Blocks(_attackRegion?.TargetId ?? 0, stand)
+			? false : CheckAttackStand(stand, target, range, clearance)));
 
 	internal NavigationSurface(Func<NavBitmap?> mapProvider, Action<string, object>? record, Func<EncounterPlanningSnapshot?> snapshotProvider, Func<ulong>? playerId = null, Func<float>? movementSpeed = null)
 	{
@@ -517,6 +521,13 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		{
 			_completedTerrain = null;
 		}
+		if (Pt99ArenaGuard.Active(encounterPlanningSnapshot))
+		{
+			vector2 = Pt99ArenaGuard.ClampGoal(encounterPlanningSnapshot, vector2);
+			goal = goal with { Position = vector2 };
+			budgetGoal = new Vector2(vector2.X, vector2.Z);
+			CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
+		}
 		_diagnosticSnapshot = encounterPlanningSnapshot;
 		if ((object)encounterPlanningSnapshot != null && !encounterPlanningSnapshot.BossDead && utcNow - encounterPlanningSnapshot.CapturedAt > MaxSnapshotAge)
 		{
@@ -528,7 +539,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		if (encounterPlanningSnapshot?.EncounterId != _snapshot?.EncounterId || encounterPlanningSnapshot?.Territory != _snapshot?.Territory || encounterPlanningSnapshot?.Arena != _snapshot?.Arena)
 		{
 			InvalidatePlanning(utcNow);
-			if ((object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.UsesDutyTerrain && _snapshot == null)
+			if ((object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.UsesDutyTerrain && !Pt99ArenaGuard.Active(encounterPlanningSnapshot) && _snapshot == null)
 			{
 				EncounterRoute route = _route;
 				if ((object)route != null && route.Reason == "astar")
@@ -547,6 +558,15 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			return NavigationState.StuckRepathing;
 		}
 		NavigationCommand command = _follower.Step(in _observed);
+		if (!Pt99ArenaGuard.Allows(_snapshot, new Vector2(playerPos.X, playerPos.Z), command))
+		{
+			DropRoute();
+			ReleaseDirect();
+			InvalidatePlanning(utcNow);
+			_failure = "pt99-unsafe-command";
+			Diag(utcNow, _failure);
+			return NavigationState.StuckRepathing;
+		}
 		if (!OrthosArenaGuard.Allows(_snapshot, new Vector2(playerPos.X, playerPos.Z), command))
 		{
 			DropRoute();
@@ -568,6 +588,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		try
 		{
 			correctionDecision = NativeNavigationOutput.Apply(_direct, command, playerPos, _correctionGuard, _adoptedPlanId, correctionTargetY, hasActiveRegion);
+			if (Pt99ArenaGuard.Active(_snapshot)) _direct.ClampFinalStep = true;
 			if (NativeNavigationOutput.MustAbortForRejectedCorrection(correctionDecision, hasActiveRegion))
 			{
 				HandleRejectedCorrection(utcNow, playerPos, region, command, correctionTargetY ?? playerPos.Y, correctionDecision);
@@ -658,7 +679,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			return NavigationState.Moving;
 		}
 		bool flag = encounterPlanningSnapshot == null || encounterPlanningSnapshot.Arena.Contains(new WPos(playerPos.X, playerPos.Z) - encounterPlanningSnapshot.ArenaCenter);
-		bool flag2 = region?.Holding ?? (flag && new NavigationRange(num3).HasArrived(playerPos, vector2));
+		bool flag2 = (region?.Holding ?? (flag && new NavigationRange(num3).HasArrived(playerPos, vector2)))
+			&& Pt99ArenaGuard.CanHold(_snapshot, _observed.Position, _route);
 		NavigationSurface navigationSurface2 = this;
 		DateTime now2 = utcNow;
 		string state2;
@@ -694,7 +716,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		ObserveRouteDiscontinuity(utcNow, playerPos);
 		if (_watchdogRetreatPoint.HasValue)
 		{
-			bool retreatInterrupted = OrthosArenaGuard.Active(_snapshot) || _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
+			bool retreatInterrupted = Pt99ArenaGuard.Active(_snapshot) || OrthosArenaGuard.Active(_snapshot) || _observed.MovementLocked || _observed.PendingDisplacement || _observed.ForcedMovement || (region != null && region.Holding);
 			bool retreatFinished = utcNow >= _watchdogRetreatUntil
 				|| Vector2.Distance(new Vector2(playerPos.X, playerPos.Z), new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)) <= 0.15f;
 			if (retreatInterrupted || retreatFinished)
@@ -784,7 +806,20 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 				Follower = _follower,
 				PreparedPath = path
 			};
-			if (region == null)
+			// A delayed hold can consume the entire opening before the first spikes.
+			// Evaluate the bounded escape on the live observation, after displacement.
+			if (Pt99ArenaGuard.Escape(request) is { } escape)
+			{
+				long id = ++_planSequence;
+				DateTime completed = DateTime.UtcNow;
+				var plan = new PlanCompletion(escape, utcNow, completed, (completed - utcNow).TotalMilliseconds,
+					planningGrid, Array.Empty<Vector3>(), new PlannerDiagnostics("pt99-local", escape.Reason,
+						0, 0, null, 0, 0, 0, false, 0), null);
+				RecordPlan(id, _generation, request, _lastDirection, plan,
+					escape.Kind == EncounterRouteKind.Ready ? "adopted" : "no-route", completed);
+				AdoptPlan(id, request, plan);
+			}
+			else if (region == null)
 			{
 				StartBackgroundPlan(request);
 			}
@@ -1263,6 +1298,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			activeRegion.Reset();
 			if (activeRegion == _attackRegion)
 			{
+				FailedStands.Clear();
 				AttackSuspended?.Invoke();
 			}
 			_activeRegion = null;
@@ -1331,6 +1367,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		long timestamp = Stopwatch.GetTimestamp();
 		EncounterRoute route = planner.Plan(in request, token);
 		route = OrthosArenaGuard.ResolveReentry(in request, route, planner.CurrentTerrain);
+		route = Pt99ArenaGuard.Validate(request, route);
 		double totalMilliseconds = Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
 		DateTime utcNow2 = DateTime.UtcNow;
 		INavigationGrid? currentTerrain = planner.CurrentTerrain;
@@ -1363,6 +1400,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		{
 			_record("coord-spatial-plan", new
 			{
+				arenaSafety = Pt99ArenaGuard.Inspect(_diagnosticSnapshot, request.Position, request.Goal, completion?.Route),
 				planId = id,
 				generation = generation,
 				decision = decision,
@@ -1723,7 +1761,7 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 				originUtc = encounterRoute.OriginUtc,
 				kind = encounterRoute.Kind.ToString(),
 				hits = encounterRoute.PredictedHits,
-				arenaSafety = completion?.ArenaSafety,
+				arenaSafety = Pt99ArenaGuard.Inspect(s, request.Position, request.Goal, encounterRoute) ?? completion?.ArenaSafety,
 				exposure = Number(encounterRoute.Exposure),
 				expanded = encounterRoute.Expanded,
 				reason = encounterRoute.Reason,
@@ -1824,6 +1862,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 			}
 			record("coord-encounter", new
 			{
+				arenaSafety = Pt99ArenaGuard.Inspect(diagnosticSnapshot, new Vector2(player.X, player.Z),
+					new Vector2(_diagnosticGoal.X, _diagnosticGoal.Z), route, state == "holding-in-range"),
 				schema = 2,
 				planner = "ai-hints-auto",
 				scoreKind = "hint-constraint-violations",
@@ -2092,6 +2132,8 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 					return "mechanic-handoff-passed";
 				}
 				EncounterPlanningSnapshot planned = (((object)route == _route) ? _routeSnapshot : request.Encounter);
+				if (!Pt99ArenaGuard.Allows(snapshot, _observed.Position, command))
+					return "pt99-unsafe-handoff";
 				if (!OrthosArenaGuard.Allows(snapshot, _observed.Position, command))
 				{
 					return "orthos-unsafe-handoff";
@@ -2163,6 +2205,12 @@ internal sealed class NavigationSurface : INavSurface, IDisposable
 		if (route.Kind != EncounterRouteKind.Ready)
 		{
 			_failure = route.Reason;
+			if (Pt99ArenaGuard.Active(request.Encounter))
+			{
+				DropRoute();
+				ReleaseDirect();
+				return;
+			}
 			if (request.Region == null)
 			{
 				EncounterPlanningSnapshot encounter = request.Encounter;

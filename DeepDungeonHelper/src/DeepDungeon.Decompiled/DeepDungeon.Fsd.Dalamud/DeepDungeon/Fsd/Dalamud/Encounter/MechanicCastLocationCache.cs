@@ -5,7 +5,6 @@ using System.Numerics;
 using System.Threading;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.Game.Network;
-using FFXIVClientStructs.FFXIV.Client.Network;
 
 namespace DeepDungeon.Fsd.Dalamud.Encounter;
 
@@ -21,7 +20,7 @@ internal sealed class MechanicCastLocationCache : IDisposable
 
 	private readonly List<uint> _expired = new List<uint>();
 
-	private readonly Hook<PacketDispatcher.Delegates.HandleActorCastPacket>? _hook;
+	private readonly Hook<ActorCastPacketHandler>? _hook;
 
 	private int _pendingCount;
 
@@ -33,25 +32,27 @@ internal sealed class MechanicCastLocationCache : IDisposable
 
 	private long _reportedFaults;
 
-	public string? Failure { get; private set; }
+	internal bool HookActive => _hook?.IsEnabled == true;
+    public string? Failure { get; private set; }
 
 	public unsafe MechanicCastLocationCache()
 	{
 		try
 		{
-			nint handleActorCastPacket = (nint)PacketDispatcher.MemberFunctionPointers.HandleActorCastPacket;
+			nint handleActorCastPacket = ActorCastPacketCompat.TryGetAddress();
 			if (handleActorCastPacket == IntPtr.Zero)
 			{
 				throw new InvalidOperationException("ActorCast handler is unavailable.");
 			}
-			_hook = Service.GameInteropProvider.HookFromAddress<PacketDispatcher.Delegates.HandleActorCastPacket>(handleActorCastPacket, Receive);
+			_hook = Service.GameInteropProvider.HookFromAddress<ActorCastPacketHandler>(handleActorCastPacket, Receive);
 			_hook.Enable();
 		}
 		catch (Exception innerException)
 		{
 			_hook?.Dispose();
 			_hook = null;
-			throw new InvalidOperationException("Required ActorCast capture could not be initialized.", innerException);
+			Failure = "ActorCast capture unavailable: " + innerException.Message;
+			try { Service.Log?.Warning("[DDH TW][Packet] ActorCast capture unavailable; cast location cache degrades independently: " + innerException.Message); } catch { }
 		}
 	}
 
@@ -69,6 +70,7 @@ internal sealed class MechanicCastLocationCache : IDisposable
 					return;
 				}
 				flag = true;
+				TwRuntimeProbe.ObserveActorCast(entityId, packet);
 				Span<ushort> positionInt = packet->PositionInt;
 				_pending.Enqueue(new Observation(entityId, packet->ActionId, packet->SpellId, packet->ActionType, new Vector3(Coordinate(positionInt[0]), Coordinate(positionInt[1]), Coordinate(positionInt[2])), (float)(int)packet->RotationInt * 9.5875264E-05f - (float)Math.PI, DateTime.UtcNow, packet->CastTime));
 				flag = false;
@@ -95,13 +97,13 @@ internal sealed class MechanicCastLocationCache : IDisposable
 
 	public void BeginFrame(ushort territory, DateTime now, bool loggedIn)
 	{
-		bool flag = territory != _territory;
+		if (_hook != null) Failure = null;
+        bool flag = territory != _territory;
 		_territory = territory;
 		Observation result;
 		if (flag || !loggedIn)
 		{
 			_casts.Clear();
-			Failure = null;
 			_reportedFaults = Interlocked.Read(in _faults);
 			while (_pending.TryDequeue(out result))
 			{

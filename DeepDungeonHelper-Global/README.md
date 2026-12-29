@@ -1,8 +1,12 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.3.6 · Dalamud API 15 · English game client**
+**Global build 1.0.3.7 · Dalamud API 15 · English game client**
 
 This build has been compiled against global Dalamud 15.0.5.0 and verified in the live global client. Use with supervision on high floors; boss mechanics and third-party IPC depend on your own setup.
+
+## Changes in 1.0.3.7
+
+Improved Bounds of Sin escape and platform safety on Pilgrim’s Traverse 99, Eureka Orthos hazard avoidance and summit transitions, stalled attacks, party passage waits and grip exchange diagnostics.
 
 ## Changes in 1.0.3.6
 
@@ -34,7 +38,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.3.6-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.3.7-global.zip).
 
 ## Install
 

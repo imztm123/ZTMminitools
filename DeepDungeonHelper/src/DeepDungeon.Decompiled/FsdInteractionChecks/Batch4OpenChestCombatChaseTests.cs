@@ -30,10 +30,12 @@ public sealed class Batch4OpenChestCombatChaseTests
 		op.Tick(in combat, boundary, T0.AddSeconds(1), authority);
 		Assert.False(boundary.LastAllowNewTargets);
 		Assert.Equal(42uL, Assert.IsType<AttackTargetVerb>(op.Claim.Verb).TargetId);
+		Assert.False(Assert.IsType<AttackTargetVerb>(op.Claim.Verb).IsProactivePull);
 
 		var idle = Facts(Vector3.Zero);
 		op.Tick(in idle, boundary, T0.AddSeconds(2), authority);
 		Assert.True(boundary.LastAllowNewTargets);
+		Assert.True(Assert.IsType<AttackTargetVerb>(op.Claim.Verb).IsProactivePull);
 	}
 
 	[Fact]
@@ -52,6 +54,7 @@ public sealed class Batch4OpenChestCombatChaseTests
 			Assert.Equal(OpStatus.Running, op.Tick(in facts, boundary, T0.AddSeconds(i), new OpAuthority(true, 0.1f, 0f)));
 			Assert.True(op.Claim.Verb is AttackTargetVerb);
 			AttackTargetVerb attack = (AttackTargetVerb)op.Claim.Verb;
+			Assert.False(attack.IsProactivePull);
 			Assert.Equal(42uL, attack.TargetId);
 			Assert.Equal(new Vector3(1f, 0f, 0f), attack.Position);
 		}

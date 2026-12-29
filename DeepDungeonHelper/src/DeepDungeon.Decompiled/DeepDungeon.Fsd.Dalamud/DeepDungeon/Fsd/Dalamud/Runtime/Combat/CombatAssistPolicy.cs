@@ -197,7 +197,7 @@ internal sealed class CombatAssistPolicy
 			float engageRange = GetEngageRange();
 			ulong previousTarget = SelectedId;
 			CombatTargetChoice decision = !flag && !passageOpen && !isBossFloor && preventive != null
-                ? new CombatTargetChoice(preventive, "orthos-zaghnal-prevent")
+                ? new CombatTargetChoice(preventive, preventive.NameId == 12227 ? "orthos-fitter-prevent" : "orthos-zaghnal-prevent")
                 : SelectAttack(new CombatTargetRequest(context, isBossFloor, flag, passageOpen, engageRange, context.Encounters.Read(0uL).Encounter)
 			{
 				AllowTreasureSupport = allowTreasureSupport

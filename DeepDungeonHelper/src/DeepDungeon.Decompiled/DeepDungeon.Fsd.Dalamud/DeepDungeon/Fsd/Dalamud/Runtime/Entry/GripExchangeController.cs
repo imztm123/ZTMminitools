@@ -20,6 +20,7 @@ internal sealed class GripExchangeController : IDisposable
 	private NavigationHelper? _nav;
 	private static bool EnglishDialogue => Service.DataManager.Language == global::Dalamud.Game.ClientLanguage.English;
 	private GripVendor _vendor;
+    private uint _resolvedVendorItem;
 	private GripBatch? _batch;
 	private uint _dungeon;
 	private ulong _character;
@@ -55,7 +56,24 @@ internal sealed class GripExchangeController : IDisposable
 		if (dd == null || dd->DeepDungeonId != plan.DungeonId || dd->Floor == 0) return;
 		var levels = new GripLevels(dd->WeaponLevel, dd->ArmorLevel);
 		if (!levels.Valid || Service.PlayerState.ContentId == 0) return;
-		_vendor = vendor;
+		if (_resolvedVendorItem != vendor.ItemId)
+        {
+            _resolvedVendorItem = vendor.ItemId;
+            _vendor = vendor;
+            if (!EnglishDialogue)
+            {
+                try
+                {
+                    string? localName = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>()
+                        .GetRowOrDefault(vendor.ItemId)?.Name.ToString();
+                    if (!string.IsNullOrWhiteSpace(localName)) _vendor = vendor with { Name = localName };
+                }
+                catch (Exception ex)
+                {
+                    Service.Log.Warning($"[Grip] Item {vendor.ItemId} unavailable ({ex.GetType().Name}), exact fallback dialogue required");
+                }
+            }
+        }
 		_dungeon = plan.DungeonId;
 		_character = Service.PlayerState.ContentId;
 		_owner = ctx;
@@ -163,25 +181,32 @@ internal sealed class GripExchangeController : IDisposable
 		var batch = _batch!;
 		if (count != batch.ExpectedCount && !_stock.Stable(count, now)) return false;
 		if (count == batch.ExpectedCount) _stock.Reset();
-		if (batch.ObserveCount(count) == GripReceipt.Unexpected)
+		// Confirm is reached only after verifying the NPC and exact crafting option.
+		// Accept a stable +1 without sending Yes if that dialogue has already closed.
+		bool closedBeforeConfirm = _phase == Phase.Confirm && !busy;
+		var receipt = batch.ObserveCount(count, closedBeforeConfirm);
+		if (receipt == GripReceipt.Unexpected)
 		{
 			// Never confirm another purchase with an unverified balance. Return
 			// only after the vendor has closed every dialogue.
 			if (busy) return false;
 			Service.Log.Warning($"[Grip] skip remaining phase={_phase} expected={batch.ExpectedCount} actual={count} received={batch.Received}");
-			ctx.RecordDiagnostic?.Invoke("grip-unexpected-count", new { expected = batch.ExpectedCount, count, batch.Received });
+			ctx.RecordDiagnostic?.Invoke("grip-unexpected-count", new { phase = _phase.ToString(), _vendor.ItemId, expected = batch.ExpectedCount, count, batch.Received, batch.Pending });
 			Go(Phase.Return, now, 25000);
 			return false;
 		}
-		if (_phase == Phase.Receipt)
+		if (_phase == Phase.Receipt || (closedBeforeConfirm && receipt == GripReceipt.Received))
 		{
 			ctx.StatusLine = $"核对{_vendor.Name}到账，已兑换 {batch.Received} 个";
 			if (busy || batch.Pending) return false;
-			ctx.RecordDiagnostic?.Invoke("grip-verified", new { _vendor.ItemId, count, batch.Received, batch.Levels });
+			ctx.RecordDiagnostic?.Invoke("grip-verified", new { _vendor.ItemId, count, batch.Received, batch.Levels, closedBeforeConfirm, remaining = batch.Remaining(reserve) });
 			Service.Log.Info($"[Grip] verified item={_vendor.ItemId} count={count} exchanged={batch.Received} remaining={batch.Remaining(reserve)}");
 			Go(settings.AutoExchangeGrips && batch.Remaining(reserve) > 0 ? Phase.Approach : Phase.Return, now, 25000, 550);
 			return false;
 		}
+		// An early close can also clear the NPC target before the inventory refresh.
+		// Only observe here. Never repeat the purchase or relax the prompt checks.
+		if (_phase == Phase.Confirm && !prompt && !talk) return false;
 		if (!settings.AutoExchangeGrips || batch.Remaining(reserve) == 0)
 		{
 			if (_phase != Phase.Approach || busy) return Fail(ctx, "已取消兑换，未确认当前对话");
@@ -228,7 +253,9 @@ internal sealed class GripExchangeController : IDisposable
 			if (!_vendor.MatchesMenu(labels, EnglishDialogue) || list->GetItemDisabledState(_vendor.MenuIndex))
 				return Fail(ctx, "兑换菜单位置、名称不符或尚未解锁");
 			if (!DeepDungeonUi.Fire(choices, _vendor.MenuIndex)) return Fail(ctx, "选择制作选项失败");
+			batch.RecordMenuSelection();
 			Go(Phase.Confirm, now, 12000, 350);
+			ctx.RecordDiagnostic?.Invoke("grip-menu-selected", new { _vendor.NpcId, _vendor.ItemId, count, batch.Received });
 			return false;
 		}
 		if (_phase == Phase.Confirm && prompt)
@@ -240,6 +267,7 @@ internal sealed class GripExchangeController : IDisposable
 			if (!batch.BeginConfirmation(reserve, count)) return Fail(ctx, "底线或库存校验失败");
 			Go(Phase.Receipt, now, 15000, 350);
 			if (!DeepDungeonUi.Fire(yes, 0)) return Fail(ctx, "确认结果未知，停止重试");
+			ctx.RecordDiagnostic?.Invoke("grip-confirm-sent", new { _vendor.ItemId, count, batch.Received });
 		}
 		return false;
 	}

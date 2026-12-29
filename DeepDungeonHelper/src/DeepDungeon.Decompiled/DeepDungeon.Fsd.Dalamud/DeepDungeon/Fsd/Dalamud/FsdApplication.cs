@@ -58,6 +58,18 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 
 	public bool IsRunActive => _module.IsRunActive;
 
+	public void WriteTwStartupDiagnostics(IPluginLog log, IDataManager data)
+	{
+		try
+		{
+			TwStartupDiagnostics.Write(_module, log, data);
+		}
+		catch (Exception ex)
+		{
+			try { log.Warning("[DDH startup][TW-Diag] diagnostics outer failure: " + ex.Message); } catch { }
+		}
+	}
+
 	public string? ActiveDetailedMapReleaseId => _module.ActiveDetailedMapReleaseId;
 
 	public DeepDungeonStateSnapshot CurrentDeepDungeonState => _module.CurrentDeepDungeonState;

@@ -21,7 +21,7 @@ public sealed unsafe class StormsExecutionTests
 		dd.DeepDungeonId = 3;
 		dd.Floor = 28;
 		dd.Items[12].Count = 3;
-		dd.Items[12].IsUsable = true;
+		DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetUsable(ref dd.Items[12], true);
 		return dd;
 	}
 
@@ -62,7 +62,7 @@ public sealed unsafe class StormsExecutionTests
 		Assert.False(Allowed(executor, &dd, mode: (FarmingMode)99));
 		Assert.False(Allowed(executor, &dd, boss: true));
 		dd.Items[8].Count = 1;
-		dd.Items[8].IsUsable = true;
+		DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetUsable(ref dd.Items[8], true);
 		Assert.False(Allowed(executor, &dd, slot: 8));
 		Assert.True(Allowed(executor, &dd, slot: 8, purpose: FloorItemUsePurpose.Automatic));
 		dd.DeepDungeonId = 2;
@@ -77,12 +77,12 @@ public sealed unsafe class StormsExecutionTests
 		dd.DeepDungeonBanId = 1;
 		Assert.False(Allowed(executor, &dd));
 		dd.DeepDungeonBanId = 0;
-		dd.Items[12].IsActive = true;
+		DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetActive(ref dd.Items[12], true);
 		Assert.False(Allowed(executor, &dd));
-		dd.Items[12].IsActive = false;
-		dd.Items[12].IsUsable = false;
+		DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetActive(ref dd.Items[12], false);
+		DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetUsable(ref dd.Items[12], false);
 		Assert.False(Allowed(executor, &dd));
-		dd.Items[12].IsUsable = true;
+		DeepDungeon.Fsd.Dalamud.ItemInfoCompat.SetUsable(ref dd.Items[12], true);
 		dd.Items[12].Count = 0;
 		Assert.False(Allowed(executor, &dd));
 	}

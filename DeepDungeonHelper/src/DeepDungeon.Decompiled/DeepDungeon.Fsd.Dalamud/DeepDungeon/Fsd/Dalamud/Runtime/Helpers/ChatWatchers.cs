@@ -127,18 +127,19 @@ public sealed class ChatWatchers : IDisposable
 
 	private void OnLogMessage(NativeDeepDungeonLogMessage message)
 	{
+		// Never reinterpret string-only payloads as numeric row IDs.
 		switch (message.Id)
 		{
 		case 7222u:
 		{
-			if (message.ParameterCount > 0 && TryMapGoldChestOvercapSlot(message.Value1, out var slotIndex))
+			if (!message.HasString && message.ParameterCount > 0 && TryMapGoldChestOvercapSlot(message.Value1, out var slotIndex))
 			{
 				NotifyStateChanged("GoldChestOvercapObserved", 0L, 0, slotIndex);
 			}
 			break;
 		}
 		case 9208u:
-			if (message.ParameterCount > 0)
+			if (!message.HasString && message.ParameterCount > 0)
 			{
 				uint value = message.Value1;
 				if (value >= 1 && value <= 4)
@@ -150,7 +151,7 @@ public sealed class ChatWatchers : IDisposable
 			}
 			break;
 		case 9209u:
-			if (message.ParameterCount > 1)
+			if (!message.HasString && message.ParameterCount > 1)
 			{
 				uint value = message.Value2;
 				if (value >= 1 && value <= 4)
@@ -166,7 +167,7 @@ public sealed class ChatWatchers : IDisposable
 			break;
 		case 10287u:
 			// DeepDungeonDemiclone shares this notice between Orthos (1–3) and Traverse (4–5).
-			if (message.ParameterCount > 0 && message.Value1 is >= 1 and <= 5)
+			if (!message.HasString && message.ParameterCount > 0 && message.Value1 is >= 1 and <= 5)
 				NotifyStateChanged("SilverChestOvercapObserved", silverChestOvercapRowId: message.Value1);
 			break;
 		case 7256u:
@@ -175,7 +176,7 @@ public sealed class ChatWatchers : IDisposable
 			NotifyStateChanged("LogMessage7256", 0L, 0);
 			break;
 		case 11251u:
-			if (message.ParameterCount > 1 && message.Value2 == 4)
+			if (!message.HasString && message.ParameterCount > 1 && message.Value2 == 4)
 			{
 				MazerootLogSequence++;
 				SightState = SightUseStateMachine.MarkConfirmed(SightState);

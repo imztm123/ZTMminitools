@@ -67,7 +67,7 @@ internal sealed class FloorObjectEvidenceTracker : IDisposable
 				if (gameObject != null)
 				{
 					num++;
-					FloorObjectEvidence floorObjectEvidence = new FloorObjectEvidence(gameObject.ObjectIndex, gameObject.GameObjectId, gameObject.EntityId, gameObject.BaseId, gameObject.Position, gameObject.IsTargetable, gameObject.ObjectKind.ToString(), gameObject.CurrentDistance, (ushort)((gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && PassageLocator.IsPassageBase(gameObject.BaseId)) ? ((EventObject*)gameObject.Address)->SharedTimelineState : 0));
+					FloorObjectEvidence floorObjectEvidence = new FloorObjectEvidence(gameObject.ObjectIndex, gameObject.GameObjectId, gameObject.EntityId, gameObject.BaseId, gameObject.Position, gameObject.IsTargetable, gameObject.ObjectKind.ToString(), (byte)Math.Clamp(playerPosition.HasValue ? Vector3.Distance(playerPosition.Value, gameObject.Position) : 0f, 0f, 255f), (ushort)((gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && PassageLocator.IsPassageBase(gameObject.BaseId)) ? ObjectLayoutCompat.SharedTimelineState((EventObject*)gameObject.Address) : 0));
 					if (FsdChestInteraction.TryClassify(gameObject, out var kind))
 					{
 						bool flag = gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Treasure;

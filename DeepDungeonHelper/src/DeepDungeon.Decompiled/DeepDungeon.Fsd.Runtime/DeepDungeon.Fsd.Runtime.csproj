@@ -15,5 +15,6 @@
   <ItemGroup />
   <ItemGroup>
     <ProjectReference Include="..\DeepDungeon.Fsd.Core\DeepDungeon.Fsd.Core.csproj" />
+    <Compile Include="..\Compat\JsonStrictCompat.cs" Link="Compat\JsonStrictCompat.cs" />
   </ItemGroup>
 </Project>

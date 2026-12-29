@@ -81,6 +81,7 @@ internal sealed class TerminalRoomController
 
 	private bool _terminalTransferLandingObserved;
 
+	private DateTime _eoPassageMissingSince;
 	private DateTime _eoTerminalTransferStarted;
 
 	private DateTime _eoTerminalTransferNextTick;
@@ -708,12 +709,13 @@ internal sealed class TerminalRoomController
 	{
 		if (!Eo99TransitionPolicy.CanApproach(dd->DeepDungeonId, dd->Floor, Service.Condition[ConditionFlag.InCombat], _ctx.Duty.PassageOpen))
 		{
+			_eoPassageMissingSince = default;
 			return false;
 		}
 		DateTime utcNow = DateTime.UtcNow;
 		if (utcNow < _eoTerminalTransferNextTick)
 		{
-			return _eoTerminalTransferStarted != default(DateTime);
+			return _eoTerminalTransferStarted != default || _eoPassageMissingSince != default;
 		}
 		_eoTerminalTransferNextTick = utcNow.AddMilliseconds(500.0);
 		IGameObject gameObject = null;
@@ -727,16 +729,23 @@ internal sealed class TerminalRoomController
 		}
 		if (gameObject == null)
 		{
-			if (_eoTerminalTransferStarted != default(DateTime))
+			if (_eoPassageMissingSince == default)
 			{
-				if ((utcNow - _eoTerminalTransferStarted).TotalSeconds > 60.0)
+				_eoPassageMissingSince = utcNow;
+				_navHelper.Cancel();
+				RecordReplayEvent("eo99-result-passage-missing", new
 				{
-					StopResultReview("99层通关后前往终局房间逾时；已保留副本，请检查传送装置。", utcNow);
-				}
-				return true;
+					expected = Eo99TransitionPolicy.PassageBaseId,
+					objects = Service.GameObjects.Where(o => o.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj)
+						.Select(o => new { o.BaseId, o.IsTargetable }).ToArray()
+				});
 			}
-			return false;
+			Status = _ctx.StatusLine = "99层传送已开启，等待终局传送装置。";
+			if (Eo99TransitionPolicy.WaitExpired(_eoTerminalTransferStarted, _eoPassageMissingSince, utcNow))
+				StopResultReview("99层未找到终局传送装置，已保留副本，请手动检查。", utcNow);
+			return true;
 		}
+		_eoPassageMissingSince = default;
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		if (localPlayer == null)
 		{

@@ -67,9 +67,9 @@ public sealed class RunHost : IDisposable
 
 	private RunContext? _activeDutyAttemptContext;
 
-	private IDutyState.DutyCompletedDelegate? _dutyCompletedHandler;
+	private Action<IDutyStateEventArgs>? _dutyCompletedHandler;
 
-	private IDutyState.DutyWipedDelegate? _dutyWipedHandler;
+	private Action<IDutyStateEventArgs>? _dutyWipedHandler;
 
 	private string? _dutyObservationBlock;
 
@@ -846,11 +846,11 @@ public sealed class RunHost : IDisposable
 		lock (_dutyAttemptEventLock)
 		{
 			long generation = ++_nextDutyAttemptGeneration;
-			IDutyState.DutyCompletedDelegate dutyCompletedDelegate = (IDutyStateEventArgs args) =>
+			Action<IDutyStateEventArgs> dutyCompletedDelegate = (IDutyStateEventArgs args) =>
 			{
 				OnDutyCompleted(context, generation, args);
 			};
-			IDutyState.DutyWipedDelegate dutyWipedDelegate = (IDutyStateEventArgs args) =>
+			Action<IDutyStateEventArgs> dutyWipedDelegate = (IDutyStateEventArgs args) =>
 			{
 				OnDutyWiped(context, generation, args);
 			};
@@ -860,21 +860,21 @@ public sealed class RunHost : IDisposable
 			_dutyWipedHandler = dutyWipedDelegate;
 			try
 			{
-				Service.DutyState.DutyCompleted += dutyCompletedDelegate;
-				Service.DutyState.DutyWiped += dutyWipedDelegate;
+				DutyEvents.Completed += dutyCompletedDelegate;
+				DutyEvents.Wiped += dutyWipedDelegate;
 			}
 			catch
 			{
 				try
 				{
-					Service.DutyState.DutyCompleted -= dutyCompletedDelegate;
+					DutyEvents.Completed -= dutyCompletedDelegate;
 				}
 				catch
 				{
 				}
 				try
 				{
-					Service.DutyState.DutyWiped -= dutyWipedDelegate;
+					DutyEvents.Wiped -= dutyWipedDelegate;
 				}
 				catch
 				{
@@ -892,8 +892,8 @@ public sealed class RunHost : IDisposable
 	{
 		lock (_dutyAttemptEventLock)
 		{
-			IDutyState.DutyCompletedDelegate dutyCompletedHandler = _dutyCompletedHandler;
-			IDutyState.DutyWipedDelegate dutyWipedHandler = _dutyWipedHandler;
+			Action<IDutyStateEventArgs> dutyCompletedHandler = _dutyCompletedHandler;
+			Action<IDutyStateEventArgs> dutyWipedHandler = _dutyWipedHandler;
 			if (dutyCompletedHandler == null && dutyWipedHandler == null)
 			{
 				return;
@@ -906,7 +906,7 @@ public sealed class RunHost : IDisposable
 			{
 				if (dutyCompletedHandler != null)
 				{
-					Service.DutyState.DutyCompleted -= dutyCompletedHandler;
+					DutyEvents.Completed -= dutyCompletedHandler;
 				}
 			}
 			catch (Exception value)
@@ -923,7 +923,7 @@ public sealed class RunHost : IDisposable
 			{
 				if (dutyWipedHandler != null)
 				{
-					Service.DutyState.DutyWiped -= dutyWipedHandler;
+					DutyEvents.Wiped -= dutyWipedHandler;
 				}
 			}
 			catch (Exception value2)

@@ -86,6 +86,8 @@ internal partial class FsdEngine
 		if (includeStock) DrawPotionStock();
 	}
 
+	partial void TraceTwDetection(string phase, bool force);
+
 	private void DrawRefreshCompanions() => RefreshCompanions(force: false);
 
 	private void RefreshCompanions(bool force)
@@ -164,6 +166,7 @@ internal partial class FsdEngine
 		{
 			_rotationPreflightError = L10n.Text("自动输出状态暂时无法确认，请稍后重试。", "Cannot detect rotation status. Try again later.");
 		}
+		TraceTwDetection("refresh", force);
 	}
 
 	private uint _stockGenericId;
