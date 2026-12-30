@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.5**。 [国服安装包](DeepDungeonHelper-v1.0.4.5.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.6**。 [国服安装包](DeepDungeonHelper-v1.0.4.6.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,14 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.6 更新
+
+- 修复死宫失败后重新进场时旧存档窗口仍在显示，导致同一空槽被重复提交的问题。四宫共用此修复。
+- 选择固定队和起始楼层前，复核窗口、选项和列表状态。固定队确认与单人确认分别处理。若入场回应超时，保留存档并提示检查现场。
+- 保留原有正常失败清档重试、连续失败上限、循环计数及存档归属校验。导出日志新增入场操作前的记录与等待原因。
+
+安装包 SHA-256 `2c892409910a8601ff10370cb0d4174a1004c462600f035d753601a92df10c46`
 
 ## 1.0.4.5 更新
 

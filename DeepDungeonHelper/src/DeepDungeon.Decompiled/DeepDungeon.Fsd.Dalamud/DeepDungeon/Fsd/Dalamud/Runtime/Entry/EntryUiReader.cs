@@ -97,8 +97,9 @@ internal static class EntryUiReader
 						entryUiKind = ((text2 == text["ENTER_SOLO"]) ? EntryUiKind.SoloConfirmation : EntryUiKind.Unknown);
 					}
 					AtkComponentButton* yesButton = ((AddonSelectYesno*)addon)->YesButton;
+					text2 += $"|yes={(nint)yesButton:X}";
 					flag = yesButton != null && !yesButton->IsEnabled && entryUiKind != EntryUiKind.Unknown;
-					if (yesButton == null)
+					if (yesButton == null || !addon->IsReady)
 					{
 						entryUiKind = EntryUiKind.Incomplete;
 					}
@@ -107,12 +108,19 @@ internal static class EntryUiReader
 			}
 			case "SelectString":
 			{
+				if (!IsOnlySelectString(addon))
+				{
+					entryUiKind = EntryUiKind.Incomplete;
+					why = "menu-not-exclusive-or-ready";
+					break;
+				}
 				if (!TryReadMenu(addon, out string[] labels2, out list))
 				{
+					why = "list-not-ready";
 					entryUiKind = EntryUiKind.Incomplete;
 					break;
 				}
-				text2 = text2 + "|choices=" + string.Join("|", labels2);
+				text2 = $"{text2}|list={(nint)list:X}|choices=" + string.Join("|", labels2);
 				if (array.Contains(text["ENTER_MENU_TITLE"]) && labels2.Contains(text["ENTER_MENU_FIXED"]) && labels2.Contains(text["ENTER_MENU_MATCHING"]) && labels2.Contains(text["ENTER_MENU_BACK"]))
 				{
 					num = EntryMenuChoice.FindUnique(labels2, text["ENTER_MENU_FIXED"]);
@@ -133,6 +141,10 @@ internal static class EntryUiReader
 					{
 						why = "指定起始层选项不存在或不唯一。";
 					}
+				}
+				if (num >= 0 && !ReadyChoice(addon, list, labels2.Length, num, out why))
+				{
+					entryUiKind = EntryUiKind.Incomplete;
 				}
 				break;
 			}
@@ -299,18 +311,54 @@ internal static class EntryUiReader
 		return true;
 	}
 
-	public unsafe static bool ActivateSelectStringChoice(AtkUnitBase* addon, string expected)
+	// Entry only. The generic reader is also used by the vendor and save cleanup.
+	private static unsafe bool IsOnlySelectString(AtkUnitBase* expected)
 	{
-		if (!TryReadMenu(addon, out string[] labels, out AtkComponentList* list))
+		if (expected == null || !expected->IsReady || !expected->IsVisible) return false;
+		bool found = false;
+		for (int i = 1; i <= 5; i++)
 		{
+			var current = (AtkUnitBase*)Service.GameGui.GetAddonByName("SelectString", i).Address;
+			if (current == null || !current->IsVisible) continue;
+			if (current != expected) return false;
+			found = true;
+		}
+		return found;
+	}
+
+	private static unsafe bool ReadyChoice(AtkUnitBase* addon, AtkComponentList* list,
+		int count, int choice, out string reason)
+	{
+		reason = "list-not-ready";
+		if (list == null || list->IsUpdatePending || choice < 0 || choice >= count) return false;
+		var popup = &((AddonSelectString*)addon)->PopupMenu.PopupMenu;
+		if (popup->List != list || popup->EntryCount != count)
+		{
+			reason = "popup-changing";
 			return false;
 		}
-		int num = EntryMenuChoice.FindUnique(labels, expected);
-		if (num < 0 || list->GetItemDisabledState(num))
+		if (list->GetItemDisabledState(choice) || list->GetItemRenderer(choice) == null)
 		{
+			reason = "item-unavailable";
 			return false;
 		}
-		return DeepDungeonUi.Fire(addon, num);
+		reason = "";
+		return true;
+	}
+
+	internal static unsafe bool ActivateSelectStringChoice(EntryUiObservation current, string expected)
+	{
+		if (current.Addon != "SelectString" || current.Kind is not (EntryUiKind.PartyChoice or EntryUiKind.FloorChoice)
+			|| !TryGetActiveAddon("SelectString", out var addon) || (nint)addon != current.Address ||
+			addon->Id != current.AddonId || !IsOnlySelectString(addon) ||
+			!TryReadMenu(addon, out var labels, out var list)) return false;
+		int index = EntryMenuChoice.FindUnique(labels, expected);
+		if (index != current.Choice || !ReadyChoice(addon, list, labels.Length, index, out _)) return false;
+
+		// Use the list's own click event, as for DeepDungeonMenu. Do not fire a
+		// second callback or touch the addon after its handler may have closed it.
+		list->DispatchItemEvent(index, AtkEventType.ListItemClick);
+		return true;
 	}
 
 	public unsafe static string StringAt(AtkUnitBase* addon, int index)

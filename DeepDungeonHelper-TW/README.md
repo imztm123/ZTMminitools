@@ -1,6 +1,10 @@
 # 深宮引路人 DDH 台服版
 
-**台服 1.0.3.7 · Dalamud API 13 · .NET 9**
+**台服 1.0.3.8 · Dalamud API 13 · .NET 9**
+
+## 1.0.3.8 更新
+
+修正四宮重新進場時可能重複選取存檔的問題。等待選單穩定後再操作，降低切換視窗時當機的風險。無法確認回應時會停止並保留存檔。原有失敗重試及循環規則不變。 匯出日誌現可查看進場操作前的紀錄和等待原因。
 
 ## 安裝
 
@@ -10,7 +14,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.3.7-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.3.8-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -27,4 +31,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `71dcbfc0635404360fd27469095f8f68f5ccf8ad24eaa51ef2c9e1616d4b1865`
+安裝包 SHA-256 `ab8b5ebd34ef12d112252e60df46fd5e61ac4af678816f8a49ad9161b3440525`

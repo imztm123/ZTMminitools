@@ -321,6 +321,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
                     return;
                 }
                 if (context.Entrance.KeepHandshake) return;
+                if (session.Plan.IsTeam) _entry?.PauseForRegroup();
                 // Never reuse a READY received before a party member left the entrance.
                 if (_team!=null) { _team.Dispose(); _team=null; _memberPrepared=false; }
                 if (_entranceReady) _leaderHandshake?.BeginRound();
@@ -334,6 +335,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			{
 				if (DateTime.UtcNow < _leaderRetryAtUtc || !LeaderLobbyReady(DateTime.UtcNow, context))
 				{
+					_entry?.PauseForRegroup();
 					context.StatusLine = "等待固定队全员回到大厅并回报 READY。";
 					return;
 				}
@@ -341,7 +343,11 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			if (_team != null && !_entered)
 			{
 				if (session.Plan.TeamMember && !_memberPrepared && !PrepareMember(context)) return;
-				if (!_team.Update(context)) return;
+				if (!_team.Update(context))
+				{
+					_entry?.PauseForRegroup();
+					return;
+				}
 			}
 			if ((!_entered && !TryEnterDuty(context)) || context.Duty.StateReadFailed || context.Duty.IsTransitioning || DutyState.IsClientTransitioning)
 			{

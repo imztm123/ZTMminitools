@@ -96,11 +96,12 @@ public sealed class DeepDungeonUi
 	}
 
 	public static bool ClickSaveSlotForEntry(int slotIndex, SaveSlotSnapshot? expected = null)
-        => !SaveEventCompat.Strict && ClickSaveSlotForEntry(slotIndex,expected,0,null);
+        => !SaveEventCompat.Strict && ClickSaveSlotForEntry(slotIndex,expected,0,null,out _);
 
     internal unsafe static bool ClickSaveSlotForEntry(int slotIndex, SaveSlotSnapshot? expected,
-        uint dungeon, IReadOnlyList<SaveSlotSnapshot> snapshot)
+        uint dungeon, IReadOnlyList<SaveSlotSnapshot> snapshot, out bool uncertain)
 	{
+		uncertain = false;
 		try
 		{
 			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out _,dungeon,false) ||
@@ -110,7 +111,11 @@ public sealed class DeepDungeonUi
 				return false;
 			}
 			int num = slotIndex;
-			if (!SaveEventCompat.Submit(num, 0)) return false;
+			// An exception after entering the native agent is not proof that the input was rejected.
+			uncertain = true;
+			bool sent = SaveEventCompat.Submit(num, 0);
+			uncertain = false;
+			if (!sent) return false;
 			try
 			{
 				Service.Log.Info($"[DeepDungeonUi] ClickSaveSlotForEntry via Agent: slot={num}, mode=0");

@@ -44,7 +44,12 @@ internal sealed class DungeonEntryController : IDisposable
 	private SaveSlotSnapshot? _bound;
 
 	private bool _verifiedSource;
-	private bool _saveSelectionSent;
+	private EntryResponseGuard _response = new();
+    private bool _saveSelectionSent => _response.SelectionSent;
+    private bool _dispatching;
+    private int _attempt;
+    private string _lastWait = "";
+    private long _nextWaitTrace;
 
     private readonly SaveReadWait _saveWait=new(),_panelWait=new();
     private (ulong Actor,uint Job) _operator;
@@ -52,6 +57,7 @@ internal sealed class DungeonEntryController : IDisposable
     private bool _expectList;
     internal CreatedSaveProof Proof { get; set; }
     internal bool HasSelectionReceipt => _saveSelectionSent;
+    internal void PauseForRegroup() => _response.PauseForParty();
     internal bool SaveBlocked { get; private set; }
 
 	private long _nextReadAt;
@@ -117,6 +123,7 @@ internal sealed class DungeonEntryController : IDisposable
 			}
 			_cleanup = new EntranceWindowCleanup();
 			_dispatch = new EntryDispatchGate();
+            _response = new EntryResponseGuard();
 			_panelsAbsentSince = 0L;
 			SetStatus("等待可识别的入口 UI。");
 		}
@@ -128,6 +135,7 @@ internal sealed class DungeonEntryController : IDisposable
 
 	public unsafe EntryResult Update()
 	{
+		if (_dispatching) return Result;
 		RunContext context = _context;
 		if (context == null || _text == null || Result.Outcome != EntryOutcome.Pending)
 		{
@@ -136,6 +144,7 @@ internal sealed class DungeonEntryController : IDisposable
 		}
 		if (DutyState.IsClientTransitioning || context.Duty.IsTransitioning)
 		{
+			_response.Interrupt();
 			_approach.Reset();
 			_navigation?.Cancel();
 			SetStatus("等待过图与角色载入。");
@@ -161,7 +170,7 @@ internal sealed class DungeonEntryController : IDisposable
 		}
 		EntryUiObservation entryUiObservation = EntryUiReader.Read(_text, SourceFloor);
         bool retryEligible = EntranceNpcRetry.Eligible(entryUiObservation.Kind, entryUiObservation.QueuePending,
-            _verifyOnly, _bound.HasValue, _expectList || _saveSelectionSent, _dispatch.Pending.HasValue);
+            _verifyOnly, _bound.HasValue, _expectList || _saveSelectionSent, _response.Started);
         if (!retryEligible && context.Entrance.NpcRetry.Attempts > 0)
         {
             context.RecordDiagnostic?.Invoke("entrance-interaction", new {
@@ -183,64 +192,18 @@ internal sealed class DungeonEntryController : IDisposable
             if (actor!=_operator) return Fail("角色或職業已變更，停止操作存檔。",true);
             if (_saveSelectionSent && entryUiObservation.QueuePending && entryUiObservation.QueueMatches)
                 _entryAcknowledged=true;
-            bool atList=entryUiObservation.Addon=="DeepDungeonSaveData";
-            bool queueConfirmed=entryUiObservation.QueuePending && entryUiObservation.QueueMatches;
-            bool pendingResponse=_saveSelectionSent && !_entryAcknowledged &&
-                entryUiObservation.Kind is EntryUiKind.Unknown or EntryUiKind.Incomplete or EntryUiKind.None;
-            if (!context.Duty.IsInDuty && !queueConfirmed && (atList || _expectList || pendingResponse))
+            if (!_response.Started && !context.Duty.IsInDuty && entryUiObservation.Addon=="DeepDungeonSaveData")
             {
                 if (_saveWait.Expired(tickCount))
                 {
-                    TwTrace.Emit("tw-save-read",new {reason="entry-timeout",step=entryUiObservation.Kind.ToString(),_saveSelectionSent});
                     SaveBlocked=true;
-                    return Fail("等待存檔列表或選槽結果逾時。請匯出日誌，原存檔已保留。");
+                    return Fail("等待存檔列表逾時，請匯出日誌，原存檔已保留。");
                 }
             }
             else _saveWait.Clear();
-            if (SaveReadWait.HoldList(context.Duty.IsInDuty,atList,_saveSelectionSent,
-                    entryUiObservation.QueuePending,entryUiObservation.QueueMatches))
-            {
-                SetStatus("已送出選槽，等待入場回應。");
-                return Result;
-            }
         }
-		EntryDispatchReceipt? pending = _dispatch.Pending;
-		if (pending.HasValue && pending.GetValueOrDefault().Action == "Commence")
-		{
-			if (context.Duty.IsInDuty)
-			{
-				goto IL_0148;
-			}
-			if (!entryUiObservation.QueuePending)
-			{
-				EntryUiKind kind = entryUiObservation.Kind;
-				if (kind == EntryUiKind.EntranceMenu || kind == EntryUiKind.ReadSaves || (entryUiObservation.Kind == EntryUiKind.None && entryUiObservation.QueueState == ContentsFinderQueueState.None && _dispatch.ResultStillUnconfirmed(tickCount)))
-				{
-					goto IL_0148;
-				}
-			}
-		}
-		goto IL_0153;
-		IL_0153:
-		pending = _dispatch.Pending;
-		bool flag = pending.HasValue && pending.GetValueOrDefault().Action == "Commence";
-		if (flag && entryUiObservation.Kind == EntryUiKind.None && !entryUiObservation.QueuePending)
-		{
-			SetStatus("已送出入场确认，等待可识别的任务状态或过图。");
-			return Result;
-		}
-		if (entryUiObservation.ConfirmDisabled)
-		{
-			_dispatch.ObserveDisabledControl(entryUiObservation.Revision);
-		}
-		else
-		{
-			EntryUiKind kind = entryUiObservation.Kind;
-			if (kind != EntryUiKind.Incomplete && kind != EntryUiKind.Unknown)
-			{
-				_dispatch.Observe(entryUiObservation.Revision, tickCount, flag);
-			}
-		}
+        if (entryUiObservation.Kind is not (EntryUiKind.Incomplete or EntryUiKind.Unknown))
+            _dispatch.Observe(entryUiObservation.Revision, tickCount);
 		if (entryUiObservation.Kind != EntryUiKind.None)
 		{
 			_navigation?.Cancel();
@@ -270,8 +233,26 @@ internal sealed class DungeonEntryController : IDisposable
 				}
 			}
 		}
-		// Reading a row alone is not authorization to accept a queue pop.
-		bool selected = _bound.HasValue && ((!SaveEventCompat.Strict && context.FarmingPlan?.IsSavedClimb != true) || _saveSelectionSent);
+        EntryProgress progress = _response.Observe(entryUiObservation, context.Duty.IsInDuty, tickCount);
+        if (progress != EntryProgress.Continue)
+        {
+            TraceWait(entryUiObservation, tickCount, _response.Reason);
+            if (progress == EntryProgress.Timeout)
+                return StopUncertain(L10n.Text("等待入场回应超时。已保留存档，未重发指令。请检查入口窗口并导出日志。",
+                    "Entry response timed out. Save kept. Check the entrance dialog and export the log."));
+            SetStatus(progress == EntryProgress.Stabilizing
+                ? L10n.Text("正在确认入口窗口。","Checking the entrance dialog.")
+                : L10n.Text("已送出入场操作，等待游戏回应。","Entry action sent. Waiting for the game."));
+            return Result;
+        }
+        if (_response.Started)
+        {
+            if (context.Duty.IsInDuty) TraceWait(entryUiObservation,tickCount,"in-duty");
+            else if (entryUiObservation.QueuePending && entryUiObservation.QueueMatches)
+                TraceWait(entryUiObservation,tickCount,"matched-queue");
+        }
+        // Merely reading an empty slot is never evidence of its selection.
+        bool selected = _bound.HasValue && _saveSelectionSent;
 		EntryDecision entryDecision = EntryUiPolicy.Decide(new EntryFacts(Transitioning: false, context.Duty.IsInDuty, context.Duty.DungeonId, context.Duty.Floor, entryUiObservation.Kind, selected, entryUiObservation.QueuePending, entryUiObservation.QueueMatches, Service.PartyList.Length <= 1), _dungeon.DutyDungeonId, SourceFloor, _prepared == null);
 		if (entryDecision.Action == EntryAction.Conflict)
 		{
@@ -305,11 +286,6 @@ internal sealed class DungeonEntryController : IDisposable
 			SetStatus(SaveEventCompat.Strict && (entryUiObservation.Kind==EntryUiKind.Unknown ||
                 entryUiObservation.Kind==EntryUiKind.Incomplete && entryUiObservation.Addon!="DeepDungeonSaveData")
                 ? "等待可識別的入口視窗，未操作。" : entryDecision.Reason + ((entryUiObservation.Detail.Length > 0) ? $" [{entryUiObservation.Addon}: {entryUiObservation.Detail}]" : ""));
-			return Result;
-		}
-		if (flag && entryDecision.Action != EntryAction.Commence)
-		{
-			SetStatus("已送出入场确认，等待原任务的结果。");
 			return Result;
 		}
 		EntryAction action = entryDecision.Action;
@@ -373,6 +349,7 @@ internal sealed class DungeonEntryController : IDisposable
 		}
         if (!_verifyOnly && !context.Duty.IsInDuty && !context.Entrance.ConfirmGroup(context))
         {
+            _response.PauseForParty();
             SetStatus(L10n.Text("等待固定队重新集合","Waiting for party to regroup"));
             return Result;
         }
@@ -386,123 +363,165 @@ internal sealed class DungeonEntryController : IDisposable
 			return Result;
 		}
 		_approach.Reset();
-		bool flag2;
-		switch (entryDecision.Action)
-		{
-		case EntryAction.SelectSave:
-		case EntryAction.SelectFixedParty:
-		case EntryAction.Confirm:
-		case EntryAction.AdvanceExplanation:
-		case EntryAction.SelectFloor:
-			flag2 = !entryUiObservation.ConfirmDisabled && !entryUiObservation.QueuePending && entryUiObservation.QueueState == ContentsFinderQueueState.None;
-			break;
-		case EntryAction.Commence:
-			flag2 = !entryUiObservation.ConfirmDisabled && entryUiObservation.QueueState == ContentsFinderQueueState.Ready;
-			break;
-		default:
-			flag2 = false;
-			break;
-		}
-		bool sameActionStillOffered = flag2;
-		if (!_dispatch.CanDispatch(tickCount, sameActionStillOffered))
-		{
-			pending = _dispatch.Pending;
-			if (pending.HasValue)
-			{
-				EntryDispatchReceipt valueOrDefault = pending.GetValueOrDefault();
-				SetStatus(_dispatch.ResultStillUnconfirmed(tickCount) ? $"已送出 {valueOrDefault.Action}，尚未观测到{valueOrDefault.Expected}，目前画面未提供可重送的证据。" : $"已送出 {valueOrDefault.Action}，等待{valueOrDefault.Expected}。");
-			}
-			return Result;
-		}
-		EntryUiObservation entryUiObservation2 = EntryUiReader.Read(_text, SourceFloor);
-		if (entryUiObservation2.Kind != entryUiObservation.Kind || entryUiObservation2.Revision != entryUiObservation.Revision || entryUiObservation2.ConfirmDisabled || entryUiObservation2.QueueState != entryUiObservation.QueueState || entryUiObservation2.QueuePending != entryUiObservation.QueuePending || entryUiObservation2.QueueMatches != entryUiObservation.QueueMatches)
-		{
-			return Result;
-		}
-		switch (entryDecision.Action)
-		{
-		case EntryAction.OpenSaves:
-			flag2 = EntryUiReader.ActivateChoice((AtkUnitBase*)entryUiObservation2.Address, _text["START_MENU_ENTER"]);
-			break;
-		case EntryAction.SelectSave:
-		{
-			SaveSlotSnapshot? bound = _bound;
-			if (SaveEventCompat.Strict && Proof!=null && (entryUiObservation2.Slots==null ||
-                !Proof.Continue(SourceFloor,entryUiObservation2.Slots,_operator,false)))
-                return Fail("續跑來源與新建存檔不一致，保留存檔。",true);
-            flag2 = bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(bound.GetValueOrDefault().Index,
-                SaveEventCompat.Strict || context.FarmingPlan?.IsSavedClimb==true ? bound : null,
-                _dungeon.DutyDungeonId,entryUiObservation2.Slots);
-            if(SaveEventCompat.Strict && flag2 && Proof!=null &&
-                !Proof.Continue(SourceFloor,entryUiObservation2.Slots!,_operator,true))return Fail("存檔來源確認失敗。",true);
-            if(SaveEventCompat.Strict && flag2 && _prepared==null)
-            {
-                Proof=CreatedSaveProof.AfterSelection(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
-                    _operator.Actor,_operator.Job,entryUiObservation2.Slots,true);
-                if (Proof==null)return Fail("新建存檔的空槽證據不完整，請手動檢查。",true);
-            }
-			_saveSelectionSent |= flag2;
-			break;
-		}
-		case EntryAction.SelectFixedParty:
-			flag2 = EntryUiReader.ActivateSelectStringChoice((AtkUnitBase*)entryUiObservation2.Address, _text["ENTER_MENU_FIXED"]);
-			break;
-		case EntryAction.SelectFloor:
-			flag2 = EntryUiReader.ActivateSelectStringChoice((AtkUnitBase*)entryUiObservation2.Address, _text.FloorLabel(SourceFloor));
-			break;
-		case EntryAction.Confirm:
-			flag2 = DeepDungeonUi.Fire((AtkUnitBase*)entryUiObservation2.Address, 0);
-			break;
-		case EntryAction.AdvanceExplanation:
-			flag2 = DeepDungeonUi.Fire((AtkUnitBase*)entryUiObservation2.Address);
-			break;
-		case EntryAction.Commence:
-			flag2 = DeepDungeonUi.ClickCommenceButton();
-            if(flag2)context.Entrance.Commenced();
-			break;
-		default:
-			flag2 = false;
-			break;
-		}
-		bool flag3 = flag2;
-        if(SaveEventCompat.Strict && flag3)
+		if (!_dispatch.CanDispatch(tickCount)) return Result;
+        if (context.Token.IsCancellationRequested || context.StatusIsError || context.Duty.StateReadFailed)
         {
-            if(entryDecision.Action==EntryAction.OpenSaves)_expectList=true;
-            if(entryDecision.Action==EntryAction.SelectSave){_expectList=false;_saveWait.Clear();}
-            if(_saveSelectionSent && entryDecision.Action is EntryAction.Confirm or EntryAction.Commence or EntryAction.SelectFloor or EntryAction.SelectFixedParty)
-                _entryAcknowledged=true;
+            _response.Interrupt();
+            return Result;
         }
-        TwTrace.Emit("tw-duty-transition",new {step=entryDecision.Action.ToString(),sourceSlot=SourceSlot,
-            dungeon=_dungeon.DutyDungeonId,floor=SourceFloor,sent=flag3},"entry",entryDecision.Action.ToString()+flag3);
-		string expected = entryDecision.Action switch
-		{
-			EntryAction.OpenSaves => "读取存档列表", 
-			EntryAction.SelectSave => "入场对话或任务申请", 
-			EntryAction.Commence => "任务入场结果", 
-			_ => "下一个入场画面或任务申请", 
-		};
-		_dispatch.RecordDispatch(tickCount, (flag3 && entryDecision.Action != EntryAction.OpenSaves) ? new EntryDispatchReceipt?(new EntryDispatchReceipt(entryDecision.Action.ToString(), expected)) : ((EntryDispatchReceipt?)null));
-		if (flag3)
-		{
-			_lastNativeRequestAt = tickCount;
-		}
-		SetStatus(flag3 ? entryDecision.Reason : "原生操作未送出；等待重试。");
-		context.RecordDiagnostic?.Invoke("entry-action", new
-		{
-			action = entryDecision.Action.ToString(),
-			Kind = entryUiObservation.Kind,
-			Addon = entryUiObservation.Addon,
-			AddonId = entryUiObservation.AddonId,
-			sourceSlot = SourceSlot,
-			floor = SourceFloor,
-			sent = flag3
-		});
-		Service.Log.Info($"[DungeonEntry] action={entryDecision.Action}, ui={entryUiObservation.Kind}, slot={SourceSlot}, floor={SourceFloor}, sent={flag3}");
-		return Result;
-		IL_0148:
-		_dispatch.ClearReceipt();
-		goto IL_0153;
+
+        _dispatching = true;
+        try { return DispatchEntry(context, action, entryUiObservation, tickCount); }
+        finally { _dispatching = false; }
 	}
+
+    private unsafe EntryResult DispatchEntry(RunContext context, EntryAction action, EntryUiObservation observed, long now)
+    {
+        int attempt = ++_attempt;
+        long stableMs = _response.StableMs(now);
+        // The run recorder flushes this before we re-read the live window. No raw
+        // dialog strings, fingerprints, actor IDs or native pointers in the log.
+        context.RecordDiagnostic?.Invoke("entry-action-begin", new
+        {
+            attempt, action=action.ToString(), dungeon=_dungeon.DutyDungeonId, floor=SourceFloor,
+            sourceSlot=SourceSlot, creating=_prepared==null, ui=observed.Kind.ToString(),
+            observed.Addon, observed.AddonId, choice=observed.Choice, stableMs,
+            previous=_response.LastSent.ToString(), elapsedMs=_response.WaitingMs(now),
+            observed.QueuePending, observed.QueueMatches, queue=observed.QueueState?.ToString(),
+            selectionSent=_saveSelectionSent
+        });
+
+        bool sent = false;
+        bool uncertain = false;
+        bool sourceConflict = false;
+        string reason = "not-sent";
+        EntryUiObservation current = EntryUiReader.Read(_text, SourceFloor);
+        bool same = EntryResponseGuard.SameWindow(observed, current);
+        if (!same || context.Duty.IsInDuty || context.Duty.IsTransitioning || DutyState.IsClientTransitioning ||
+            context.Duty.StateReadFailed || context.Token.IsCancellationRequested)
+        {
+            reason = same ? "transition" : "window-changed";
+        }
+        else
+        {
+            try
+            {
+                switch (action)
+                {
+                    case EntryAction.OpenSaves:
+                        sent = EntryUiReader.ActivateChoice((AtkUnitBase*)current.Address, _text["START_MENU_ENTER"]);
+                        break;
+                    case EntryAction.SelectSave:
+                        if (SaveEventCompat.Strict && Proof != null && (current.Slots == null ||
+                            !Proof.Continue(SourceFloor, current.Slots, _operator, false)))
+                        {
+                            sourceConflict = true;
+                            reason = "source-conflict";
+                            break;
+                        }
+                        sent = _bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(SourceSlot, _bound,
+                            _dungeon.DutyDungeonId, current.Slots, out uncertain);
+                        break;
+                    case EntryAction.SelectFixedParty:
+                        sent = EntryUiReader.ActivateSelectStringChoice(current, _text["ENTER_MENU_FIXED"]);
+                        break;
+                    case EntryAction.SelectFloor:
+                        sent = EntryUiReader.ActivateSelectStringChoice(current, _text.FloorLabel(SourceFloor));
+                        break;
+                    case EntryAction.Confirm:
+                        sent = DeepDungeonUi.Fire((AtkUnitBase*)current.Address, 0);
+                        uncertain = !sent;
+                        break;
+                    case EntryAction.AdvanceExplanation:
+                        sent = DeepDungeonUi.Fire((AtkUnitBase*)current.Address);
+                        uncertain = !sent;
+                        break;
+                    case EntryAction.Commence:
+                        sent = DeepDungeonUi.ClickCommenceButton();
+                        if (sent) context.Entrance.Commenced();
+                        else uncertain = true;
+                        break;
+                }
+                if (uncertain) reason = "native-result-unknown";
+                else if (sent) reason = "dispatched";
+            }
+            catch (Exception ex)
+            {
+                uncertain = true;
+                reason = ex.GetType().Name;
+            }
+        }
+
+        long finished = Environment.TickCount64;
+        _dispatch.RecordDispatch(finished);
+        if (sent)
+        {
+            _response.Submitted(current.Kind, finished);
+            _lastNativeRequestAt = finished;
+        }
+        else _response.Interrupt();
+
+        context.RecordDiagnostic?.Invoke("entry-action", new
+        {
+            attempt, action=action.ToString(), observed.Kind, observed.Addon, observed.AddonId,
+            sourceSlot=SourceSlot, floor=SourceFloor, sent, uncertain, reason,
+            elapsedMs=finished-now, currentKind=current.Kind.ToString(), currentId=current.AddonId
+        });
+        if (sourceConflict) return Fail("續跑來源與新建存檔不一致，保留存檔。",true);
+        if (uncertain)
+            return StopUncertain(L10n.Text("无法确认入场指令结果，已停止且保留存档。请导出日志。",
+                "Entry result unknown. Stopped with save preserved. Export the log."));
+
+        if (SaveEventCompat.Strict && sent)
+        {
+            if (action == EntryAction.OpenSaves) _expectList = true;
+            if (action == EntryAction.SelectSave)
+            {
+                _expectList = false;
+                _saveWait.Clear();
+                if (Proof != null && !Proof.Continue(SourceFloor,current.Slots!,_operator,true))
+                    return Fail("存檔來源確認失敗，已保留存檔。",true);
+                if (_prepared == null)
+                {
+                    Proof = CreatedSaveProof.AfterSelection(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
+                        _operator.Actor,_operator.Job,current.Slots,true);
+                    if (Proof == null) return Fail("新建存檔的空槽證據不完整，請手動檢查。",true);
+                }
+            }
+            if (_saveSelectionSent && action is EntryAction.Confirm or EntryAction.Commence or
+                EntryAction.SelectFloor or EntryAction.SelectFixedParty) _entryAcknowledged = true;
+        }
+        TwTrace.Emit("tw-duty-transition",new {step=action.ToString(),sourceSlot=SourceSlot,
+            dungeon=_dungeon.DutyDungeonId,floor=SourceFloor,sent},"entry",action.ToString()+sent);
+        SetStatus(sent ? L10n.Text("入场操作已送出，等待游戏回应。","Entry action sent. Waiting for the game.")
+            : L10n.Text("窗口尚未就绪，正在重新确认。","Checking the entry dialog again."));
+        Service.Log.Info($"[DungeonEntry] action={action}, ui={observed.Kind}, slot={SourceSlot}, floor={SourceFloor}, sent={sent}");
+        return Result;
+    }
+
+    private void TraceWait(EntryUiObservation ui, long now, string reason)
+    {
+        string detail = ui.Detail is "popup-changing" or "item-unavailable" or "list-not-ready" or
+            "not-ready" or "menu-not-exclusive-or-ready" ? ui.Detail : "";
+        string key = $"{_response.LastSent}/{ui.Kind}/{reason}/{detail}";
+        if (key == _lastWait && now < _nextWaitTrace) return;
+        _lastWait = key;
+        _nextWaitTrace = now + 5000;
+        _context?.RecordDiagnostic?.Invoke("entry-response", new
+        {
+            attempt=_attempt, dungeon=_dungeon.DutyDungeonId, floor=SourceFloor, sourceSlot=SourceSlot,
+            previous=_response.LastSent.ToString(), current=ui.Kind.ToString(), ui.Addon, ui.AddonId,
+            reason, detail, waitingMs=_response.WaitingMs(now), stableMs=_response.StableMs(now),
+            ui.QueuePending, ui.QueueMatches, ui.ConfirmDisabled, selectionSent=_saveSelectionSent
+        });
+    }
+
+    private EntryResult StopUncertain(string reason)
+    {
+        // A fixed-party leader may retry lobby errors, never an uncertain save transaction.
+        SaveBlocked = true;
+        return Fail(reason);
+    }
 
 	private bool BindPrepared(IReadOnlyList<SaveSlotSnapshot> slots, out string error)
 	{
@@ -584,15 +603,7 @@ internal sealed class DungeonEntryController : IDisposable
 			}
 		}
 		_navigation?.Cancel();
-		if (!_dispatch.CanDispatch(now))
-		{
-			EntryDispatchReceipt? pending = _dispatch.Pending;
-			if (pending.HasValue)
-			{
-				SetStatus("已与入口 NPC 互动，等待" + pending.GetValueOrDefault().Expected + "。");
-			}
-			return;
-		}
+		if (!_dispatch.CanDispatch(now)) return;
 		float distance = NpcInteractionGuard.InteractionRange.Distance(localPlayer.Position, gameObject.Position);
         bool canWalk = retryEligible && entrance.CanWalkCloser && _context.Configuration.AutoTravelToEntrance;
         if (retry.Begin(gameObject.GameObjectId, now, distance, canWalk))
@@ -646,7 +657,7 @@ internal sealed class DungeonEntryController : IDisposable
 
 	private EntryResult Fail(string reason, bool sourceConflict = false)
 	{
-		if (SaveEventCompat.Strict && (sourceConflict || _expectList || _saveSelectionSent)) SaveBlocked=true;
+		if (sourceConflict || _saveSelectionSent || SaveEventCompat.Strict && _expectList) SaveBlocked=true;
         TwTrace.Emit("tw-duty-transition",new {step="entry-failed",sourceConflict,sourceSlot=SourceSlot,selected=_saveSelectionSent});
         Result = new EntryResult(sourceConflict ? EntryOutcome.SourceConflict : EntryOutcome.Conflict, SourceSlot, SourceFloor, reason);
 		if (_context != null)
