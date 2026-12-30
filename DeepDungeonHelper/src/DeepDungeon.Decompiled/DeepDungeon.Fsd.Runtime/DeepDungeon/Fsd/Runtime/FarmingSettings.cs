@@ -21,7 +21,7 @@ public sealed class FarmingSettings
 	public bool DeepProgressionEmergencyTakeoverEnabled { get; set; }
 
 	public bool SummitRush { get; set; }
-	public bool IsRush(FarmingMode mode) => SummitRush && !TeamEnabled && mode == FarmingMode.DeepProgression;
+	public bool IsRush(FarmingMode mode) => SummitRush && mode == FarmingMode.DeepProgression;
 	public bool AllowPalaceSilver(FarmingMode mode) => DungeonId == 1 && !TeamEnabled && mode == FarmingMode.DeepProgression;
 
 	public bool TeamEnabled { get; set; }
@@ -70,6 +70,7 @@ public sealed class FarmingSettings
 		FarmingMode.Aetherpool => "Aetherpool:Prepared",
 		FarmingMode.HoardDiscovery => "HoardDiscovery:Prepared",
 		FarmingMode.SpeedLeveling => "SpeedLeveling:Create",
+		_ when TeamEnabled && IsRush(farmingMode) => "PartySummitRush:Create",
 		_ when IsRush(farmingMode) && DungeonId == 1 => "SummitRush:Palace",
 		_ when IsRush(farmingMode) => "SummitRush:Create",
 		_ when AllowPalaceSilver(farmingMode) => "DeepProgression:Palace",

@@ -33,14 +33,16 @@ public class AutoFoodTests
 	}
 
 	[Fact]
-	public void ChestRouteBlocksSprintButFoodWaitsOnlyForInteraction()
+	public void ChestRouteLeavesSprintAndFoodAvailableUntilInteraction()
 	{
 		var op = new OpenChestOp(new ChestInteractionTarget(new Vector3(54.7f, 0, 0), FloorChestKind.Banded));
 		Assert.NotNull(op.ActiveChestAttempt);
-		Assert.True(SprintPriorityEvaluator.HasFloorPriority(new FloorItemUseSession(), new PendingIntuitionState(),
-			null, op.ActiveChestAttempt, false, 1, false, DateTime.UtcNow));
+		Assert.False(SprintPriorityEvaluator.HasFloorPriority(new FloorItemUseSession(), new PendingIntuitionState(),
+			null, op, false, 1, false, DateTime.UtcNow));
 		Assert.Empty(AutoFoodHelper.DelayReason(false, false, op.ProtectsCommit));
 		op.ActiveChestAttempt!.InteractionStartedAtUtc = DateTime.UtcNow;
+		Assert.True(SprintPriorityEvaluator.HasFloorPriority(new FloorItemUseSession(), new PendingIntuitionState(),
+			null, op, false, 1, false, DateTime.UtcNow));
 		Assert.NotEmpty(AutoFoodHelper.DelayReason(false, false, op.ProtectsCommit));
 		Assert.NotEmpty(AutoFoodHelper.DelayReason(false, true, false));
 		Assert.NotEmpty(AutoFoodHelper.DelayReason(true, false, false));

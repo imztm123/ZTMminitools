@@ -61,7 +61,12 @@ internal sealed class AutoFoodHelper
 		return !fed && now >= _retryAt;
 	}
 
-	internal void Dispatched(long now) => _retryAt = now + 15000;
+	internal long DispatchSequence { get; private set; }
+	internal void Dispatched(long now)
+	{
+		_retryAt = now + 15000;
+		DispatchSequence++;
+	}
 
 	internal string Status { get; private set; } = "";
 	private bool Wait(string reason)
@@ -105,7 +110,7 @@ internal sealed class AutoFoodHelper
 		return Wait(L10n.Text("未找到所选品质的食物", "Selected quality out of stock"));
 	}
 
-	// Sprint yields for the entire chest objective. Food only needs the short commit window.
+	// Food uses its own commit guard, independent of sprint navigation decisions.
 	internal static string DelayReason(bool dutyBusy, bool recoveryDispatched, bool interactionProtected)
 	{
 		if (dutyBusy) return L10n.Text("等待副本切换结束", "Waiting for duty transition");

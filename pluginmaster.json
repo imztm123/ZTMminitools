@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.2.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.2.zip",
-        "LastUpdate": "1798635674",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.3.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.3.zip",
+        "LastUpdate": "1798645879",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.4.2",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.2.zip",
-        "Changelog": "四宫聚魔柄兑换按唯一选项名称识别，无法兑换时跳过本轮并继续探索。宝藏发现成就、强化／陶片模式会在入口检查残留对话，补充等待原因和恢复日志。",
+        "AssemblyVersion": "1.0.4.3",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.3.zip",
+        "Changelog": "新增四宫组队快速登顶。全员选同一模式，从各宫最高入口新建存档，沿用组队登顶道具规则，完成一轮后保档停止。修复组队换组核档关窗时序，补充握手与层段不匹配提示。优化远距离开箱冲刺、宝藏寻路及天宫多灯笼择优，减少舞者友方技能失败造成的站位误判。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

@@ -19,6 +19,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 public sealed class RunContext : IDisposable
 {
 	internal readonly Entry.GripExchangeController Grips = new();
+	internal Coord.HohLanternSession LanternSession;
 
     internal readonly Entry.EntranceTravel Entrance = new();
 

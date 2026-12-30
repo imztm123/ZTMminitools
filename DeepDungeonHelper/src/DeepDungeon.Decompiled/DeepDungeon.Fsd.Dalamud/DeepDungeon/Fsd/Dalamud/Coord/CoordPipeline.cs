@@ -71,6 +71,8 @@ internal sealed class CoordPipeline
 
 	internal FloorObjectiveKind SelectedObjective => _selectedObjective;
 
+	internal string? SprintTask => (_lastWinner ?? _objectiveOp ?? _encounter.Current)?.GetType().Name;
+
 	internal OpenChestOp? ActiveChestOp => _objectiveOp as OpenChestOp;
 
 	internal ChestInteractionAttempt? ActiveChestAttempt => _objectiveOp?.ActiveChestAttempt;
@@ -171,7 +173,10 @@ internal sealed class CoordPipeline
 		{
 			if (outcome == NavOutcome.Failed)
 			{
-				floorOperation?.OnNavFailed(now);
+				if (floorOperation is SiteWorkOp { SiteKind: ObjectiveSiteKind.Candidate } probe && native.LastNavFailure == HoardApproach.Blocked)
+					probe.OnNoProbeStand(now);
+				else
+					floorOperation?.OnNavFailed(now);
 			}
 			record = _record;
 			op = floorOperation?.GetType().Name;

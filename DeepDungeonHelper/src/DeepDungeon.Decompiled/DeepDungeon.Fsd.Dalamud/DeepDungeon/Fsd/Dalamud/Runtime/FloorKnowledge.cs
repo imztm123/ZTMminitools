@@ -37,6 +37,9 @@ internal sealed class FloorKnowledge
 
 	internal readonly List<RawWorldPosition> ObservedSightPositions = new List<RawWorldPosition>();
 
+	// A failed blind probe is neither a completed observation nor a failed real chest.
+	private readonly HashSet<string> _unreachableProbes = new(StringComparer.Ordinal);
+
 	private readonly HashSet<string> _completedProbes = new HashSet<string>(StringComparer.Ordinal);
 
 	private readonly HashSet<ulong> _completedChestEntities = new HashSet<ulong>();
@@ -436,6 +439,16 @@ internal sealed class FloorKnowledge
 	internal static string ProbeKey(int room, in RawWorldPosition position)
 	{
 		return $"cand:{room}:{position.X:0.###}:{position.Y:0.###}:{position.Z:0.###}";
+	}
+
+	internal void MarkProbeUnreachable(string key)
+	{
+		if (_unreachableProbes.Add(key)) Bump();
+	}
+
+	internal int RemoveUnreachableProbes(List<(int Room, string Key, Vector3 Pos, float P)> candidates)
+	{
+		return _unreachableProbes.Count == 0 ? 0 : candidates.RemoveAll(p => _unreachableProbes.Contains(p.Key));
 	}
 
 	internal void MarkProbeCompleted(string key)

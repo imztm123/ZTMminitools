@@ -147,6 +147,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	private PassageGoal? _selectedPassage;
 
 	internal bool CommitProtected { get; set; }
+	internal HohLanternSurvey Lanterns { get; init; }
+	internal bool LanternWaiting { get; set; }
 
 	internal bool KnowledgeHoardAcquired
 	{
@@ -425,6 +427,11 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			return;
 		}
 		long tickCount = Environment.TickCount64;
+		if (Lanterns != null)
+		{
+			_routeDirty |= Lanterns.Observe(evidence, _navigationMap, tickCount);
+			if (_activity.PassageOpen && !_activity.InCombat) Lanterns.Step(playerPos, tickCount);
+		}
 		int num = ((_chestCapacity.Count == 0) ? (-1) : SiteSearchBoundary.ReadStoneCount(dd));
 		foreach (var (key, tuple2) in _chestCapacity)
 		{
@@ -664,7 +671,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			FloorsetHoardOpportunity = floorsetHoardOpportunity
 		});
 		fk.EvidenceState = hoardEvidenceState;
-		List<(int, string, Vector3, float)> list = new List<(int, string, Vector3, float)>();
+		List<(int Room, string Key, Vector3 Pos, float P)> list = new();
 		Dictionary<string, double> optionalProb = new Dictionary<string, double>();
 		_palantirCandidateCount = 0;
 		bool requestedPalantir = false;
@@ -758,6 +765,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		bool bandedFilter = floorWorkPolicy.IncludeBanded(flag4, fk.HoardChestRetry.HasPending,
             fk.HoardAcquired || fk.HoardChestRetry.HasResolvedOrExhausted);
 		ObjectiveSiteSource.ObjectiveSiteFilter filter = new ObjectiveSiteSource.ObjectiveSiteFilter(floorWorkPolicy.OpenBronze, floorWorkPolicy.OpenSilver, floorWorkPolicy.OpenGold, bandedFilter, HuntMobs: true, ProbeRooms: true, Exit: true);
+		// Filter blind candidates only. A later indicator or banded chest at this position still wins.
+		int skippedProbes = fk.RemoveUnreachableProbes(list);
 		List<ObjectiveSite> list2 = ObjectiveSiteSource.Produce(evidence, filter, playerRoom, spawnRoom, _anchors, list, intel);
 		list2.RemoveAll((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.HoardIndicator);
 		if (!floorWorkPolicy.DiscoveryOnly)
@@ -800,7 +809,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			list2.Add(new ObjectiveSite(-2, ObjectiveSiteKind.Hoard, num ?? (-1), exactHoardPosition.Value, 1f, 3f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, $"hoard:{exactHoardPosition.Value.X:0.###}:{exactHoardPosition.Value.Y:0.###}:{exactHoardPosition.Value.Z:0.###}", 0uL));
 		}
 		list2.RemoveAll((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.ConfirmedChest && objectiveSite2.Chest == FloorChestKind.Banded && fk.HoardChestRetry.ShouldSuppressSite(objectiveSite2.Position));
-		bool flag5 = hoardEvidenceState == HoardEvidenceState.BlindSearch && list.Any(((int Room, string Key, Vector3 Pos, float P) candidate) => _failedWorkKeys.ContainsKey(candidate.Key) && !fk.IsProbeCompleted(candidate.Key));
+		bool flag5 = hoardEvidenceState == HoardEvidenceState.BlindSearch &&
+			(skippedProbes > 0 || list.Any(candidate => _failedWorkKeys.ContainsKey(candidate.Key) && !fk.IsProbeCompleted(candidate.Key)));
 		if (floorWorkPolicy.ClearFirst(_activity.PassageOpen, _failedWorkKeys.ContainsKey("quota")))
 		{
 			// Reserve this member's rooms while they open the passage. The
@@ -1241,6 +1251,26 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		if (flag10 && passageGoal.HasValue)
 		{
 			PassageGoal valueOrDefault = passageGoal.GetValueOrDefault();
+			if (Lanterns != null && num16 == 0 && !valueOrDefault.IsSearch && evidence.Available)
+			{
+				var candidates = new HohLanternPolicy.Option[evidence.PassageActors.Count];
+				bool committed = false;
+				for (int j=0; j<candidates.Length; ++j)
+				{
+					var actor = evidence.PassageActors[j];
+					var beacon = new PassageBeacon(actor.GameObjectId, actor.BaseId, actor.SharedTimelineState,
+						dist.RoomOf(actor.Position), actor.Position);
+					var candidate = new PassageGoal(beacon.Room, beacon.Position, beacon.ActorId);
+					bool eligible = !_failedWorkKeys.ContainsKey(candidate.Key) && !_observedPassageWork.Contains(candidate.Key);
+					candidates[j] = new(beacon, actor.LanternArg, Lanterns.Stable(beacon.ActorId), eligible, dist.Meters(playerPos,actor.Position));
+					if (CommitProtected && Head is {Kind: ObjectiveSiteKind.Passage} prior && prior.ActorId == beacon.ActorId &&
+						!NativePassageAvailability.IsRemoved(beacon.BaseId,beacon.State)) committed = true;
+				}
+				bool near = partyExit && ExitPassageOp.PartyRange.Contains(playerPos,valueOrDefault.Position);
+				valueOrDefault = Lanterns.Choose(valueOrDefault,candidates,playerPos,committed || HohLanternPolicy.Trigger.Contains(playerPos,valueOrDefault.Position),
+					inCombat,LanternWaiting || near,Environment.TickCount64);
+				_selectedPassage = valueOrDefault;
+			}
 			objectiveSite = new ObjectiveSite(-100, valueOrDefault.IsSearch ? ObjectiveSiteKind.PassageSearch : ObjectiveSiteKind.Passage, valueOrDefault.Room, valueOrDefault.Position, ObjectiveSiteSource.RewardOf(ObjectiveSiteKind.Passage, FloorChestKind.Bronze), 4f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, valueOrDefault.Key, valueOrDefault.ActorId);
 			list2.Add(objectiveSite.Value);
 		}
@@ -1823,7 +1853,17 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	private void RejectWorkKey(string key, WorkFailure failure)
 	{
-		_failedWorkKeys[key] = failure;
+		if (failure.Kind == ObjectiveSiteKind.Candidate && failure.Failure == FailureKind.ProbeNoStand && _knowledge?.Floor is { } floor)
+		{
+			// Room transitions and bitmap refreshes clear transient work failures. An exhausted
+			// blind probe stays excluded for this floor generation, including a return to this room.
+			floor.MarkProbeUnreachable(key);
+			_record?.Invoke("hoard-probe-skipped", new { floor = floor.Floor, key, reason = "no-stand", scope = "floor" });
+		}
+		else
+		{
+			_failedWorkKeys[key] = failure;
+		}
 		_sites.RemoveAll((ObjectiveSite s) => SiteKey(in s) == key);
 		_routeWork.RemoveAll((RoomSitePlanner.RouteWorkItem w) => SiteKey(w.Site) == key);
 	}
@@ -1857,6 +1897,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		if (outcome == SiteWorkOutcome.Failed)
 		{
+			if (site.Kind == ObjectiveSiteKind.Passage)
+				Lanterns?.Failed(site.ActorId, failure?.ToString() ?? "unknown");
 			if (site.Kind == ObjectiveSiteKind.ConfirmedChest && site.Chest == FloorChestKind.Banded)
 			{
 				HoardChestRetryEntry entry = floorKnowledge.HoardChestRetry.GetOrCreate(site.Position);

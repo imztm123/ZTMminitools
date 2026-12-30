@@ -111,6 +111,12 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		SetStatus("等待目前副本与出口 UI。");
 	}
 
+	internal static bool AwaitMemberTransfer(FarmingPlan plan, ExitAction action, EntryDispatchReceipt receipt,
+		string scope, long sinceDispatch) =>
+		plan is { TeamMember: true, Mode: FarmingMode.DeepProgression } &&
+		receipt.Scope == scope && receipt.Action == nameof(ExitAction.ConfirmRestExit) &&
+		action == ExitAction.ApproachRestExit && sinceDispatch is >= 0 and < 2500;
+
 	public unsafe ExitOutcome Update()
 	{
 		RunContext context = _context;
@@ -203,6 +209,14 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		if (pending.HasValue)
 		{
 			EntryDispatchReceipt valueOrDefault = pending.GetValueOrDefault();
+			// The rest exit can become targetable again before the zone transition starts.
+			// A confirmed arrival above still completes immediately.
+			if (returnToEntrance && AwaitMemberTransfer(context.FarmingPlan, exitAction, valueOrDefault, text, tickCount - _lastRequest))
+			{
+				_navigation?.Cancel();
+				SetStatus(L10n.Text("已确认离开休息区，等待过图。", "Rest area exit confirmed. Waiting for transfer."));
+				return Outcome;
+			}
 			if (valueOrDefault.Scope != text || (guarded && CompletedDutyExitGuard.AdvancesToResult(valueOrDefault.Action, exitAction)) || (valueOrDefault.Action == "LeaveResult" && (exitAction == ExitAction.ConfirmDutyExit || exitAction == ExitAction.ConfirmRestExit)) || (exitUiObservation.Kind == ExitUiKind.None && _dispatch.ResultStillUnconfirmed(tickCount) && (exitAction == ExitAction.RequestDutyExit || exitAction == ExitAction.ApproachRestExit || exitAction == ExitAction.ApproachDutyExit)))
 			{
 				_dispatch.ClearReceipt();

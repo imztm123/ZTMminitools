@@ -8,5 +8,6 @@ internal enum FailureKind
 	Terminal,
 	PassageRemoved,
 	PassageUnobserved,
-	PassageNoTransfer
+	PassageNoTransfer,
+	ProbeNoStand
 }

@@ -89,7 +89,7 @@ public sealed class RunHost : IDisposable
 
 	public FloorPhaseController FloorController => _floorController;
 
-	internal bool HasPriorityOperation => _exit.IsLeaveActive || _floorController.HasPendingPriorityAction;
+	internal SprintFloorPriority SprintPriority(DateTime now) => _floorController.SprintPriority(now);
 
 	public string CurrentScenarioName => _attachedScenario?.Name ?? string.Empty;
 

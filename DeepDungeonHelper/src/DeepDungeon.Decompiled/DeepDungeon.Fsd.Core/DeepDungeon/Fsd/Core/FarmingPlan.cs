@@ -25,7 +25,7 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 	public int MemberIndex { get; init; }
 	public int MemberCount { get; init; }
 
-	public string DisplayName => SummitRush ? "登顶速刷" : IsTeam ? (Mode == FarmingMode.Hoard ? "组队挖宝" : "组队登顶") : Mode switch
+	public string DisplayName => SummitRush && IsTeam ? "组队快速登顶" : SummitRush ? "登顶速刷" : IsTeam ? (Mode == FarmingMode.Hoard ? "组队挖宝" : "组队登顶") : Mode switch
 	{
 		FarmingMode.Hoard => "挖宝藏", 
 		FarmingMode.Aetherpool => "强化／陶片", 

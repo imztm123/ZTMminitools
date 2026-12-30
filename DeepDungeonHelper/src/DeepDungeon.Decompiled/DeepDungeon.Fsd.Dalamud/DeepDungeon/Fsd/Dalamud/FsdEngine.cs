@@ -249,6 +249,8 @@ internal partial class FsdEngine : IDisposable
 	private ForceMovementController? _forceMovement;
 
 	private bool _recoveryDispatchedThisFrame;
+	private readonly RecoveryPriorityGuard _dedicatedGuard = new();
+	private readonly RecoveryPriorityGuard _genericGuard = new();
 
 	private string _autoSprintSkipInput = string.Empty;
 
@@ -1678,29 +1680,20 @@ internal partial class FsdEngine : IDisposable
 		_detailedMapCatalogManager.Update(_configuration.UseDetailedMap && _detailedMapHostOptions.HasOnlineCatalogService, selectedDetailedMapScenarioKey, _ddHost?.FsdActive ?? false);
 		bool flag = true;
 		bool recoveryDispatched = false;
+		long recoveryNow = Environment.TickCount64;
 		if (_currentInDeepDungeon && _dutyState != null)
 		{
 			flag = _dutyState.Update(framework);
 			if (flag)
 			{
-				try
-				{
-					bool dedicatedDispatched = _recoveryPotion?.Update(in _currentDeepDungeonState) == true;
-					if (dedicatedDispatched)
-					{
-						_genericRecoveryPotion?.DeferAttempt(DateTime.UtcNow.AddSeconds(1.0));
-						recoveryDispatched = true;
-					}
-					else
-					{
-						recoveryDispatched = _genericRecoveryPotion?.Update(in _currentDeepDungeonState) == true;
-					}
-				}
-				catch (Exception ex)
+				if (_genericGuard.Uncertain(recoveryNow) || _dedicatedGuard.Uncertain(recoveryNow))
+					recoveryDispatched = true;
+				else if (_dedicatedGuard.Poll(_recoveryPotion, in _currentDeepDungeonState, recoveryNow))
 				{
 					recoveryDispatched = true;
-					Service.Log.Debug("[RecoveryPotion] update error: " + ex);
+					_genericRecoveryPotion?.DeferAttempt(DateTime.UtcNow.AddSeconds(1.0));
 				}
+				else recoveryDispatched = _genericGuard.Poll(_genericRecoveryPotion, in _currentDeepDungeonState, recoveryNow);
 			}
 		}
 		else
@@ -1799,7 +1792,10 @@ internal partial class FsdEngine : IDisposable
 		UpdateBridgeLeaveDuty(framework);
 		UpdateBridgeDeleteSaveSlot(framework);
 		bool bridgeBusy = _bridgeLeaveDutyFlow != null || _bridgeDeleteSaveFlow != null;
-		bool priorityOperationActive = recoveryDispatched || (_ddHost?.HasPriorityOperation ?? false) || bridgeBusy;
+		var sprintFloor = _ddHost?.SprintPriority(DateTime.UtcNow) ?? default;
+		bool leaveActive = _ddHost?.IsLeavingDuty == true;
+		bool foodRequested = false;
+		long foodSequence = _food.DispatchSequence;
 		try
 		{
 			if (_currentInDeepDungeon && _configuration.AutoUseFood)
@@ -1811,7 +1807,7 @@ internal partial class FsdEngine : IDisposable
 					!flag || bridgeBusy || _ddHost?.IsLeavingDuty == true,
 					recoveryDispatched, _ddHost?.FloorController.ForceMovementInteractionProtected == true);
 				bool requested = _food.Update(_configuration, in _currentDeepDungeonState, delay);
-				priorityOperationActive |= requested;
+				foodRequested = requested;
 				if (requested || before != _food.Status)
 				{
 					_ddHost?.FloorController.RecordReplayEvent("auto-food", new
@@ -1826,6 +1822,11 @@ internal partial class FsdEngine : IDisposable
 		{
 			Service.Log.Error(ex, "[DDH] 自动进食检查失败");
 		}
+		bool potionUnknown = _dedicatedGuard.Uncertain(recoveryNow) || _genericGuard.Uncertain(recoveryNow);
+		var sprintOps = new SprintOperations(sprintFloor, recoveryDispatched && !potionUnknown, potionUnknown,
+			_dedicatedGuard.Error, _genericGuard.Error, foodRequested || _food.DispatchSequence != foodSequence,
+			leaveActive, bridgeBusy, orbitCombat, !flag);
+		bool priorityOperationActive = sprintOps.Priority;
 		try
 		{
 			_autoSprint?.Update(in _currentDeepDungeonState, priorityOperationActive, orbitCombat);
@@ -1833,6 +1834,14 @@ internal partial class FsdEngine : IDisposable
 		catch (Exception ex)
 		{
 			_autoSprint?.ReportException(ex, "update");
+		}
+		try
+		{
+			_autoSprint?.ReportFrame(_ddHost?.Context, in _currentDeepDungeonState, in sprintOps);
+		}
+		catch (Exception ex)
+		{
+			_autoSprint?.ReportException(ex, "sprint-diagnostic");
 		}
 		NavDebug.Tick();
 		PublishActivitySnapshot();
@@ -2298,9 +2307,9 @@ internal partial class FsdEngine : IDisposable
 			error = (L10n.English ? $"Stop floors require climb mode and a multiple of 10 from 10 to {num9}." : L10n.Chinese($"停止层数只支援深层攻略模式，且必须为 10 至 {num9} 的十层边界。"));
 			return false;
 		}
-		if (request.SummitRush && (fixedParty.Enabled || num7.HasValue || num8.HasValue || stopAfterFloor.HasValue || flag6 || flag7))
+		if (request.SummitRush && (num7.HasValue || num8.HasValue || stopAfterFloor.HasValue || flag6 || flag7))
 		{
-			error = L10n.Text("登顶速刷从最高入口新建存档，不支持组队或指定层段。", "Summit farm creates a save at the highest entrance. Parties and custom floors are unavailable.");
+			error = L10n.Text("快速登顶从最高入口新建存档，不支持指定层段或存档。", "Summit Rush starts a new save at the highest entrance. Custom floors and saves are unavailable.");
 			return false;
 		}
 		if (!FarmingPlan.TryCreateForRun(farmingMode2, saveUse2, num4, num5, infinite, flag2, flag3, flag4, flag5, out FarmingPlan plan, out error, num6, request.SummitRush))

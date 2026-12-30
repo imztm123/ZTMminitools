@@ -12,6 +12,8 @@ using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Coord;
 
+internal enum ChestSprintStage { None, Approach, Reapproach, Interrupted, Preparing, WaitingReply, Capacity, Adjusting }
+
 internal sealed class OpenChestOp : FloorOperation
 {
 	private const int OpPriority = 10;
@@ -156,6 +158,46 @@ internal sealed class OpenChestOp : FloorOperation
 	internal NavigationRegionExhaustion? Exhaustion { get; private set; }
 
 	internal HoardInterruptionFlags LastInterruptionFlags { get; private set; }
+
+	// Sprint is evaluated after movement and OnNavArrived. Do not change the lifetime
+	// of ActiveChestAttempt or use the broader site-commit lock for this decision.
+	internal float? SprintDistance
+	{
+		get
+		{
+			if (!_hasPlayerPosition) return null;
+			float distance = Vector3.Distance(_lastPlayerPosition, _lastObservedChestPosition ?? _waypoint.Position);
+			return float.IsFinite(distance) ? distance : null;
+		}
+	}
+
+	private bool _hasPlayerPosition;
+	private bool _observedChestThisTick;
+
+	internal ChestSprintStage SprintStage(DateTime now)
+	{
+		if (_temporaryZeroOffsetRequested || _chestRaiseLeaseRequested)
+			return ChestSprintStage.Adjusting;
+		if (_attempt.NeedsGoldRetry || _attempt.AwaitingReopen || _attempt.SilverReliefIssued ||
+			(_attempt.EntityId != 0 && (_attempt.NeedsCapacityRetry || _attempt.PendingGoldOvercapSlotIndex.HasValue)))
+			return ChestSprintStage.Capacity;
+		if (_attempt.NativeDispatchCount > 0 && !_attempt.AcceptanceRecorded && now < _attempt.NextInteractAt)
+			return ChestSprintStage.WaitingReply;
+		if (_pauseStartedAtUtc != default || _clearingBlockingHostile || Claim.Verb is AttackTargetVerb)
+			return ChestSprintStage.Interrupted;
+		if (_observedChestThisTick && _lastChestObservation.WaitingForReply)
+			return ChestSprintStage.WaitingReply;
+		if (_postVerifyMicroStepNav != null || _recoveryPhase is RecoveryPhase.PostFallbackVerify or RecoveryPhase.DirectInteract)
+			return ChestSprintStage.Adjusting;
+		if (_arrived.HasValue || (_observedChestThisTick && _lastChestObservation.InRange && !_lastChestObservation.SightBlocked))
+			return _openWaitSince == default ? ChestSprintStage.Preparing : ChestSprintStage.WaitingReply;
+		if (_awaySince != default || _attempt.Reapproaching || _unreachableFallbackNav != null ||
+			(_observedChestThisTick && !_lastChestObservation.Available && Claim.Verb is GoToVerb && _openWaitSince != default))
+			return ChestSprintStage.Reapproach;
+		if (_openWaitSince != default || (_attempt.InteractionStartedAtUtc != default && !_attempt.AcceptanceRecorded))
+			return ChestSprintStage.WaitingReply;
+		return ChestSprintStage.Approach;
+	}
 
 	internal override bool ProtectsCommit
 	{
@@ -705,6 +747,8 @@ internal sealed class OpenChestOp : FloorOperation
 		_arrived = null;
 		Claim = MoveClaim.None;
 		_lastPlayerPosition = facts.PlayerPosition;
+		_hasPlayerPosition = true;
+		_observedChestThisTick = false;
 		if (arrived.HasValue)
 		{
 			ResetOrdinaryOffsetSearchWait();
@@ -865,6 +909,7 @@ internal sealed class OpenChestOp : FloorOperation
 				bool moved = Vector3.Distance(facts.PlayerPosition, _fallbackStartPosition) >= FallbackDisplacementThreshold;
 				ChestPositionObservation timeoutObs = native.ObserveChestPosition(_attempt, facts.Evidence);
 				_lastChestObservation = timeoutObs;
+				_observedChestThisTick = true;
 				bool inRangeBlockedByHostile = !_temporaryZeroOffsetRequested
 					&& timeoutObs.Available
 					&& timeoutObs.InRange
@@ -919,6 +964,7 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		ChestPositionObservation chestPositionObservation = native.ObserveChestPosition(_attempt, facts.Evidence);
 		_lastChestObservation = chestPositionObservation;
+		_observedChestThisTick = true;
 		if (_attempt.AwaitingReopen && !chestPositionObservation.Available)
 		{
 			// Let the same chest reappear after the animation, without accepting a neighbour.

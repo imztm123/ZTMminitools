@@ -126,7 +126,9 @@ public sealed class Batch5SprintReworkTests
 		entry.BeginAttemptIfReady(T0.AddSeconds(2.1));
 		Assert.Equal(HoardChestLifecycleState.RevealedUnopened, entry.State);
 		Assert.False(tracker.HasRetryPending);
-		ChestInteractionAttempt active = new ChestInteractionAttempt(new ChestInteractionTarget(Vector3.Zero, FloorChestKind.Banded));
+		var active = new OpenChestOp(new ChestInteractionTarget(Vector3.Zero, FloorChestKind.Banded));
+		Assert.False(SprintPriorityEvaluator.HasFloorPriority(new FloorItemUseSession(), new PendingIntuitionState(), tracker, active, false, 21, false, T0.AddSeconds(2.1)));
+		active.ActiveChestAttempt!.InteractionStartedAtUtc = T0.AddSeconds(2.1);
 		Assert.True(SprintPriorityEvaluator.HasFloorPriority(new FloorItemUseSession(), new PendingIntuitionState(), tracker, active, false, 21, false, T0.AddSeconds(2.2)));
 	}
 

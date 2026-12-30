@@ -56,7 +56,8 @@ internal sealed class ExitPassageOp : FloorOperation
 
 	private const int MaxNavAttempts = 8;
 
-	private static readonly NavigationRange TriggerRange = new NavigationRange(1.5f);
+	private static readonly NavigationRange TriggerRange = HohLanternPolicy.Trigger;
+	internal static readonly NavigationRange PartyRange = new(3.5f);
 
 	internal override bool ProtectsCommit => _stage != Stage.Approach;
 
@@ -151,7 +152,7 @@ internal sealed class ExitPassageOp : FloorOperation
 			return OpStatus.Running;
 		}
 		Vector3 center = vector2 ?? vector;
-		bool near = new NavigationRange(3.5f).Contains(facts.PlayerPosition, center);
+		bool near = PartyRange.Contains(facts.PlayerPosition, center);
 		bool waiting = party && near && !facts.InCombat && !facts.PlayerDead
 			&& (_waitingForLamp || FixedPartyRuntimeBridge.PassageWaitingForLivingPartyMembers?.Invoke(center) != false);
 		if (party && (!vector2.HasValue || facts.InCombat || facts.PlayerDead || !facts.PassageOpen))
@@ -194,8 +195,16 @@ internal sealed class ExitPassageOp : FloorOperation
 				Claim = MoveClaim.Hold(Priority);
 				return OpStatus.Running;
 			}
-			if (party && _movement.Stalled(facts, native, authority, vector, 0.1f))
-				return Replan(native, now, vector);
+			var survey = _lampBaseId == HohLanternPolicy.Lamp ? native.Search?.Lanterns : null;
+			bool preferred = !waiting && survey?.IsPreferred(_actorId) == true;
+			if ((party || preferred) && _movement.Stalled(facts, native, authority, vector, 0.1f))
+			{
+				if (!preferred) return Replan(native, now, vector);
+				survey!.NavigationStalled(_actorId);
+				native.CancelMovement();
+				Claim = MoveClaim.Hold(Priority);
+				return OpStatus.Running;
+			}
 			_nav.Retarget(vector, 0.1f);
 			OpStatus opStatus2 = _nav.Tick(in facts, native, now, in authority);
 			if (opStatus2 == OpStatus.Failed)

@@ -56,11 +56,14 @@ internal sealed partial class AutoSprintController : IDisposable
 
 	private bool _permanentFailureLogged;
 
-	private bool _autoAttemptInProgress;
+	private readonly SprintAttemptGuard _attemptGuard = new();
+	private bool _autoAttemptInProgress => _attemptGuard.InProgress;
 
 	private string _lastScopeLogKey = string.Empty;
 
 	private DeepDungeonStateSnapshot _lastScopeSnapshot;
+
+	private readonly HashSet<uint> _activeSkipStatuses = new();
 
 	private readonly AutoSprintSkipStatusTracker _skipStatusTracker = new AutoSprintSkipStatusTracker();
 
@@ -109,7 +112,7 @@ internal sealed partial class AutoSprintController : IDisposable
 		{
 			_host?.SetSprintUseHooks(this, OnPrepareSprintUse, OnSprintUseCompleted, IsSprintUseDirect);
 		}
-        TraceSprint("not-attempted",null);
+        Stage("not-attempted",null);
 	}
 
 	internal bool IsOperationalOwner => _ownsGlobal && !_disposed && !_superseded;
@@ -145,9 +148,12 @@ internal sealed partial class AutoSprintController : IDisposable
 
     public unsafe void Update(in DeepDungeonStateSnapshot state, bool priorityOperationActive, bool suppressAutomatic = false)
 	{
+		if (_autoAttemptInProgress) return;
+		_frame = default;
+		_exceptionType = null;
 		if (_disposed || _permanentlyDisabled || !EnsureOwnership())
         {
-            TraceSprint(_disposed?"disposed":_permanentlyDisabled?"disabled-by-error":"not-owner",null);
+            Stage(_disposed?"disposed":_permanentlyDisabled?"disabled-by-error":"not-owner",null);
 			return;
 		}
 		if (!Service.Framework.IsInFrameworkUpdateThread)
@@ -159,7 +165,7 @@ internal sealed partial class AutoSprintController : IDisposable
 		// Orbit may start with manual Sprint or while the last auto-cast is in flight.
         if (suppressAutomatic)
         {
-            TraceSprint("orbit-suspended",null);
+            Stage("orbit-suspended",null);
             // An intentional removal must not become a confirmation timeout.
             _confirmation.Reset();
             ResetContext(timestamp);
@@ -176,13 +182,13 @@ internal sealed partial class AutoSprintController : IDisposable
         _nextOrbitCancel = 0;
         if (!_configuration.ActiveMovement().AutoSprint)
         {
-            TraceSprint("off",null);
+            Stage("off",null);
             ResetContext(timestamp);
 			return;
 		}
 		if (!_scopeConsumer.TryEvaluate(in state, out DeepDungeonStateSnapshot _, out string scopeReason))
 		{
-			TraceSprint(scopeReason,null);
+			Stage(scopeReason,null);
             ReportScope(allowed: false, in state, scopeReason);
 			ResetContext(timestamp);
 			return;
@@ -191,7 +197,7 @@ internal sealed partial class AutoSprintController : IDisposable
 		IPlayerCharacter? localPlayer = Service.LocalPlayer;
 		if (localPlayer == null || localPlayer.Address == 0)
         {
-            TraceSprint("player-unavailable",null);
+            Stage("player-unavailable",null);
             ResetContext(timestamp);
 			return;
 		}
@@ -200,7 +206,8 @@ internal sealed partial class AutoSprintController : IDisposable
 		{
 			_dispatch.ResetSession();
 		}
-		bool playerDead = localPlayer.IsDead;
+		bool playerDead = localPlayer.IsDead || localPlayer.CurrentHp == 0;
+		bool inCombat = Service.Condition[ConditionFlag.InCombat];
 		ActionManager* actionManager = ActionManager.Instance();
 		bool zoneBlocked = IsZoneBlocked();
 		bool actionQueued = actionManager != null && actionManager->ActionQueued;
@@ -223,28 +230,33 @@ internal sealed partial class AutoSprintController : IDisposable
 				skillReady = null;
 			}
 		}
-		bool nativeActionBlocked = actionManager == null
-			|| MechanicExecutionState.ActionsBlocked
-			|| MechanicExecutionState.MovementBlocked
+		bool gaze = _host?.GazeTurn != null;
+		bool mechanic = MechanicActionGate.Blocked(MechanicExecutionState.ActionsBlocked || MechanicExecutionState.MovementBlocked,
+			gaze, ActionType.Action, SprintActionId, _host?.WaitingForSerenity == true);
+		bool casting = localPlayer.IsCasting || Service.Condition[ConditionFlag.Casting] || Service.Condition[ConditionFlag.Casting87];
+		bool nativeActionBlocked = actionManager == null || mechanic || casting
 			|| IsActionBlocked()
 			|| !actionEnvironmentAvailable
 			|| _dispatch.IsRecentAttempt(nowSeconds);
 		bool sprintStatusActive = false;
 		bool hasBlockingStatus = false;
-		HashSet<uint> configuredSkipStatuses = AutoSprintSkipStatuses.Merge(_configuration.ActiveMovement().AutoSprintCustomSkipStatusIds);
-		HashSet<uint> activeSkipStatuses = new HashSet<uint>();
+		var custom = _configuration.ActiveMovement().AutoSprintCustomSkipStatusIds;
+		var activeSkipStatuses = _activeSkipStatuses;
+		activeSkipStatuses.Clear();
 		foreach (var status in localPlayer.StatusList)
 		{
 			if (status.StatusId == SprintStatusId)
 			{
 				sprintStatusActive = true;
 			}
-			if (configuredSkipStatuses.Contains(status.StatusId))
+			if (AutoSprintSkipStatuses.IsDefaultStatus(status.StatusId) || status.StatusId != 0 && custom.Contains(status.StatusId))
 			{
 				hasBlockingStatus = true;
 				activeSkipStatuses.Add(status.StatusId);
 			}
 		}
+		_frame = new(inCombat, playerDead, zoneBlocked, casting, actionQueued, animationLocked, mechanic,
+			gaze, actionEnvironmentAvailable, sprintStatusActive, skillReady, activeSkipStatuses);
 		LogSkipStatusChange(activeSkipStatuses);
 		if (_dispatch.ObserveActionQueue(nowSeconds, actionQueued))
 		{
@@ -277,7 +289,7 @@ internal sealed partial class AutoSprintController : IDisposable
 		bool sprintConfirmationPending = _dispatch.RefreshConfirmation(nowSeconds, sprintStatusActive, out bool confirmationTimedOut, paused: hasBlockingStatus && !sprintStatusActive);
 		if (confirmationTimedOut)
 		{
-			_dispatch.RecordStatusTimeout(nowSeconds);
+			_dispatch.RecordStatusTimeout(nowSeconds, inCombat);
             TraceSprintResult("status-timeout",false,_dispatch.AutoStoppedReason);
 			ReportScheduler("status-timeout");
 			ReportFailure("status-unconfirmed", "sprint status was not observed within 3.0s");
@@ -286,11 +298,6 @@ internal sealed partial class AutoSprintController : IDisposable
 		if (_dispatch.RecordBlockedWithAutoStop(nowSeconds, blockedReason))
 		{
 			ReportScheduler("blocked:" + _dispatch.LastBlockedReason);
-		}
-		if (_dispatch.AutoStoppedReason.Length != 0)
-        {
-            TraceSprint(_dispatch.AutoStoppedReason,activeSkipStatuses);
-            return;
 		}
 		bool actionBlocked = nativeActionBlocked || sprintConfirmationPending || hasBlockingStatus;
 		_timing.ObserveBlocked(nowSeconds, zoneBlocked, actionBlocked);
@@ -305,77 +312,108 @@ internal sealed partial class AutoSprintController : IDisposable
 			PriorityOperationActive: priorityOperationActive,
 			SecondsSinceZoneUnblocked: _timing.ZoneUnblockedSeconds(nowSeconds),
 			SecondsSinceActionUnblocked: _timing.ActionUnblockedSeconds(nowSeconds));
-		if (!AutoSprintPolicy.ShouldSprint(in snapshot))
-        {
-            TraceSprint(playerDead?"dead":sprintStatusActive?"already-active":hasBlockingStatus?"skip-status":
-                blockedReason.Length>0?blockedReason:MechanicExecutionState.ActionsBlocked || MechanicExecutionState.MovementBlocked?
-                "mechanic":nativeActionBlocked?"action-blocked":"safety-delay",activeSkipStatuses);
-            return;
-		}
-		if (!_dispatch.TryBeginAutoAttempt(nowSeconds, actionEnvironmentAvailable))
-        {
-            TraceSprint("attempt-gate",activeSkipStatuses);
-            return;
-		}
-		if (_autoAttemptInProgress)
+		bool allowed = AutoSprintPolicy.ShouldSprint(in snapshot) && !_manualInFlight;
+		if (_dispatch.AutoStoppedReason.Length != 0)
 		{
-			return;
-		}
-		_autoAttemptInProgress = true;
-        TraceSprintResult("attempt",false,null);
-        TraceSprint("attempt",activeSkipStatuses);
-		{
-			IPlayerCharacter? packetPlayer = Service.LocalPlayer;
-			string packetFailure = "player-unavailable";
-			SprintPacketDispatchResult packetResult = (packetPlayer == null)
-				? SprintPacketDispatchResult.NotSent
-				: SprintPacketSender.SendSprintAction(packetPlayer, out packetFailure);
-        if(packetPlayer!=null)SprintPacketSender.ObserveDispatch(packetResult,packetFailure,_autoAttemptInProgress);
-			if (packetResult == SprintPacketDispatchResult.Sent || packetResult == SprintPacketDispatchResult.SentWithLocalError)
+			if (!_dispatch.TryBeginTimeoutRecovery(nowSeconds, inCombat, allowed && !gaze))
 			{
-				FinishAutoAttempt(result: true, exceptional: false, null, nowSeconds, direct: true, directPostError: packetResult == SprintPacketDispatchResult.SentWithLocalError ? packetFailure : null);
+				Stage(_dispatch.AutoStoppedReason, activeSkipStatuses);
 				return;
 			}
-			if (packetResult == SprintPacketDispatchResult.NotSent || packetResult == SprintPacketDispatchResult.Unavailable)
-			{
-				ReportFailure("sprint-packet", packetFailure);
-			}
+			// Dispatch with the same exception guard and action gates as an ordinary attempt.
 		}
-		if (!TryCaptureAndClearCooldown(out RecastDetail snapshotCooldown, out int snapshotGroup, out string failure))
-        {
-            TraceRecast(snapshotGroup,null,null,failure);
-            TraceSprintResult("native-unavailable",false,failure);
-			_autoAttemptInProgress = false;
-			_dispatch.CompleteAttempt(nowSeconds, success: false);
-			ReportFailure("cooldown-clear", failure);
+		else if (!allowed)
+		{
+			Stage(playerDead ? "dead" : sprintStatusActive ? "already-active" : hasBlockingStatus ? "skip-status" :
+				blockedReason.Length > 0 ? blockedReason : mechanic ? "mechanic" :
+				casting ? "casting" : _manualInFlight ? "manual" : nativeActionBlocked ? "action-blocked" : "safety-delay",
+				activeSkipStatuses);
 			return;
 		}
-		_autoCooldown = snapshotCooldown;
-		_autoCooldownGroup = snapshotGroup;
-		_autoCooldownValid = true;
+		else if (!_dispatch.TryBeginAutoAttempt(nowSeconds, actionEnvironmentAvailable))
+		{
+			Stage("attempt-gate",activeSkipStatuses);
+			return;
+		}
+
 		try
 		{
-			bool result = FsdActionExecutor.TryUseAction(ActionType.Action, SprintActionId, 3758096384uL, requireReady: true);
-			FinishAutoAttempt(result, exceptional: false, null, nowSeconds, direct: false);
-		}
-		catch (MissingMethodException ex)
-		{
-			FinishAutoAttempt(result: false, exceptional: true, ex, nowSeconds, direct: false);
-			DisablePermanently("native-api-missing: " + ex.Message);
-		}
-		catch (TypeLoadException ex)
-		{
-			FinishAutoAttempt(result: false, exceptional: true, ex, nowSeconds, direct: false);
-			DisablePermanently("native-type-load: " + ex.Message);
+			_attemptGuard.Run(_dispatch, nowSeconds, DispatchAutomatic);
 		}
 		catch (Exception ex)
 		{
-			FinishAutoAttempt(result: false, exceptional: true, ex, nowSeconds, direct: false);
+			if (_autoCooldownValid) RestoreCooldown(_autoCooldown, _autoCooldownGroup);
+			if (ex is MissingMethodException or TypeLoadException or EntryPointNotFoundException)
+				DisablePermanently("native-api-missing: " + ex.GetType().Name);
+			_stage = "attempt-error";
+			ReportException(ex, "automatic-attempt");
 		}
+		finally
+		{
+			_autoCooldownValid = false;
+			_autoCooldownGroup = -1;
+		}
+	}
+
+	private void DispatchAutomatic(double nowSeconds)
+	{
+		if (_dispatch.RecoveryResult == "probe-started") TraceSprintResult("timeout-recovery-probe",false,null);
+		TraceSprintResult("attempt",false,null);
+		Stage("attempt",_frame.Skips);
+		var player = Service.LocalPlayer;
+		if (player == null || player.Address == 0 || player.IsDead)
+		{
+			_dispatch.CompleteAttempt(nowSeconds, false);
+			_attemptGuard.Accounted();
+			Stage("player-unavailable",null);
+			return;
+		}
+		_attemptGuard.EnterCall();
+		var result = SprintPacketSender.SendSprintAction(player, out string failure);
+		if (result is SprintPacketDispatchResult.NotSent or SprintPacketDispatchResult.Unavailable)
+			_attemptGuard.NotSent();
+		SprintPacketSender.ObserveDispatch(result, failure, true);
+		if (result is SprintPacketDispatchResult.Sent or SprintPacketDispatchResult.SentWithLocalError)
+		{
+			FinishAutoAttempt(true, nowSeconds, true, result == SprintPacketDispatchResult.SentWithLocalError ? failure : null);
+			return;
+		}
+		if (result is not (SprintPacketDispatchResult.NotSent or SprintPacketDispatchResult.Unavailable))
+		{
+			_dispatch.MarkSubmissionUncertain(nowSeconds,"unexpected-result");
+			_attemptGuard.Accounted();
+			return;
+		}
+		ReportFailure("sprint-packet", failure);
+		if (!TryCaptureAndClearCooldown(out var cooldown, out int group, out string error))
+		{
+			_dispatch.RecordNativeUnavailable(nowSeconds);
+			_attemptGuard.Accounted();
+			_stage = "native-unavailable";
+			TraceRecast(group,null,null,error);
+			TraceSprintResult("native-unavailable",false,error);
+			ReportFailure("cooldown-clear", error);
+			return;
+		}
+		_autoCooldown = cooldown;
+		_autoCooldownGroup = group;
+		_autoCooldownValid = true;
+		_attemptGuard.EnterCall();
+		bool accepted = FsdActionExecutor.TryUseAction(ActionType.Action, SprintActionId, 3758096384uL, requireReady: true);
+		if (!accepted) _attemptGuard.NotSent();
+		FinishAutoAttempt(accepted, nowSeconds, false);
 	}
 
 	public void ReportException(Exception exception, string source)
 	{
+		if (source is "update" or "automatic-attempt")
+		{
+			_exceptionType = exception.GetType().Name;
+			_stage = "attempt-error";
+			_dispatch.InterruptRecovery();
+			if (!_disposed && !_permanentlyDisabled && exception is (MissingMethodException or TypeLoadException or EntryPointNotFoundException))
+				DisablePermanently("native-api-missing: " + exception.GetType().Name);
+		}
 		if (_disposed)
 		{
 			return;
@@ -433,7 +471,6 @@ internal sealed partial class AutoSprintController : IDisposable
 		}
 		_autoCooldownValid = false;
 		_autoCooldownGroup = -1;
-		_autoAttemptInProgress = false;
 		_timing.Attempts.Reset();
 		_dispatch.ResetSession();
 		_scopeConsumer.Dispose();
@@ -577,59 +614,26 @@ internal sealed partial class AutoSprintController : IDisposable
 		FinishManualAttempt(result, exceptional, error, IsSprintUseDirect(callId), directPostError);
 	}
 
-	private void FinishAutoAttempt(bool result, bool exceptional, Exception? exception, double nowSeconds, bool direct, string? directPostError = null)
+	private void FinishAutoAttempt(bool success, double nowSeconds, bool direct, string? directPostError = null)
 	{
-		_autoAttemptInProgress = false;
-		RecastDetail snapshot = _autoCooldown;
-		int group = _autoCooldownGroup;
-		try
+		if (!success && _autoCooldownValid) RestoreCooldown(_autoCooldown, _autoCooldownGroup);
+		_autoCooldownValid = false;
+		_dispatch.CompleteAttempt(nowSeconds, success);
+		if (success && directPostError != null)
+			_dispatch.MarkSubmissionUncertain(nowSeconds, "post-send:" + directPostError);
+		_attemptGuard.Accounted();
+		_stage = success ? "submitted" : "rejected";
+		if (success)
 		{
-			bool success = result && !exceptional;
-			if (!success)
-			{
-				RestoreCooldown(snapshot, group);
-			}
-			_dispatch.CompleteAttempt(nowSeconds, success);
-			if (success && directPostError != null)
-			{
-				_dispatch.MarkSubmissionUncertain(nowSeconds, "post-send:" + directPostError);
-			}
-			if (success)
-			{
-				Service.Log.Debug($"[AutoSprint] {(direct ? "sprint-submitted" : "sprint-accepted")} source=auto statusPending=true");
-				ReportScheduler("submitted-auto");
-                TraceSprintResult("submitted",false,directPostError);
-			}
-			else if (exception != null)
-			{
-				ReportException(exception, "native-call");
-				ReportScheduler("exception");
-			}
-			else
-			{
-				ReportScheduler("rejected");
-				TraceSprintResult("rejected",false,null);
-                ReportFailure("native-rejected", "native action was rejected or not ready");
-			}
+			Service.Log.Debug($"[AutoSprint] {(direct ? "sprint-submitted" : "sprint-accepted")} source=auto statusPending=true");
+			ReportScheduler("submitted-auto");
+			TraceSprintResult("submitted",false,directPostError);
 		}
-		catch (Exception ex)
+		else
 		{
-			if (direct)
-			{
-				try
-				{
-					_dispatch.MarkSubmissionUncertain(nowSeconds, "post-submit:" + ex.GetType().Name);
-				}
-				catch
-				{
-				}
-			}
-			throw;
-		}
-		finally
-		{
-			_autoCooldownValid = false;
-			_autoCooldownGroup = -1;
+			ReportScheduler("rejected");
+			TraceSprintResult("rejected",false,null);
+			ReportFailure("native-rejected", "native action was rejected or not ready");
 		}
 	}
 
@@ -844,6 +848,7 @@ internal sealed partial class AutoSprintController : IDisposable
 
 	private void ResetContext(long timestamp)
 	{
+		_dispatch.InterruptRecovery();
 		_timing.ResetContext(SecondsSinceOrigin(timestamp));
 	}
 

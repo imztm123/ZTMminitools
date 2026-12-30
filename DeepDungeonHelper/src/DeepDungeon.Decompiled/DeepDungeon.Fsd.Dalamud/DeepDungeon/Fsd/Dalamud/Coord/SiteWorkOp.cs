@@ -34,6 +34,8 @@ internal sealed class SiteWorkOp : FloorOperation
 
 	private NavigateOp _nav;
 
+	private int _noStandAttempts;
+
 	private float _dwellSec;
 
 	private bool _dwelled;
@@ -172,7 +174,9 @@ internal sealed class SiteWorkOp : FloorOperation
 		}
 		if (failed)
 		{
-			Failure = _nav.Failure;
+			// A timeout or an unrelated movement failure is not proof the area is impassable.
+			Failure = _noStandAttempts == _nav.MaxAttempts && _nav.Failure == FailureKind.Unreachable
+				? FailureKind.ProbeNoStand : _nav.Failure;
 			return OpStatus.Failed;
 		}
 		Claim = (flag2 ? MoveClaim.Hold(Priority) : _nav.Claim);
@@ -207,6 +211,14 @@ internal sealed class SiteWorkOp : FloorOperation
 	internal override void OnResumed(DateTime now)
 	{
 		_lastTickUtc = now;
+	}
+
+	internal void OnNoProbeStand(DateTime now)
+	{
+		int before = _nav.Attempts;
+		_nav.OnNavFailed(now);
+		if (_site.Kind == ObjectiveSiteKind.Candidate && _nav.Attempts > before)
+			_noStandAttempts++;
 	}
 
 	internal override void OnNavFailed(DateTime now)

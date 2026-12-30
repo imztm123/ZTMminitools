@@ -201,6 +201,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 	private PlannerDiagnostics _planDiagnostics;
 
 	internal Func<Vector2, NavigationCommand, bool>? BlastGuard { get; init; }
+	internal Func<Vector2, NavigationCommand, bool> LanternGuard { get; init; }
 
 	internal bool NeedsSafetyPlan
 	{
@@ -314,6 +315,8 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 	internal bool PlanningPending => _pendingPlan != null;
 
 	internal Func<Runtime.Floor.FloorObjectEvidenceSnapshot?>? SightEvidence { get; init; }
+	internal Func<ObjectiveSite?> ActiveProbe { get; init; } = static () => null;
+	private readonly HoardApproach _hoardApproach = new();
 	partial void ApplySightTraps(ref INavigationGrid? grid, DateTime now);
 	partial void CheckSightTraps(Vector2 start, NavigationCommand command, ref bool blocked);
 
@@ -491,6 +494,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		float speed = _movementSpeed();
 		CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
 		INavigationGrid? planningGrid;
+		ObjectiveSiteKind? probe;
 		if (TryConsumeBlockedApproachFailure(utcNow))
 		{
 			return NavigationState.Failed;
@@ -589,6 +593,14 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			return NavigationState.StuckRepathing;
 		}
 		NavigationCommand command = wingMove ?? _follower.Step(in _observed);
+        if (region == null && _snapshot == null && LanternGuard?.Invoke(_observed.Position, command) == false)
+        {
+            DropRoute();
+            ReleaseDirect();
+            InvalidatePlanning(utcNow);
+            Diag(utcNow, "hoh-lantern-fallback");
+            return NavigationState.StuckRepathing;
+        }
         if (BlastGuard?.Invoke(_observed.Position, command) == false)
         {
             DropRoute();
@@ -759,7 +771,13 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			{
 				DropRoute();
 			}
-			_nextReplan = utcNow;
+			// Do not reissue a spatial goal every frame when its snapped stop misses the radius.
+			if (probe.HasValue && (route?.Reason is "astar" or HoardApproach.Alternate))
+			{
+				DropRoute();
+				_nextReplan = utcNow + ReplanInterval;
+			}
+			else _nextReplan = utcNow;
 			return NavigationState.StuckRepathing;
 		}
 		if (!flag2)
@@ -773,6 +791,20 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		bool movementLocked = MechanicExecutionState.MovementBlocked || ((object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.Hints?.HoldMovement(utcNow) == true);
 		_observed = _observation.Capture(playerPos, utcNow, movementLocked, (object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.Hints?.PendingKnockback == true);
 		ObserveRouteDiscontinuity(utcNow, playerPos);
+		// Refresh terrain before the watchdog can issue its own retreat on a lift frame.
+		NavBitmap navBitmap = _mapProvider();
+		if (navBitmap != null && !navBitmap.ContainsWorld(playerPos))
+		{
+			navBitmap = null;
+		}
+		if (navBitmap != _observedMap)
+		{
+			_observedMap = navBitmap;
+			InvalidatePlanning(utcNow);
+			DropRoute();
+		}
+		planningGrid = GetTemporaryPlanningGrid(navBitmap, utcNow);
+		ApplySightTraps(ref planningGrid, utcNow);
 		if (_watchdogRetreatPoint.HasValue)
 		{
 			bool retreatInterrupted = BlastGuard?.Invoke(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,
@@ -782,6 +814,9 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			bool retreatBlocked = false;
 			CheckSightTraps(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,
 				new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z)), ref retreatBlocked);
+			if (!retreatInterrupted && !retreatFinished && region == null && _snapshot == null &&
+				LanternGuard?.Invoke(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,
+					new Vector2(_watchdogRetreatPoint.Value.X, _watchdogRetreatPoint.Value.Z))) == false) retreatBlocked = true;
 			if (retreatInterrupted || retreatFinished || retreatBlocked)
 			{
 				_watchdogRetreatPoint = null;
@@ -817,19 +852,6 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			}
 		}
 		_preparedPath = path;
-		NavBitmap navBitmap = _mapProvider();
-		if (navBitmap != null && !navBitmap.ContainsWorld(playerPos))
-		{
-			navBitmap = null;
-		}
-		if (navBitmap != _observedMap)
-		{
-			_observedMap = navBitmap;
-			InvalidatePlanning(utcNow);
-			DropRoute();
-		}
-		planningGrid = GetTemporaryPlanningGrid(navBitmap, utcNow);
-		ApplySightTraps(ref planningGrid, utcNow);
 		if (flag5)
 		{
 			ReleaseDirect();
@@ -851,7 +873,19 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		{
 			DropRoute();
 		}
-		CompleteBackgroundPlan(utcNow, speed, encounterPlanningSnapshot, flag8);
+		probe = region == null && encounterPlanningSnapshot == null && !flag4 && goal.EncounterId == 0
+			? HoardApproach.Match(ActiveProbe(), vector2) : null;
+		CompleteBackgroundPlan(utcNow, speed, encounterPlanningSnapshot, flag8, probe, out bool blockedProbe);
+		if (blockedProbe)
+		{
+			// Exactly one failure per finished search. NavigateOp owns the retry limit.
+			_failure = HoardApproach.Blocked;
+			_nextReplan = utcNow + HoardApproach.Retry;
+			DropRoute();
+			ReleaseDirect();
+			Diag(utcNow, _failure);
+			return NavigationState.Failed;
+		}
 		if (TryConsumeBlockedApproachFailure(utcNow))
 		{
 			return NavigationState.Failed;
@@ -885,7 +919,9 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			}
 			else if (region == null)
 			{
-				StartBackgroundPlan(request);
+				// A temporary collision can outlive all six fast retries. The TW
+				// trap layer can wrap this grid, so check the underlying surface too.
+				StartBackgroundPlan(request, _temporaryPlanningGrid == null ? probe : null);
 			}
 			else
 			{
@@ -1447,18 +1483,25 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		_nativeWriteDestination = _direct.DesiredPosition;
 	}
 
-	private static PlanCompletion MeasurePlan(NavigationPlanner planner, NavigationRequest request, CancellationToken token)
+	private PlanCompletion MeasurePlan(NavigationPlanner planner, NavigationRequest request, CancellationToken token,
+		ObjectiveSiteKind? probe = null)
 	{
 		DateTime utcNow = DateTime.UtcNow;
 		long timestamp = Stopwatch.GetTimestamp();
 		EncounterRoute route = planner.Plan(in request, token);
+		if (probe.HasValue)
+			route = _hoardApproach.Resolve(in request, route, probe.Value, token);
 		route = OrthosArenaGuard.ResolveReentry(in request, route, planner.CurrentTerrain);
 		route = Pt99ArenaGuard.Validate(request, route);
 		double totalMilliseconds = Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
 		DateTime utcNow2 = DateTime.UtcNow;
 		INavigationGrid? currentTerrain = planner.CurrentTerrain;
 		IReadOnlyList<Vector3> rawPath;
-		if (request.Region == null)
+		if (route.Reason is HoardApproach.Alternate or HoardApproach.Blocked)
+		{
+			rawPath = route.Points.Select(p => new Vector3(p.Position.X, request.PlayerHeight, p.Position.Y)).ToArray();
+		}
+		else if (request.Region == null)
 		{
 			IReadOnlyList<Vector3> readOnlyList = ((planner.RawPath.Count == 0) ? Array.Empty<Vector3>() : planner.RawPath.ToArray());
 			rawPath = readOnlyList;
@@ -1498,7 +1541,8 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 				reason = completion?.Route.Reason,
 				attackApproachTarget = ((request.AttackApproachTarget == 0L) ? ((ulong?)null) : new ulong?(request.AttackApproachTarget)),
 				start = Position(request.Position),
-				goal = Position(request.Goal)
+				goal = Position(request.Goal),
+				stand = completion?.Route is { Reason: HoardApproach.Alternate } alternate ? Position(alternate.Points[^1].Position) : null
 			});
 		}
 	}
@@ -2039,7 +2083,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		_planDiagnostics = default;
 	}
 
-	private void StartBackgroundPlan(NavigationRequest request)
+	private void StartBackgroundPlan(NavigationRequest request, ObjectiveSiteKind? probe = null)
 	{
 		request = request with
 		{
@@ -2056,13 +2100,15 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 				_backgroundPlanner.ResetRoute();
 				_backgroundGeneration = generation;
 			}
-			return MeasurePlan(_backgroundPlanner, request, token);
+			return MeasurePlan(_backgroundPlanner, request, token, probe);
 		}, token);
 		_pendingPlan = new PendingPlan(++_planSequence, generation, request, _lastDirection, cancellationTokenSource, work);
 	}
 
-	private void CompleteBackgroundPlan(DateTime now, float speed, EncounterPlanningSnapshot? snapshot, bool canApproach)
+	private void CompleteBackgroundPlan(DateTime now, float speed, EncounterPlanningSnapshot? snapshot, bool canApproach,
+		ObjectiveSiteKind? probe, out bool blockedProbe)
 	{
+		blockedProbe = false;
 		PendingPlan pendingPlan = _pendingPlan;
 		if ((object)pendingPlan == null)
 		{
@@ -2079,6 +2125,20 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		{
 			PlanCompletion result = pendingPlan.Work.GetAwaiter().GetResult();
 			EncounterRoute route = result.Route;
+			if (pendingPlan.Generation == _generation && (route.Reason is HoardApproach.Blocked or HoardApproach.Alternate))
+			{
+				bool stale = probe == null || _temporaryPlanningGrid != null ||
+					Vector2.DistanceSquared(_observed.Position, pendingPlan.Request.Position) > 0.25f * 0.25f ||
+					Vector2.Distance(_observed.Position, pendingPlan.Request.Goal) <= new NavigationRange(pendingPlan.Request.GoalRadius).StoppingRadius;
+				if (stale || route.Reason == HoardApproach.Blocked)
+				{
+					blockedProbe = !stale && probe == ObjectiveSiteKind.Candidate;
+					RecordPlan(pendingPlan.Id, pendingPlan.Generation, pendingPlan.Request, pendingPlan.PreviousDirection,
+						result, blockedProbe ? "probe-retry" : "probe-replaced", now);
+					_nextReplan = now;
+					return;
+				}
+			}
 			bool flag = pendingPlan.Request.AttackApproachTarget != 0;
 			if (pendingPlan.Generation == _generation && flag)
 			{

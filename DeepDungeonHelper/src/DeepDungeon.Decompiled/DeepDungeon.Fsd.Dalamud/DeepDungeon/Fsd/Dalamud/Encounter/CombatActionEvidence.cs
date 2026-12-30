@@ -9,7 +9,7 @@ using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Encounter;
 
-internal sealed class CombatActionEvidence : IDisposable
+internal sealed partial class CombatActionEvidence : IDisposable
 {
 	internal readonly record struct ActionCall(DateTime At, bool GroundTargeted, ActionType Type, uint ActionId, ulong TargetId, ulong? HardTargetId, ActionManager.UseActionMode? Mode, bool BlockedByMechanic, bool ClientResult, ushort? NewSequence, uint? QueuedActionId, ulong? QueuedTargetId);
 

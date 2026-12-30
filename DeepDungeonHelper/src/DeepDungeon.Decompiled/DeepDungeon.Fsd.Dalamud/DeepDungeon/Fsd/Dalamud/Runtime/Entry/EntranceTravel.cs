@@ -22,6 +22,8 @@ internal sealed class EntranceTravel : IDisposable
     private EntranceRouteState _state=new();
     private PreparedEntranceCleanup _preparedCleanup=new();
     private string? _blockReason;
+    private int _entryFloor;
+    private string? _origin;
     private EntranceFlight _flight=new();
     private readonly OrthosEntranceTransfer _transfer=new();
     private long _flightProbeAt, _guideLoadAt;
@@ -93,6 +95,8 @@ internal sealed class EntranceTravel : IDisposable
     internal void Begin(RunContext ctx,FarmingSession session)
     {
         var plan=session.Plan;
+        _entryFloor=session.NextFloor;
+        _origin=TeamLobbyStatus.Source(session);
         _state=new();
         _preparedCleanup=new();
         _blockReason=null;
@@ -422,7 +426,11 @@ internal sealed class EntranceTravel : IDisposable
 
     private static bool Blocked()=>BlockReason()!=null;
 
-    private static string? BlockReason()
+    internal bool SameMember(ulong actor, uint job) => _owner != 0 && actor == _owner && (_job == 0 || _job == job);
+
+    internal void RevalidateMember() => _nextRead = _nextPartyCheck = 0;
+
+    internal static string? BlockReason()
     {
         var c=Service.Condition;
         if(c[ConditionFlag.InCombat])return "combat";
@@ -453,6 +461,9 @@ internal sealed class EntranceTravel : IDisposable
             "trade" => L10n.Text("等待交易、制作或采集结束","Waiting for trade, crafting or gathering"),
             "close-limit" or "confirmation" or "other-dialog" or "entry-text" =>
                 L10n.Text("请手动关闭当前对话","Please close the current dialog"),
+            "event" or "quest" or "occupied" when ctx.FarmingPlan?.TeamMember == true =>
+                L10n.Text("队员交互尚未结束。请检查入口菜单或对话，按取消退出，勿重置存档。",
+                    "Still interacting. Check the entrance dialog and cancel it. Do not reset saves."),
             "event" or "quest" or "occupied" => L10n.Text("等待交互结束，请检查对话框","Waiting for interaction. Check open dialogs."),
             _ => L10n.Text("等待角色可移动","Waiting to move")
         };
@@ -762,9 +773,12 @@ internal sealed class EntranceTravel : IDisposable
         _nextTrace=now+5000;
         ctx.RecordDiagnostic?.Invoke("entrance-travel",new {area=_route.Area,step=step.ToString(),phase,
             target=_route.Zone,crystal=_route.Crystal,enabled=_enabled,elapsed=now-_started,
+            localFloor=_entryFloor,source=_origin,
             mode=plan?.Mode.ToString(),role=party?plan!.FixedParty.Role.ToString():"Solo",
             zone=Service.ClientState.TerritoryType,prepared=plan?.ReusesSave,handedOff=_state.HandedOff,
             blockedBy=step==EntranceStep.Wait?phase:null,
+            memberWindow=step==EntranceStep.Wait && plan?.TeamMember==true && phase is "quest" or "event" or "occupied"
+                ? FixedPartySaveWindowOpener.VisibleLayer() : null,
             actual=party && _actual>=0?_actual:(int?)null,total=_expected,repliesRequired=Math.Max(0,_expected-1),
             nearby=_scan.Nearby,scanned=_scan.Nearby.HasValue,missingSlot=_scan.MissingSlot,reason=_scan.Reason});
     }

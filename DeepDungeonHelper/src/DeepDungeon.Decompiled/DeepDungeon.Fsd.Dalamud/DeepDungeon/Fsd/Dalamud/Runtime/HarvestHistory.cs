@@ -26,7 +26,7 @@ internal sealed record HarvestRecord(DateTime StartedUtc, string Version, uint D
 
 	internal static string Display(string value) => !L10n.English ? L10n.Chinese(value) : value switch
 	{
-		"登顶速刷" => "Summit Rush", "组队挖宝" => "Party Hoards", "组队登顶" => "Party Climb",
+		"组队快速登顶" => "Party Summit Rush", "登顶速刷" => "Summit Rush", "组队挖宝" => "Party Hoards", "组队登顶" => "Party Climb",
 		"挖宝藏" => "Hoard hunt", "强化／陶片" => "Potsherds", "宝藏发现成就" => "Hoard achievement",
 		"速刷练级" => "Leveling", "死灵术士" => "Necromancer",
 		"已完成" => "Complete", "异常停止" => "Unexpected stop", "已停止" => "Stopped", "探索中" => "Running",

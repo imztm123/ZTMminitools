@@ -60,12 +60,14 @@ internal partial class FsdEngine
 		int rushIndex = availableModes.Length - 1;
 		string[] availableLabels = [.. FarmingModeLabels, L10n.Text("登顶速刷", "Summit Rush")];
 		int teamStart = availableModes.Length;
-		availableModes = [.. availableModes, FarmingMode.DeepProgression, FarmingMode.Hoard];
-		availableLabels = [.. availableLabels, L10n.Text("组队登顶", "Party Climb"), L10n.Text("组队挖宝", "Party Hoards")];
+		int teamRushIndex = teamStart + 2;
+		availableModes = [.. availableModes, FarmingMode.DeepProgression, FarmingMode.Hoard, FarmingMode.DeepProgression];
+		availableLabels = [.. availableLabels, L10n.Text("组队登顶", "Party Climb"), L10n.Text("组队挖宝", "Party Hoards"),
+			L10n.Traditional ? "組隊快速登頂" : L10n.Text("组队快速登顶", "Party Summit Rush")];
 		int currentModeIndex = Array.IndexOf(availableModes, farming.Mode);
 		if (farming.IsRush(farming.Mode)) currentModeIndex = rushIndex;
 		if (farming.TeamEnabled && farming.Mode is FarmingMode.DeepProgression or FarmingMode.Hoard)
-			currentModeIndex = teamStart + (farming.Mode == FarmingMode.Hoard ? 1 : 0);
+			currentModeIndex = farming.IsRush(farming.Mode) ? teamRushIndex : teamStart + (farming.Mode == FarmingMode.Hoard ? 1 : 0);
 		if (currentModeIndex < 0)
 		{
 			currentModeIndex = 0;
@@ -77,7 +79,7 @@ internal partial class FsdEngine
 		if (ImGui.Combo("##fsdMode", ref currentModeIndex, availableLabels, availableLabels.Length) & !running)
 		{
 			farmingMode = farming.Mode = availableModes[currentModeIndex];
-			farming.SummitRush = currentModeIndex == rushIndex;
+			farming.SummitRush = currentModeIndex == rushIndex || currentModeIndex == teamRushIndex;
 			farming.TeamEnabled = currentModeIndex >= teamStart;
 			if (farming.Mode == FarmingMode.SpeedLeveling)
 			{
@@ -106,6 +108,13 @@ internal partial class FsdEngine
 				_configuration.Save();
 			}
 			ImGui.TextWrapped(L10n.Text("2–4 人固定队，全员选择相同模式和层段，职责须与游戏队长一致。通过小队频道确认就绪。建议全员跳过已看过的过场动画，减少出本等待。", "Fixed party of 2–4. Match mode, floors and in-game leader. Ready checks use party chat. Skip watched cutscenes to reduce wait times."));
+			if (farming.IsRush(farmingMode))
+			{
+				int entry = FarmingPlan.SummitEntry(farming.DungeonId);
+				int end = farming.DungeonId == 1 ? 200 : 100;
+				ImGui.TextWrapped(L10n.Text($"第 {entry}–{end} 层。全员选择「组队快速登顶」，解锁最高入口并各留一个空档。沿用组队登顶预设，单次登顶后停止。",
+					$"F{entry}–{end}. Everyone must select Party Summit Rush, unlock the highest entrance and keep a free slot. Uses Party Climb rules and stops after one climb."));
+			}
 			ImGui.TextWrapped(summit
 				? L10n.Text("仅限机工士、吟游诗人、舞者。全员清怪，队长开金银箱并使用共享道具。登顶后保留存档。暂停时请全员分别申请。", "MCH, BRD or DNC only. Everyone fights. The leader opens gold and silver chests and uses shared items. Keep the save at the summit. Each player must request a pause.")
 				: L10n.Text("不限职业。队长优先使用「感知宝藏」直奔标记，没有时按 Palantir 点位盲踩。传送点开启前，队长会沿途协助攻击射程内的怪物。队员清怪、分区探图并开金银铜箱。近战保持地面战斗。", "All jobs. The leader uses Intuition or Palantir locations and helps fight until the passage opens. Members explore separate areas, fight and open chests. Melee jobs should stay at ground level."));

@@ -188,14 +188,8 @@ public sealed class FloorPhaseController
 
 	internal bool ForceMovementInteractionProtected => _floorRuntime != null && !_floorRuntime.IsDisposed && _floorRuntime.ForceMovementInteractionProtected;
 
-	internal bool HasPendingPriorityAction
-	{
-		get
-		{
-			FloorExplorationController? floorRuntime = _floorRuntime;
-			return floorRuntime != null && !floorRuntime.IsDisposed && floorRuntime.HasPendingPriorityAction;
-		}
-	}
+	internal SprintFloorPriority SprintPriority(DateTime now) =>
+		_floorRuntime is { IsDisposed: false } active ? active.SprintPriority(now) : default;
 
 	internal bool UsesEncounterCoordination
 	{
@@ -550,6 +544,8 @@ public sealed class FloorPhaseController
 				_navHelper?.Cancel();
 				return;
 			}
+            _ctx.LanternSession?.Loaded(instanceContentDeepDungeon->DeepDungeonId, instanceContentDeepDungeon->Floor,
+			Environment.TickCount64, RecordReplayEvent);
             ObserveOrthosSafety(instanceContentDeepDungeon);
 			bool flag2 = !_ctx.Duty.IsBossFloor;
 			if (DeepDungeonFloorClassifier.Classify(instanceContentDeepDungeon->DeepDungeonId, instanceContentDeepDungeon->Floor) == DeepDungeonFloorKind.Result)
@@ -1123,6 +1119,7 @@ public sealed class FloorPhaseController
 			return;
 		}
 		byte floor = floorRuntime.Floor;
+		if (reason is "player-death" or "outside-duty" or "controller-disposed") _ctx?.LanternSession?.Forget();
 		string sessionKind = floorRuntime.Kind.ToString();
 		long generation = floorRuntime.Generation;
 		if (floorRuntime.Survey.EvidenceSession != null)

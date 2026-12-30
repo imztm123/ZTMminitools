@@ -183,31 +183,76 @@ internal sealed class TeamLobby : IDisposable
 	private readonly RunContext _context;
 	private readonly int _floor;
 	private string? _lastIssue;
+	private string? _replyHold;
+	private readonly string _origin;
+	private bool _verified, _warned;
+	private DateTime _pingSent, _lastMismatchNotice, _nextProgress;
+	private string? _waitReason;
+	private int? _otherFloor;
+	private int _pingsReceived, _repliesSent;
+
+	internal void MemberVerified()
+	{
+		if (!_plan.TeamMember || _verified || _closed) return;
+		_verified = true;
+		Trace("save-verified");
+	}
+
+	private void Waiting(DateTime now, string reason)
+	{
+		if (_waitReason != reason || now >= _nextProgress)
+		{
+			_nextProgress = now.AddSeconds(10);
+			_waitReason = reason;
+			Trace("waiting",reason);
+		}
+		if (!_warned && !_accepted && now - _start >= TimeSpan.FromSeconds(150))
+		{
+			_warned = true;
+			Trace("export-before-timeout",reason);
+			Service.Chat?.Print(TeamLobbyStatus.PreserveLog(_floor));
+		}
+	}
 
 	private void Trace(string action, string? detail = null)
 	{
 		_context.RecordDiagnostic?.Invoke("team-lobby", new
 		{
 			action, detail, role = _plan.FixedParty.Role.ToString(), dungeon = _plan.DungeonId,
-			mode = _plan.Mode.ToString(), floor = _floor, ready = ReadyCount(_ready, DateTime.UtcNow),
-			expected = _plan.MemberCount
+			mode = _plan.Mode.ToString(), rush = _plan.SummitRush, floor = _floor, ready = ReadyCount(_ready, DateTime.UtcNow),
+			expected = _plan.MemberCount, accepted = _accepted, challengePending = _challenge != null,
+			source = _origin, entranceReady = _context.Entrance.Ready, listening = !_closed,
+			memberVerified = _plan.TeamMember ? (bool?)_verified : null, replied = _repliesSent > 0,
+			pingsReceived = _pingsReceived, repliesSent = _repliesSent, advertisedFloor = _otherFloor,
+			lastValidPingSeconds = TeamLobbyStatus.Age(_plan.TeamMember ? _received : _pingSent, DateTime.UtcNow),
+			waitReason = _waitReason
 		});
 	}
 
-	internal TeamLobby(FarmingPlan plan, int floor, RunContext context)
+	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin)
 	{
+		_origin = origin;
 		_context = context;
 		_floor = floor;
 		_plan = plan;
 		_prefix = Prefix(plan, floor);
 		ChatEvents.Message += Receive;
+		Trace("listening");
 	}
 
+	// A new high-entrance save must never satisfy an ordinary party resuming
+	// at the same floor. Existing team modes keep their original wire format.
+	internal static string Header(FarmingPlan plan) =>
+		$"[DDHT:{plan.DungeonId}:{(int)plan.Mode}{(plan.IsTeam && plan.SummitRush ? "S" : "")}:";
+
 	internal static string Prefix(FarmingPlan plan, int floor) =>
-		$"[DDHT:{plan.DungeonId}:{(int)plan.Mode}:{floor}:{plan.TeamRoster[..10]}:";
+		$"{Header(plan)}{floor}:{plan.TeamRoster[..10]}:";
 
 	internal static int ReadyCount(Dictionary<ulong, DateTime> ready, DateTime now) =>
 		ready.Values.Count(t => (now - t).TotalSeconds is >= 0 and < 18);
+
+	internal static bool ChallengeCurrent(DateTime received, DateTime now) =>
+		received != default && (now - received).TotalSeconds is >= 0 and < 12;
 
 	internal static bool MatchesReply(string payload, ulong sender, ulong self, string nonce) =>
 		sender != 0 && sender != self && (payload == "R:" + nonce ||
@@ -273,18 +318,44 @@ internal sealed class TeamLobby : IDisposable
 		}
 		if (_plan.TeamMember)
 		{
-			if (_challenge != null && (now - _received).TotalSeconds < 12 && (now - _lastSend).TotalSeconds >= 3)
+			if (!_verified) { Waiting(now,"checking-save"); return false; }
+			if (_challenge != null && !ChallengeCurrent(_received, now))
 			{
+				_challenge = null;
+				Trace("ping-expired");
+			}
+			if (_challenge != null && (now - _lastSend).TotalSeconds >= 3)
+			{
+				// A delayed dialog may have appeared after the final clear sample.
+				// Keep listening, but do not acknowledge it or interfere with a valid pop.
+				string? hold = FixedPartySaveWindowOpener.MemberBlock() ?? FixedPartySaveWindowOpener.VisibleLayer();
+				if (hold != null)
+				{
+					if (_replyHold != hold) Trace("reply-held", hold);
+					_replyHold = hold;
+					Waiting(now,"interaction-" + hold);
+					if (!_accepted) context.StatusLine = L10n.Text("等待交互结束后回复队长，请检查入口对话。", "Close entrance dialogs before replying to the leader.");
+					return _accepted;
+				}
+				_replyHold = null;
 				_lastSend = now;
 				if (FixedPartyChatTransceiver.Send(_prefix + "R:" + _challenge + "]"))
 				{
 					_accepted = true;
+					_repliesSent++;
+					_waitReason = null;
 					_challenge = null;
 					Trace("reply-sent");
 				}
 				else Trace("reply-send-failed");
 			}
-			if (!_accepted) context.StatusLine = _lastIssue ?? "等待队长确认组队层段";
+			if (!_accepted)
+			{
+				Waiting(now,_otherFloor.HasValue ? "floor-mismatch" : _challenge != null ? "reply-pending" :
+					_received == default ? "no-valid-ping" : "waiting-new-ping");
+				context.StatusLine = _lastIssue ?? TeamLobbyStatus.Waiting(_floor,true,0,_plan.MemberCount,
+					TeamLobbyStatus.Age(_received,now));
+			}
 			return _accepted;
 		}
 		if (_issued != default && !Fresh(_issued, now))
@@ -296,15 +367,22 @@ internal sealed class TeamLobby : IDisposable
         int ready = ReadyCount(_ready, now);
 		if (ready == _plan.MemberCount)
 		{
+			_accepted = true;
+			_waitReason = null;
 			Trace("all-ready");
-			return _accepted = true;
+			return true;
 		}
-		context.StatusLine = $"等待队员就绪 {ready}/{_plan.MemberCount}" + (_lastIssue == null ? "" : "，" + _lastIssue);
+		Waiting(now,"missing-replies");
+		context.StatusLine = TeamLobbyStatus.Waiting(_floor,false,ready,_plan.MemberCount,null) + (_lastIssue == null ? "" : "，" + _lastIssue);
 		if ((now - _lastSend).TotalSeconds >= 8)
 		{
 			_lastSend = now;
 			bool sent = FixedPartyChatTransceiver.Send(_prefix + "P:" + _nonce + "]");
-			if (sent && _issued == default) _issued = now;
+			if (sent)
+			{
+				_pingSent = now;
+				if (_issued == default) _issued = now;
+			}
             Trace(sent ? "ping-sent" : "ping-send-failed");
 		}
 		return false;
@@ -325,14 +403,14 @@ internal sealed class TeamLobby : IDisposable
 			string line = message.OriginalMessage.IsEmpty ? message.Message?.TextValue ?? "" : message.OriginalMessage.ToString();
 			if (!line.Contains("[DDHT:", StringComparison.Ordinal)) return;
 			string? payload = TeamLobbyChat.ReadPayload(line, _prefix, _plan.TeamMember ? 'P' : 'R');
-			if (payload == null)
+			int advertised = 0;
+			if (payload == null && !TeamLobbyStatus.OtherFloor(line,_plan,_floor,out advertised))
 			{
-				_lastIssue = "组队暗号不匹配，请核对地宫、模式和起始层段。";
 				Trace("marker-mismatch", line.IndexOfAny(['*','＊']) >= 0 ? "masked" : "format");
 				return;
 			}
-			if ((payload[0] == 'P') != _plan.TeamMember) return; // Ignore our own message kind.
-			if (!_plan.TeamMember && (!Fresh(_issued, DateTime.UtcNow) || !TeamLobbyChat.MatchesField(payload.AsSpan(2), _nonce))) { Trace("stale-reply"); return; }
+			if (payload != null && (payload[0] == 'P') != _plan.TeamMember) return;
+			if (!_plan.TeamMember && (payload == null || !Fresh(_issued, DateTime.UtcNow) || !TeamLobbyChat.MatchesField(payload.AsSpan(2), _nonce))) { Trace("stale-reply"); return; }
 
 			if (!TeamRoster.TryRead(_plan.Mode, _plan.FixedParty.Role, out var current, out _)
 				|| current.Key != _plan.TeamRoster)
@@ -358,9 +436,27 @@ internal sealed class TeamLobby : IDisposable
 				Trace("sender-rejected", source + "/" + message.SourceKind);
 				return;
 			}
+			if (payload == null)
+			{
+				if (!TeamLobbyStatus.FromLeader(id,self,current,_plan) || _accepted) return;
+				// Diagnostic only. Never promote a mismatched ping to a challenge.
+				_challenge = null;
+				_otherFloor = advertised;
+				_lastIssue = TeamLobbyStatus.Mismatch(advertised,_floor);
+				Trace("floor-mismatch",source);
+				if (DateTime.UtcNow - _lastMismatchNotice >= TimeSpan.FromSeconds(30))
+				{
+					_lastMismatchNotice = DateTime.UtcNow;
+					Service.Chat?.Print("[DDH] " + _lastIssue);
+				}
+				return;
+			}
+			_otherFloor = null;
 			_lastIssue = null;
+			_waitReason = null;
 			if (_plan.TeamMember)
 			{
+				_pingsReceived++;
 				_challenge = payload[2..];
                 _received = DateTime.UtcNow;
                 if(!_challengeReceived && _context.Configuration.AutoTravelToEntrance)_start=_received;
@@ -375,7 +471,7 @@ internal sealed class TeamLobby : IDisposable
 		catch (Exception ex)
 		{
 			Trace("receive-error", ex.GetType().Name);
-			Service.Log.Warning("[TeamLobby] " + ex.Message);
+			Service.Log.Warning("[TeamLobby] " + ex.GetType().Name);
 		}
 	}
 

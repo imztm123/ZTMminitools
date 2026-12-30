@@ -243,8 +243,9 @@ internal partial class FsdEngine
 		ImGui.SameLine();
 		DrawHelpMarker(L10n.Text("深宫内自动循环使用冲刺并绕过冲刺冷却；读条、转场、动作锁、机制限制与既有冲刺状态下暂停。", "Repeatedly sprint in deep dungeons. Pauses during casts, transitions, animation locks, mechanics or an active sprint."));
 		DrawAutoSprintSkipStatuses(movement);
-        if (TwTrace.Enabled && movement.AutoSprint && _autoSprint?.AutoUnavailable==true)
-            WrapColor(ErrorText,L10n.Text("自动冲刺已暂停。请导出日志核对原因。","Auto-sprint stopped. Export the run log to check why."));
+        if (movement.AutoSprint && _autoSprint?.AutoUnavailable == true &&
+            ReferenceEquals(movement, _configuration.InspectMovement().Selected))
+            WrapColor(ErrorText, _autoSprint.StopMessage);
 		DrawIcon(GuideIcons.Knockback);
 		bool antiKnockback = movement.AntiKnockback;
 		if (ImGui.Checkbox(L10n.Text("防击退", "Prevent knockback"), ref antiKnockback))

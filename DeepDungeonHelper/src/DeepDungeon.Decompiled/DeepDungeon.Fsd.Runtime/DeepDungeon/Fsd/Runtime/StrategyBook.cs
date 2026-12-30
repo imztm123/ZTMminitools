@@ -315,7 +315,7 @@ public sealed class StrategyBook
     }
 
     public static int ModeKey(FarmingMode mode, bool team, bool rush) =>
-        rush ? 6 : team ? mode switch { FarmingMode.Hoard => 7, FarmingMode.DeepProgression => 8,
+        rush && !team ? 6 : team ? mode switch { FarmingMode.Hoard => 7, FarmingMode.DeepProgression => 8,
             FarmingMode.SpeedLeveling => 9, _ => (int)mode + 1 } : (int)mode + 1;
 
     public bool Excluded(string? name, uint nameId, bool builtIn)

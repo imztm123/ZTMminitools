@@ -9,7 +9,7 @@ using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 
-internal sealed class GenericRecoveryPotionHelper
+internal sealed class GenericRecoveryPotionHelper : IRecoveryProbe
 {
 	private readonly FsdSettings _configuration;
 
@@ -30,7 +30,13 @@ internal sealed class GenericRecoveryPotionHelper
 		}
 	}
 
-	public unsafe bool Update(in DeepDungeonStateSnapshot state)
+	public bool Update(in DeepDungeonStateSnapshot state)
+	{
+		bool started = false;
+		return Update(in state, ref started);
+	}
+
+	public unsafe bool Update(in DeepDungeonStateSnapshot state, ref bool useStarted)
 	{
 		if (!_configuration.AutoUseGenericRecoveryPotion || MechanicExecutionState.ActionsBlocked)
 		{
@@ -68,6 +74,7 @@ internal sealed class GenericRecoveryPotionHelper
 		{
 			bool useHq = hqReady;
 			_nextAttemptAtUtc = utcNow.AddSeconds(2.0);
+			useStarted = true;
 			bool used = FsdItemExecutor.UseItem(itemId, useHq);
 			if (!used)
 			{

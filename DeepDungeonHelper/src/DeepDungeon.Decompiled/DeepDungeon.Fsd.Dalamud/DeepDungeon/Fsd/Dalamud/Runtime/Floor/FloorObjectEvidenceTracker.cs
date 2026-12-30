@@ -86,6 +86,14 @@ internal sealed class FloorObjectEvidenceTracker : IDisposable
 					}
 					if (PassageLocator.IsPassageBase(gameObject.BaseId))
 					{
+						if (dungeonId == 2 && gameObject.BaseId == HohLanternPolicy.Lamp && gameObject.Address != 0 &&
+							gameObject.ObjectKind == global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj)
+						{
+							uint? arg = null;
+							try { arg = ObjectLayoutCompat.Arg((EventObject*)gameObject.Address); }
+							catch (Exception) { /* Keep native availability if this optional hint is unreadable. */ }
+							floorObjectEvidence = floorObjectEvidence with { LanternArg = arg };
+						}
 						list4.Add(floorObjectEvidence);
 					}
 				}
@@ -184,7 +192,7 @@ internal sealed class FloorObjectEvidenceTracker : IDisposable
 	{
 		if (left.ObjectIndex == right.ObjectIndex && left.GameObjectId == right.GameObjectId && left.EntityId == right.EntityId && left.BaseId == right.BaseId && left.Position == right.Position && left.IsTargetable == right.IsTargetable && left.ObjectKind == right.ObjectKind)
 		{
-			return left.SharedTimelineState == right.SharedTimelineState;
+			return left.SharedTimelineState == right.SharedTimelineState && left.LanternArg == right.LanternArg;
 		}
 		return false;
 	}

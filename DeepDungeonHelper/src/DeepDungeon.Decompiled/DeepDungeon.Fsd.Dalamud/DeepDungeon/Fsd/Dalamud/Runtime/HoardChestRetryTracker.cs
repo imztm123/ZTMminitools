@@ -359,6 +359,22 @@ internal sealed class HoardChestRetryTracker
 		}
 	}
 
+	// This read-only view never releases a retry or changes hoard/exit ownership.
+	internal (int Pending, int Waiting, int RemainingMs) SprintRetryWindow(DateTime now)
+	{
+		int pending = 0, waiting = 0;
+		double remaining = 0;
+		foreach (var entry in _entries)
+		{
+			if (!entry.IsRetryPending) continue;
+			pending++;
+			if (entry.NextRetryAtUtc <= now) continue;
+			waiting++;
+			remaining = Math.Max(remaining, (entry.NextRetryAtUtc - now).TotalMilliseconds);
+		}
+		return (pending, waiting, (int)Math.Min(int.MaxValue, Math.Ceiling(remaining)));
+	}
+
 	internal bool HasRetryPending
 	{
 		get

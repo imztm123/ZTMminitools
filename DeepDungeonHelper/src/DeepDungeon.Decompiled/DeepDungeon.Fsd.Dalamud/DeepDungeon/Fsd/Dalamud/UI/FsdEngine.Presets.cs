@@ -296,7 +296,7 @@ internal partial class FsdEngine
         DrawRatings(selectedStyle);
         ImGui.TextWrapped(selectedStyle.Loot ?
             L10n.Text("适用单人及组队挖宝、练级。开箱种类在「寻宝」页设置。","Solo and party hoard runs or leveling. Select coffer types under Loot.") :
-            L10n.Text("适用死灵术士、登顶速刷和组队登顶。固定队由队长使用共享道具。","Necromancer, summit rush and party climbs. The leader manages shared items."));
+            L10n.Text("适用死灵术士、登顶速刷、组队登顶和组队快速登顶。固定队由队长使用共享道具。","Necromancer, Summit Rush, Party Climb and Party Summit Rush. The leader manages shared items."));
         return selectedStyle.Template;
     }
 

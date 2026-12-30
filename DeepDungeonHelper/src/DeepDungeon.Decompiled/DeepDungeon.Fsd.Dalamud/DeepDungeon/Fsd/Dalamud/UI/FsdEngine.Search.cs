@@ -16,7 +16,7 @@ internal partial class FsdEngine
     }
 
     private static readonly Feature[] Features = [
-        new(Page.Explore,"探索计划","Run plan","模式 迷宫 职业 死宫 天宫 U宫 妖宫 死者宫殿 天之御柱 正统优雷卡 朝圣交错路 死灵术士 登顶 练级 组队 挖宝 陶片 紧急接手 从指定层接手登顶 从当前层接手登顶 指定层数 存档 续跑 接手登顶 necromancer summit leveling party climb from save takeover"),
+        new(Page.Explore,"探索计划","Run plan","模式 迷宫 职业 死宫 天宫 U宫 妖宫 死者宫殿 天之御柱 正统优雷卡 朝圣交错路 死灵术士 登顶 练级 组队 组队快速登顶 組隊快速登頂 登顶速刷 party summit rush 挖宝 陶片 紧急接手 从指定层接手登顶 从当前层接手登顶 指定层数 存档 续跑 接手登顶 necromancer summit leveling party climb from save takeover"),
         new(Page.Explore,"循环探索","Repeat","暂停 继续 启动 停止 日志 历史日志 导出日志 战绩 收获统计 历史 探索记录 导出 CSV 效率 start stop pause history stats logs"),
         new(Page.Map,"楼层地图与特殊道具","Deep dungeon map and items","房间 地图 手动 道具 魔石 魔陶器 map items"),
         new(Page.Treasure,"埋藏的宝藏","Accursed Hoard","盲踩 隐藏宝藏 感知宝藏 挖宝 直觉 intuition"),

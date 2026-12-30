@@ -101,6 +101,7 @@ internal sealed class FloorExplorationController : IDisposable
 	private DateTime _selectionNowUtc = DateTime.UtcNow;
 
 	private CoordPipeline? _coordPipeline;
+	private readonly HohLanternSurvey? _lanterns;
 
 	private readonly FloorNoProgressWatchdog _floorNoProgressWatchdog = new FloorNoProgressWatchdog();
 
@@ -259,21 +260,12 @@ internal sealed class FloorExplorationController : IDisposable
 
 	public FloorItemUseSession ItemUse => Items.Session;
 
-	internal bool HasPendingPriorityAction
+	internal SprintFloorPriority SprintPriority(DateTime now)
 	{
-		get
-		{
-			FloorKnowledge? floor = _ctx?.Knowledge.Floor;
-			return SprintPriorityEvaluator.HasFloorPriority(
-				ItemUse,
-				PendingIntuition,
-				floor?.HoardChestRetry,
-				CurrentInteractionAttempt,
-				_ctx?.ChestInteraction?.InteractionAttemptedThisFrame == true,
-				Floor,
-				floor != null && (floor.ChatSaysHoard || floor.ChatSaysNoHoard),
-				DateTime.UtcNow);
-		}
+		var floor = _ctx?.Knowledge.Floor;
+		return SprintPriorityEvaluator.Observe(ItemUse, PendingIntuition, floor?.HoardChestRetry,
+			_coordPipeline?.ActiveChestOp, _ctx?.ChestInteraction?.InteractionAttemptedThisFrame == true,
+			Floor, floor != null && (floor.ChatSaysHoard || floor.ChatSaysNoHoard), now, _coordPipeline?.SprintTask);
 	}
 
 	public FloorObjectEvidenceTracker ObjectEvidence { get; }
@@ -403,6 +395,8 @@ internal sealed class FloorExplorationController : IDisposable
 		_getNativeIntuition = getNativeIntuition;
 		CancelActiveMovement = cancelMovement;
 		RecordReplayEvent = record;
+		if (kind == FloorRuntimeKind.Normal && HohLanternPolicy.Applies(dungeonId, floor))
+			_lanterns = new HohLanternSurvey(floor, context.LanternSession ??= new(), !TwTrace.Enabled, record);
 		RecordNativeIntuitionState = recordNative;
 		SnapshotRunOptions = snapshotRunOptions;
 		RecordNativeIntuitionSnapshot = recordNativeSnapshot;
@@ -429,6 +423,7 @@ internal sealed class FloorExplorationController : IDisposable
 			Survey.Dispose();
 			Boss?.Dispose();
 			Items.Dispose();
+			_lanterns?.Dispose();
 			ObjectEvidence.Dispose();
 			_floorNoProgressWatchdog.Reset();
 			_coordPipeline?.Reset();
@@ -522,7 +517,10 @@ internal sealed class FloorExplorationController : IDisposable
 				DragonHeads = Kind == FloorRuntimeKind.Boss && Floor == 30 && DungeonId == 3
 					? (_ctx?.Encounters as EncounterMechanicHost)?.DragonHeads : null,
 				BlastGuard = _zaghnal.AllowsCommand,
+				LanternGuard = _lanterns == null ? null : AllowsLanternStep,
 				SightEvidence = () => Kind == FloorRuntimeKind.Normal ? ObjectEvidence.Current : null,
+				ActiveProbe = () => Kind == FloorRuntimeKind.Normal && !_normalActivity.InCombat &&
+					Service.LocalPlayer is { IsDead: false } ? _siteSearch?.Head : null,
 				AttackSuspended = () =>
 				{
 					_coordRecoveryController?.Suspend();
@@ -592,7 +590,7 @@ internal sealed class FloorExplorationController : IDisposable
 		_navFailureReported.Clear();
 		if (_siteDriver == null)
 		{
-			_siteDriver = new ObjectiveSiteDriver();
+			_siteDriver = new ObjectiveSiteDriver { Lanterns = _lanterns };
 		}
 		_siteDriver.ChasePositionProvider = () => (_chaseHelper?.LastTarget)?.LivePosition;
 		RunOptions runOptions = SnapshotRunOptions();
@@ -936,6 +934,11 @@ internal sealed class FloorExplorationController : IDisposable
 				transitioning: abandonContext.Duty.IsTransitioning || DutyState.IsClientTransitioning,
 				evidenceValid: ObjectEvidence.Current?.Available == true,
 				noActiveChestOperation: noActiveChestOperation);
+		}
+		if (_lanterns != null && _siteDriver != null)
+		{
+			var passage = _coordPipeline?.PassageOperation;
+			_siteDriver.LanternWaiting = passage is { WaitingForParty:true } or { WaitingForLamp:true };
 		}
 		_siteSearch?.Tick();
 		RunContext ctx = _ctx;
@@ -2817,6 +2820,15 @@ internal sealed class FloorExplorationController : IDisposable
 		return 3;
 	}
 
+	private bool AllowsLanternStep(Vector2 player, NavigationCommand command)
+	{
+		if (_lanterns == null || _normalActivity.InCombat || _siteDriver?.Head is not { Kind: ObjectiveSiteKind.Passage } goal ||
+			_siteDriver.CommitProtected || _siteDriver.LanternWaiting || _lanterns.AllowsStep(player,command,goal.ActorId))
+			return true;
+		_siteDriver.MarkRouteDirty();
+		return false;
+	}
+
 	internal void ObserveFalsePassage()
 	{
 		if (IsDisposed || DungeonId != 2)
@@ -2851,6 +2863,14 @@ internal sealed class FloorExplorationController : IDisposable
 				}
 				num = passageActor.GameObjectId;
 			}
+		}
+		if (_lanterns != null)
+		{
+			uint? arg = null;
+			foreach (var lamp in current.PassageActors)
+				if (lamp.GameObjectId == num && lamp.BaseId == HohLanternPolicy.Lamp) arg = lamp.LanternArg;
+			_lanterns.False(num, arg);
+			_siteDriver?.MarkRouteDirty();
 		}
 		RecordReplayEvent("false-passage-observed", new
 		{

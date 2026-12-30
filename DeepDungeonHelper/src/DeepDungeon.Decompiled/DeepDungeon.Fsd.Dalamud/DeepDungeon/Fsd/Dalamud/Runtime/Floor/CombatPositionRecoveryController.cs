@@ -74,6 +74,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private ulong _offsetRegionSearchTargetId;
 
 
+	private readonly PartnerStallGuard _partnerStall = new();
 	private readonly CombatAttackNoProgressTracker _attackNoProgress = new CombatAttackNoProgressTracker();
 
 	private readonly CombatPullRecoveryState _pullRecovery = new CombatPullRecoveryState();
@@ -89,6 +90,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 
 	internal void Suspend()
 	{
+		_partnerStall.Reset();
 		if (!_suppressLeaseReleaseOnSuspend)
 		{
 			ReleaseCombatRaise();
@@ -337,6 +339,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		if (gameObjectId != _id)
 		{
 			_pullRecovery.CancelMotionKeepCooldowns();
+			_partnerStall.Reset();
 			_id = gameObjectId;
 			_entityId = target.EntityId;
 			_hp = target.CurrentHp;
@@ -473,7 +476,32 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
         if (inCombat && !context.Duty.IsBossFloor && (Service.Condition[ConditionFlag.Casting] ||
             Service.LocalPlayer?.IsCasting == true || MechanicExecutionState.MovementBlocked))
             flag = false;
+		// The safety planner has already run. A failed party buff cannot justify moving
+		// the player vertically or rejecting the monster's stand.
+		bool partnerWindow = flag && !inCombat && !targetAggroed && !targetHpDropped &&
+			!_aggroObserved && !context.Duty.IsBossFloor && context.FarmingPlan?.IsTeam == true &&
+			Service.LocalPlayer is { IsDead: false, IsCasting: false } dancer && dancer.ClassJob.RowId == 38 &&
+			!MechanicExecutionState.MovementBlocked && !Service.Condition[ConditionFlag.Casting] &&
+			!Service.Condition[ConditionFlag.Casting87];
+		if (!partnerWindow)
+		{
+			if (_partnerStall.Holding) _window.Interrupt();
+			_partnerStall.Reset();
+		}
 		_window.Observe(flag, now, timeSpan);
+		if (partnerWindow && _window.ContinuousSince != default && _window.Elapsed.TotalSeconds >= 1.5)
+		{
+			var response = _partnerStall.Check(context, actionEvidence, gameObjectId, _window.ContinuousSince, now, record);
+			if (response != PartnerResponse.None)
+			{
+				_wasDriving = false;
+				_stalledMovementTime = default;
+				if (response != PartnerResponse.Hold) _window.Interrupt();
+				// A release starts a fresh observation window. Neither DDH's target
+				// choice nor the rotation's partner/skill choice is changed here.
+				return NavOutcome.Arrived;
+			}
+		}
 		if (inCombat)
 		{
 			_attackNoProgress.Reset(gameObjectId);

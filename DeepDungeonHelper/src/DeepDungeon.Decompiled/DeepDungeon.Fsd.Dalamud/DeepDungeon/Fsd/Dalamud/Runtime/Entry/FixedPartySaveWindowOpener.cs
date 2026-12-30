@@ -19,7 +19,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 /// NpcInteractionGuard, NavigationHelper) and the same Talk fire(0) dialog
 /// advancement used by LeaveDutyFlow. No new interaction path is introduced.
 /// </summary>
-internal sealed class FixedPartySaveWindowOpener : IDisposable
+internal sealed partial class FixedPartySaveWindowOpener : IDisposable
 {
 	private readonly OutsideApproachController _approach = new();
 	private NavigationHelper? _navigation;
@@ -94,24 +94,26 @@ internal sealed class FixedPartySaveWindowOpener : IDisposable
 		return false;
 	}
 
-	private void ApproachAndInteract(RunContext context, DungeonData dungeon, DateTime now)
+	private ulong ApproachAndInteract(RunContext context, DungeonData dungeon, DateTime now, bool memberCheck = false)
 	{
 		IGameObject? npc = dungeon.NpcDataId == 0 ? null : NpcInteractionGuard.FindByBaseId(dungeon.NpcDataId);
 		IPlayerCharacter? local = Service.LocalPlayer;
-        if (!context.Duty.IsInDuty && !context.EntryReadyForDuty &&
+        if (!memberCheck && !context.Duty.IsInDuty && !context.EntryReadyForDuty &&
             (npc == null || local == null || !EntranceRoute.Near(local.Position,npc.Position)) &&
             context.Entrance.RecheckApproach())
         {
             _approach.Reset();
             _waitStartedUtc=default;
-            return;
+            return 0;
         }
 		if (npc == null || local == null)
 		{
 			_approach.Reset();
 			Service.Log.Info("[FixedParty] save-window waiting for entry NPC/player");
-			return;
+			return 0;
 		}
+		if (memberCheck && (!EntranceRoute.TryGet(dungeon.DutyDungeonId, out var route) ||
+			!route.MatchesNpc(npc.BaseId, npc.Position))) return 0;
 		_navigation ??= new NavigationHelper(context.Navigator);
 		if (!NpcInteractionGuard.InteractionRange.HasArrived(local.Position, npc.Position))
 		{
@@ -128,13 +130,14 @@ internal sealed class FixedPartySaveWindowOpener : IDisposable
 					Service.Log.Info("[FixedParty] save-window approach stopped: " + approachStatus);
 					break;
 			}
-			return;
+			return 0;
 		}
 		_navigation.Cancel();
-		if (!NpcInteractionGuard.TryInteract(dungeon.NpcDataId, "FixedParty save-window", out string interactStatus))
+		if (!NpcInteractionGuard.TryInteract(dungeon.NpcDataId, "FixedParty save-window", out string interactStatus, out ulong interacted, memberCheck ? npc.GameObjectId : 0))
 		{
 			Service.Log.Info("[FixedParty] save-window NPC interaction failed: " + interactStatus);
 		}
+		return interacted;
 	}
 
 	public void CloseOpenedWindows()
