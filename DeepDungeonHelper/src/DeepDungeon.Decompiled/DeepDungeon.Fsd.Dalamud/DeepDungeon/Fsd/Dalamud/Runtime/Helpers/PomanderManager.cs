@@ -12,8 +12,8 @@ public sealed class PomanderManager
 	// A single manager survives floor changes. Use monotonic time, not the system clock.
 	private long? _lastStormsConfirmedMs;
 
-	internal bool StormsOnCooldown(long nowMs) =>
-		_lastStormsConfirmedMs is long last && nowMs - last < 30_000;
+	internal bool StormsOnCooldown(long nowMs, int seconds = 30) =>
+		seconds > 0 && _lastStormsConfirmedMs is long last && nowMs - last < seconds * 1000L;
 
 	internal void ConfirmStorms(long nowMs) => _lastStormsConfirmedMs = nowMs;
 

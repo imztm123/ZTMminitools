@@ -46,6 +46,14 @@ internal sealed class DungeonEntryController : IDisposable
 	private bool _verifiedSource;
 	private bool _saveSelectionSent;
 
+    private readonly SaveReadWait _saveWait=new(),_panelWait=new();
+    private (ulong Actor,uint Job) _operator;
+    private bool _entryAcknowledged;
+    private bool _expectList;
+    internal CreatedSaveProof Proof { get; set; }
+    internal bool HasSelectionReceipt => _saveSelectionSent;
+    internal bool SaveBlocked { get; private set; }
+
 	private long _nextReadAt;
 
 	private long _lastNativeRequestAt = long.MinValue;
@@ -89,6 +97,11 @@ internal sealed class DungeonEntryController : IDisposable
 	public void Prepare(RunContext context)
 	{
 		_context = context;
+        if (SaveEventCompat.Strict)
+        {
+            SaveEventCompat.ResetRead();
+            _operator=CreatedSaveProof.Current();
+        }
 		if (!_verifyOnly)
 		{
 			context.EntryReadyForDuty = false;
@@ -136,9 +149,49 @@ internal sealed class DungeonEntryController : IDisposable
 		_nextReadAt = tickCount + 100;
 		if (!context.Duty.IsInDuty && !_cleanup.Ready(context))
 		{
+            if (SaveEventCompat.Strict && DeepDungeonUi.IsAddonVisible("DeepDungeonSaveData") &&
+                _saveWait.Expired(tickCount))
+            {
+                SaveBlocked=true;
+                TwTrace.Emit("tw-save-read",new {reason="previous-list-timeout"});
+                return Fail("上次存檔視窗仍在等待回應，已停止。請匯出日誌。");
+            }
 			return Result;
 		}
 		EntryUiObservation entryUiObservation = EntryUiReader.Read(_text, SourceFloor);
+        if (SaveEventCompat.Strict)
+        {
+            var actor=CreatedSaveProof.Current();
+            if (actor.Actor==0 || actor.Job==0)
+            {
+                if (_saveWait.Expired(tickCount)) {SaveBlocked=true; return Fail("角色資料未就緒，保留存檔。");}
+                return Result;
+            }
+            if (_operator.Actor==0 || _operator.Job==0) _operator=actor;
+            if (actor!=_operator) return Fail("角色或職業已變更，停止操作存檔。",true);
+            if (_saveSelectionSent && entryUiObservation.QueuePending && entryUiObservation.QueueMatches)
+                _entryAcknowledged=true;
+            bool atList=entryUiObservation.Addon=="DeepDungeonSaveData";
+            bool queueConfirmed=entryUiObservation.QueuePending && entryUiObservation.QueueMatches;
+            bool pendingResponse=_saveSelectionSent && !_entryAcknowledged &&
+                entryUiObservation.Kind is EntryUiKind.Unknown or EntryUiKind.Incomplete or EntryUiKind.None;
+            if (!context.Duty.IsInDuty && !queueConfirmed && (atList || _expectList || pendingResponse))
+            {
+                if (_saveWait.Expired(tickCount))
+                {
+                    TwTrace.Emit("tw-save-read",new {reason="entry-timeout",step=entryUiObservation.Kind.ToString(),_saveSelectionSent});
+                    SaveBlocked=true;
+                    return Fail("等待存檔列表或選槽結果逾時。請匯出日誌，原存檔已保留。");
+                }
+            }
+            else _saveWait.Clear();
+            if (SaveReadWait.HoldList(context.Duty.IsInDuty,atList,_saveSelectionSent,
+                    entryUiObservation.QueuePending,entryUiObservation.QueueMatches))
+            {
+                SetStatus("已送出選槽，等待入場回應。");
+                return Result;
+            }
+        }
 		EntryDispatchReceipt? pending = _dispatch.Pending;
 		if (pending.HasValue && pending.GetValueOrDefault().Action == "Commence")
 		{
@@ -206,7 +259,7 @@ internal sealed class DungeonEntryController : IDisposable
 			}
 		}
 		// Reading a row alone is not authorization to accept a queue pop.
-		bool selected = _bound.HasValue && (context.FarmingPlan?.IsSavedClimb != true || _saveSelectionSent);
+		bool selected = _bound.HasValue && ((!SaveEventCompat.Strict && context.FarmingPlan?.IsSavedClimb != true) || _saveSelectionSent);
 		EntryDecision entryDecision = EntryUiPolicy.Decide(new EntryFacts(Transitioning: false, context.Duty.IsInDuty, context.Duty.DungeonId, context.Duty.Floor, entryUiObservation.Kind, selected, entryUiObservation.QueuePending, entryUiObservation.QueueMatches, Service.PartyList.Length <= 1), _dungeon.DutyDungeonId, SourceFloor, _prepared == null);
 		if (entryDecision.Action == EntryAction.Conflict)
 		{
@@ -216,17 +269,30 @@ internal sealed class DungeonEntryController : IDisposable
 		{
 			if (!DeepDungeonUi.WaitAndCloseSaveAndMenuAfterEntry(ref _panelsAbsentSince))
 			{
+                if (SaveEventCompat.Strict && _panelWait.Expired(tickCount))
+                {
+                    SaveBlocked=true;
+                    TwTrace.Emit("tw-save-read",new {reason="lingering-window-after-entry"});
+                    return Fail("已進本但入口視窗未關閉，請手動接管並匯出日誌。");
+                }
 				SetStatus("已入场，正在关闭残留入口视窗。");
 				return Result;
 			}
-			Result = new EntryResult(EntryOutcome.Entered, SourceSlot, SourceFloor, entryDecision.Reason);
+			if (SaveEventCompat.Strict && Proof!=null &&
+                !Proof.ConfirmDuty(context.Duty.DungeonId,context.Duty.Floor,CreatedSaveProof.Current(),_entryAcknowledged))
+                return Fail("無法確認本次存檔來源，請手動接管。",true);
+            TwTrace.Emit("tw-duty-transition",new {step="entered",dungeon=context.Duty.DungeonId,floor=context.Duty.Floor,
+                selected=_saveSelectionSent, observed=_entryAcknowledged, created=Proof!=null});
+            Result = new EntryResult(EntryOutcome.Entered, SourceSlot, SourceFloor, entryDecision.Reason);
 			context.EntryReadyForDuty = true;
 			SetStatus(entryDecision.Reason);
 			return Result;
 		}
 		if (entryDecision.Action == EntryAction.Wait)
 		{
-			SetStatus(entryDecision.Reason + ((entryUiObservation.Detail.Length > 0) ? $" [{entryUiObservation.Addon}: {entryUiObservation.Detail}]" : ""));
+			SetStatus(SaveEventCompat.Strict && (entryUiObservation.Kind==EntryUiKind.Unknown ||
+                entryUiObservation.Kind==EntryUiKind.Incomplete && entryUiObservation.Addon!="DeepDungeonSaveData")
+                ? "等待可識別的入口視窗，未操作。" : entryDecision.Reason + ((entryUiObservation.Detail.Length > 0) ? $" [{entryUiObservation.Addon}: {entryUiObservation.Detail}]" : ""));
 			return Result;
 		}
 		if (flag && entryDecision.Action != EntryAction.Commence)
@@ -253,6 +319,9 @@ internal sealed class DungeonEntryController : IDisposable
 				}
 				if (_verifyOnly)
 				{
+                    if(SaveEventCompat.Strict && Proof!=null &&
+                        !Proof.Continue(SourceFloor,entryUiObservation.Slots,_operator,false))
+                        return Fail("暫停前存檔來源不一致。已保留存檔。",true);
 					_verifiedSource = true;
 					return Result;
 				}
@@ -276,7 +345,7 @@ internal sealed class DungeonEntryController : IDisposable
 				if (SameSource(_bound.Value, in slot) && slot.Enterable)
 				{
 					PreparedSaveBinding? prepared = _prepared;
-					if (prepared != null && prepared.RequireCheckpointMatch)
+					if (SaveEventCompat.Strict || prepared != null && prepared.RequireCheckpointMatch)
 					{
 						return slot == _bound.Value;
 					}
@@ -339,8 +408,20 @@ internal sealed class DungeonEntryController : IDisposable
 		case EntryAction.SelectSave:
 		{
 			SaveSlotSnapshot? bound = _bound;
-			flag2 = bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(bound.GetValueOrDefault().Index,
-				context.FarmingPlan?.IsSavedClimb == true ? bound : null);
+			if (SaveEventCompat.Strict && Proof!=null && (entryUiObservation2.Slots==null ||
+                !Proof.Continue(SourceFloor,entryUiObservation2.Slots,_operator,false)))
+                return Fail("續跑來源與新建存檔不一致，保留存檔。",true);
+            flag2 = bound.HasValue && DeepDungeonUi.ClickSaveSlotForEntry(bound.GetValueOrDefault().Index,
+                SaveEventCompat.Strict || context.FarmingPlan?.IsSavedClimb==true ? bound : null,
+                _dungeon.DutyDungeonId,entryUiObservation2.Slots);
+            if(SaveEventCompat.Strict && flag2 && Proof!=null &&
+                !Proof.Continue(SourceFloor,entryUiObservation2.Slots!,_operator,true))return Fail("存檔來源確認失敗。",true);
+            if(SaveEventCompat.Strict && flag2 && _prepared==null)
+            {
+                Proof=CreatedSaveProof.AfterSelection(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
+                    _operator.Actor,_operator.Job,entryUiObservation2.Slots,true);
+                if (Proof==null)return Fail("新建存檔的空槽證據不完整，請手動檢查。",true);
+            }
 			_saveSelectionSent |= flag2;
 			break;
 		}
@@ -364,6 +445,15 @@ internal sealed class DungeonEntryController : IDisposable
 			break;
 		}
 		bool flag3 = flag2;
+        if(SaveEventCompat.Strict && flag3)
+        {
+            if(entryDecision.Action==EntryAction.OpenSaves)_expectList=true;
+            if(entryDecision.Action==EntryAction.SelectSave){_expectList=false;_saveWait.Clear();}
+            if(_saveSelectionSent && entryDecision.Action is EntryAction.Confirm or EntryAction.Commence or EntryAction.SelectFloor or EntryAction.SelectFixedParty)
+                _entryAcknowledged=true;
+        }
+        TwTrace.Emit("tw-duty-transition",new {step=entryDecision.Action.ToString(),sourceSlot=SourceSlot,
+            dungeon=_dungeon.DutyDungeonId,floor=SourceFloor,sent=flag3},"entry",entryDecision.Action.ToString()+flag3);
 		string expected = entryDecision.Action switch
 		{
 			EntryAction.OpenSaves => "读取存档列表", 
@@ -498,7 +588,9 @@ internal sealed class DungeonEntryController : IDisposable
 
 	private EntryResult Fail(string reason, bool sourceConflict = false)
 	{
-		Result = new EntryResult(sourceConflict ? EntryOutcome.SourceConflict : EntryOutcome.Conflict, SourceSlot, SourceFloor, reason);
+		if (SaveEventCompat.Strict && (sourceConflict || _expectList || _saveSelectionSent)) SaveBlocked=true;
+        TwTrace.Emit("tw-duty-transition",new {step="entry-failed",sourceConflict,sourceSlot=SourceSlot,selected=_saveSelectionSent});
+        Result = new EntryResult(sourceConflict ? EntryOutcome.SourceConflict : EntryOutcome.Conflict, SourceSlot, SourceFloor, reason);
 		if (_context != null)
 		{
 			_context.StatusIsError = true;

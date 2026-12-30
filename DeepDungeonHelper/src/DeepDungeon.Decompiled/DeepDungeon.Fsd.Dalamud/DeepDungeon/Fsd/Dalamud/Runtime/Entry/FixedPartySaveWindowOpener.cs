@@ -56,7 +56,7 @@ internal sealed class FixedPartySaveWindowOpener : IDisposable
 		FixedPartySaveWindowAction action = FixedPartySaveWindowPolicy.Decide(deleteListOpen, menuOpen, talkOpen);
 		if (action == FixedPartySaveWindowAction.UseOpenDeleteList)
 		{
-			if (DeepDungeonUi.TryReadSaveSlots(out slots, out string error))
+			if (DeepDungeonUi.TryReadSaveSlots(out slots, out string error,dungeon.DutyDungeonId,true))
 			{
 				_nextOperationUtc = DateTime.MinValue;
 				_waitStartedUtc = default;
@@ -80,7 +80,7 @@ internal sealed class FixedPartySaveWindowOpener : IDisposable
 		switch (action)
 		{
 			case FixedPartySaveWindowAction.OpenFromMenu:
-				bool opened = DeepDungeonUi.OpenDeleteSaveViaAgent();
+				bool opened = DeepDungeonUi.OpenDeleteSaveViaAgent(dungeon.DutyDungeonId);
 				Service.Log.Info($"[FixedParty] save-window open-from-menu attempted={opened}");
 				break;
 			case FixedPartySaveWindowAction.AdvanceTalk:

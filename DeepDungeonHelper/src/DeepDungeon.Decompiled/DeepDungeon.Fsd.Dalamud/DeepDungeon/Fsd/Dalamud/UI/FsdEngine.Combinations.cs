@@ -227,6 +227,8 @@ internal partial class FsdEngine
         _useGroup=rule.UseGroup;
         _nearMinimum=Math.Max(1,rule.Threat?.MinimumNearby ?? 0);
         _situation=(int)rule.Situation;
+        _stormMinimum=rule.Storms?.MinimumAggro ?? 0;
+        _stormInterval=rule.Storms?.IntervalSeconds ?? 0;
         _checkRanged=rule.Threat!=null;
         _undergroundOnly=rule.Threat?.UndergroundOnly ?? true;
         _threatMode=(int)(rule.Threat?.Kind ?? ThreatKind.Unavoidable);

@@ -2,6 +2,7 @@
 // Deep Dungeon Helper modification notice:
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-22.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
+#nullable enable annotations
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -49,7 +50,9 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private bool _groundTeamJob;
 	private bool _rangedTeamJob;
-	private bool _inDeepDungeon;
+	private volatile bool _inDeepDungeon;
+	private readonly Func<bool>? _authorized;
+	internal bool MayApplyOffset => !_disposed && _inDeepDungeon && _authorized?.Invoke() == true;
 
 	private volatile float _appliedOffset;
 
@@ -62,18 +65,19 @@ internal sealed class YAxisAdjustController : IDisposable
 		get
 		{
 		Hook<ZoneSendPacketDelegate> hook = _hook;
-			return !_groundTeamJob && hook != null && hook.IsEnabled
+			return MayApplyOffset && !_groundTeamJob && hook != null && hook.IsEnabled
 				? TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, true)
 				: 0f;
 		}
 	}
 
-	public YAxisAdjustController(Configuration configuration, IObjectTable objects, IPartyList party, IPluginLog log)
+	public YAxisAdjustController(Configuration configuration, IObjectTable objects, IPartyList party, IPluginLog log, Func<bool>? authorized = null)
 	{
 		_configuration = configuration;
 		_objects = objects;
 		_party = party;
 		_log = log;
+		_authorized = authorized;
 	}
 
 	internal bool GroundedByRole => _groundTeamJob;
@@ -84,7 +88,18 @@ internal sealed class YAxisAdjustController : IDisposable
 	public void Update(in DeepDungeonStateSnapshot state)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		_inDeepDungeon = state.IsValid && state.IsInDeepDungeonTerritory && state.IsInDuty;
+		_inDeepDungeon = state.IsValid && state.IsInDeepDungeonTerritory && state.IsInDuty &&
+			!state.IsTransitioning && state.FloorKind is (DeepDungeonFloorKind.Mob or DeepDungeonFloorKind.Boss) &&
+			_authorized?.Invoke() == true;
+		if (!_inDeepDungeon)
+		{
+			_appliedOffset = 0f;
+			_lastPolicyRevision = -1L;
+			_groundTeamJob = _rangedTeamJob = false;
+			ExpireTemporaryZeroOffsetIfNeeded(DateTime.UtcNow);
+			UpdateHookState();
+			return;
+		}
 		bool team = _inDeepDungeon && FixedPartyOffsetBridge.TeamActive;
 		bool rangedTeam = team && FixedPartyOffsetBridge.TeamRanged;
 		bool roleChanged = rangedTeam != _rangedTeamJob || (team && !rangedTeam) != _groundTeamJob;
@@ -142,7 +157,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		_temporaryZeroLeases.Acquire(lease, targetOffset, DateTime.UtcNow);
 		float newEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
 		UpdateHookState();
-		if (Math.Abs(newEffective - previousEffective) > 0.0001f)
+		if (MayApplyOffset && !_groundTeamJob && Math.Abs(newEffective - previousEffective) > 0.0001f)
 			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.RequestOffsetSyncPulse(previousEffective, newEffective);
 	}
 
@@ -152,7 +167,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		_temporaryZeroLeases.Release(lease);
 		float newEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
 		UpdateHookState();
-		if (Math.Abs(newEffective - previousEffective) > 0.0001f)
+		if (MayApplyOffset && !_groundTeamJob && Math.Abs(newEffective - previousEffective) > 0.0001f)
 			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.RequestOffsetSyncPulse(previousEffective, newEffective);
 	}
 
@@ -198,7 +213,7 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private unsafe void UpdateHookState()
 	{
-		float effective = _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeEffectiveOffset(_configuration.MovementYSubtract, _temporaryZeroLeases);
+		float effective = !MayApplyOffset || _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeEffectiveOffset(_configuration.MovementYSubtract, _temporaryZeroLeases);
 		if (Math.Abs(effective) <= 0.0001f)
 		{
 			_hook?.Dispose();
@@ -234,21 +249,21 @@ internal sealed class YAxisAdjustController : IDisposable
 	private void RefreshAppliedOffset()
 	{
 			Hook<ZoneSendPacketDelegate>? hook = _hook;
-		_appliedOffset = _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, hook != null && hook.IsEnabled);
+		_appliedOffset = !MayApplyOffset || _groundTeamJob ? 0f : TemporaryOffsetLeaseSet.ComputeAppliedOffset(_configuration.MovementYSubtract, _temporaryZeroLeases, hook != null && hook.IsEnabled);
 	}
 
 	private unsafe bool OnSendPacket(ZoneClient* client, nint packet, uint a3, uint a4, bool prioritize)
 	{
 		try
 		{
-			if (packet != 0)
+			if (packet != 0 && MayApplyOffset)
 			{
 				int num = *(ushort*)packet;
 				if (num == UpstreamOpcode.PositionUpdateOpcode || num == UpstreamOpcode.PositionUpdateInstanceOpcode)
 				{
 					IPlayerCharacter localPlayer = _objects.LocalPlayer;
 					float effective = _appliedOffset;
-					if (localPlayer != null && float.IsFinite(effective) && Math.Abs(effective) > 0.0001f)
+					if (localPlayer != null && MayApplyOffset && float.IsFinite(effective) && Math.Abs(effective) > 0.0001f)
 					{
 						YAxisPacketAdjustment.TryAdjust(packet, num == UpstreamOpcode.PositionUpdateInstanceOpcode, effective, localPlayer.Position);
 					}
@@ -269,11 +284,12 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	private void SetOffset(float offset, bool persist = false)
 	{
+		if (!MayApplyOffset || !float.IsFinite(offset)) return;
 		float previousEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
 		_configuration.MovementYSubtract = Math.Clamp(offset, -15f, 15f);
 		UpdateHookState();
 		float newEffective = _temporaryZeroLeases.EffectiveOffset(_configuration.MovementYSubtract);
-		if (!_temporaryZeroOffsetActive && Math.Abs(newEffective - previousEffective) > 0.0001f)
+		if (MayApplyOffset && !_groundTeamJob && !_temporaryZeroOffsetActive && Math.Abs(newEffective - previousEffective) > 0.0001f)
 			DeepDungeon.Fsd.Dalamud.Utilities.DirectMovementController.RequestOffsetSyncPulse(previousEffective, newEffective);
 		if (persist) _configuration.Save(_configuration.Fsd);
 	}
@@ -351,9 +367,9 @@ internal sealed class YAxisAdjustController : IDisposable
 
 	public void DrawOverlay()
 	{
-		if (!_disposed) CheckHeightBinding();
+		if (MayApplyOffset) CheckHeightBinding();
 		float movementYSubtract = ActualYOffset;
-		if (_disposed || !YAxisOverlayPolicy.ShouldDraw(movementYSubtract, _inDeepDungeon, _temporaryZeroOffsetActive))
+		if (_disposed || !YAxisOverlayPolicy.ShouldDraw(movementYSubtract, MayApplyOffset, _temporaryZeroOffsetActive))
 		{
 			return;
 		}
@@ -373,7 +389,11 @@ internal sealed class YAxisAdjustController : IDisposable
 	public void DrawSettings(Action<uint> drawIcon)
 	{
 		GuideTheme.Section(L10n.Text("高度偏移", "Height offset"));
-		float v = _configuration.MovementYSubtract;
+		bool allowed = MayApplyOffset;
+		if (!allowed)
+			ImGui.TextDisabled(L10n.Text("高度偏移仅在深层迷宫内生效，当前已暂停。", "Height offset is paused outside active Deep Dungeon floors."));
+		ImGui.BeginDisabled(!allowed);
+		float v = allowed ? _configuration.MovementYSubtract : 0f;
 		float em = ImGui.GetFontSize();
 		float width = ImGui.GetContentRegionAvail().X - em;
 		drawIcon(GuideIcons.Offset);
@@ -413,6 +433,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		{
 			SetOffset(11f, persist: true);
 		}
+		ImGui.EndDisabled();
 		ImGui.Spacing();
 		ImGui.Separator();
 		ImGui.Spacing();

@@ -19,6 +19,12 @@ internal static class PilgrimsTraverseAvailability
         ValidRow(first) && ValidRow(last) && ValidRow(item) && !string.Equals(first?.Trim(), last?.Trim(), StringComparison.OrdinalIgnoreCase)
             ? Availability.Available : Availability.Absent;
     public static bool IsAvailable => State == Availability.Available;
+    internal static bool CanEnter(uint area)=>area!=4 || IsAvailable;
+
+    // Imported bundles retain all rules. Do not replace a working strategy
+    // with one which contains only unavailable content.
+    internal static bool CanApply(global::DeepDungeon.Fsd.Runtime.StrategyPreset preset) =>
+        preset.Smart || preset.Rules.Length==0 || preset.Rules.Any(r=>r.Dungeon!=4) || IsAvailable;
     internal static Availability State
     {
         get
@@ -44,6 +50,8 @@ internal static class PilgrimsTraverseAvailability
                 }
             }
             catch (Exception ex) { reason = ex.GetType().Name; }
+            if (result != _last) TwTrace.Emit("tw-content",new { area=4,state=result.ToString(),reason },
+                "pt-state",result.ToString(),true);
             if (result != _last) Service.Log?.Info($"[DDH] 7.35 content gate {result}: {reason}");
             _last = result;
             _retryAt = Environment.TickCount64 + (result == Availability.Unknown ? 2000 : 60000);

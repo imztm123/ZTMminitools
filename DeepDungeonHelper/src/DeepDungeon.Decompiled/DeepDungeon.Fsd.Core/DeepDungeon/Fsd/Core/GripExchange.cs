@@ -18,7 +18,7 @@ public readonly record struct GripVendor(uint NpcId, int MenuIndex, uint ItemId,
 	};
 
 	public static string Normalize(string text) => string.Concat(text.ToLowerInvariant().Replace("（", "(").Replace("）", ")").Replace("？", "?")
-        .Replace("等級", "等级").Replace("層", "层").Replace("宮", "宫").Replace("優", "优").Replace("錯","错").Replace("聖","圣").Replace("•","·").Replace("‧","·")
+        .Replace("朝聖巡禮路","朝圣交错路").Replace("等級", "等级").Replace("層", "层").Replace("宮", "宫").Replace("優", "优").Replace("錯","错").Replace("聖","圣").Replace("•","·").Replace("‧","·")
         .Replace("製作", "制作").Replace("確定", "确定").Replace("嗎", "吗").Replace("正統", "正统")
         .Replace("裝備", "装备").Replace("強化", "强化").Replace("減少", "减少").Replace("會", "会")
         .Replace("・", "·").Where(c =>

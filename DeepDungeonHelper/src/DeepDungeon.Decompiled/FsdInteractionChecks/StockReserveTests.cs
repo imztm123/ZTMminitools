@@ -112,7 +112,7 @@ public sealed class StockReserveTests
             Link(3,1,3,1,-1),Link(3,1,3,1,4),Link(3,1,3) with {Slot=10},
             Link(3,1,3) with {WhenOwned=new(10,1)}})
             Assert.False(b.Import(StrategyBook.Export(new(3,"bad",75,50,false,[bad]))));
-        foreach(int version in new[]{1,2,7})
+        foreach(int version in new[]{1,2,StrategyBook.LatestVersion+1})
             Assert.False(b.Import(StrategyBook.Export(new(version,"bad",75,50,false,[Link(3,1,3)]))));
         Assert.Empty(b.Saved);
         Assert.True(b.Smart);

@@ -420,8 +420,17 @@ internal partial class FsdEngine
 
             float third=(width-2*spacing)/3;
             bool shortButtons=third<TextW(L10n.Text("复制到我的预设","Copy to share"))+Em;
-            if (Bevel("##usePreset",L10n.Text("应用预设","Apply"),third,true))
-                ApplySelection(book,preset);
+            bool available=!TwTrace.Enabled || PilgrimsTraverseAvailability.CanApply(preset);
+            if (!available) WrapColor(WarningText,PtUnavailable);
+            else if (TwTrace.Enabled && !PilgrimsTraverseAvailability.IsAvailable && preset.Rules.Any(r=>r.Dungeon==4))
+                WrapColor(MutedText,L10n.Text("朝圣交错路规则会保留，待该迷宫可用时生效。","Pilgrim’s Traverse rules are kept for when it becomes available."));
+            ImGui.BeginDisabled(!available);
+            try
+            {
+                if (Bevel("##usePreset",L10n.Text("应用预设","Apply"),third,true))
+                    ApplySelection(book,preset);
+            }
+            finally { ImGui.EndDisabled(); }
             ImGui.SameLine();
             if (Bevel("##copyPreset",_builtins ? (shortButtons?L10n.Text("保存副本","Copy"):L10n.Text("复制到我的预设","Save a copy")) :
                 (shortButtons?L10n.Text("编辑","Edit"):L10n.Text("编辑名称与简介","Edit details")),third))
@@ -537,6 +546,7 @@ internal partial class FsdEngine
 
     private void ApplySelection(StrategyBook book, StrategyPreset selected)
     {
+        if (TwTrace.Enabled && !PilgrimsTraverseAvailability.CanApply(selected)) { _strategyNotice=PtUnavailable;return; }
         var previous=CurrentPreset(book);
         if (!StrategyBook.Apply(_configuration,selected))
         {
@@ -567,7 +577,7 @@ internal partial class FsdEngine
         {
             if (!StrategyBook.TryReadPreset(ImGui.GetClipboardText(),out value) || value==null)
             {
-                _strategyNotice=L10n.Text("请复制完整的 V1–V6 预设代码，检查名称、简介和规则。","Copy a complete V1–V6 preset. Check the name, description and rules.");
+                _strategyNotice=L10n.Text("请复制完整的 V1–V7 预设代码，检查名称、简介和规则。","Copy a complete V1–V7 preset. Check the name, description and rules.");
                 return;
             }
         }

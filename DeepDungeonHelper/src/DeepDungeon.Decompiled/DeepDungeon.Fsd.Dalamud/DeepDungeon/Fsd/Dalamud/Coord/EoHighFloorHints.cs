@@ -40,9 +40,12 @@ internal static class EoHighFloorHints
         bool hasLos = hints.ForbiddenZones.Exists(z => z.shapeDistance is SDDeepDungeonLOS);
         foreach (var a in world.Actors)
         {
-            if (a.Type is not (ActorType.Enemy or ActorType.Helper) || a.IsAlly ||
+            if (a.Type is not (ActorType.Enemy or ActorType.Helper) || a.IsDestroyed ||
                 a.CastInfo is not { EventHappened:false } cast || !cast.IsSpell() ||
-                cast.NPCRemainingTime <= 0 || (a.IsDead && cast.Action.ID != 32874)) continue;
+                !(cast.NPCRemainingTime > 0 && float.IsFinite(cast.NPCRemainingTime)) ||
+                (a.IsDead && cast.Action.ID != 32874)) continue;
+            if (a.IsAlly && !(highOrthos && world.CurrentZone == 1108 && cast.Action.ID == 32874 &&
+                a.NameID == 12223 && (a.IsDead || !a.IsTargetable))) continue;
             bool supplement=AdditionalCast(dungeon,cast.Action.ID);
             if (!supplement && !(highOrthos && AllowCast(world.CurrentZone,a.NameID,cast.Action.ID))) continue;
             if (hasLos && dungeon==3 && cast.Action.ID is 32410 or 32452 or 32467 or 32470 or 32878 or 33043) continue;
@@ -135,7 +138,7 @@ internal static class EoHighFloorHints
         return action is 32732 or 32772 or 32878 or 32895;
     }
 
-    private static bool NativeMatch(ShapeDistance existing,WPos at,ShapeDistance expected,WPos origin)
+    internal static bool NativeMatch(ShapeDistance existing,WPos at,ShapeDistance expected,WPos origin)
     {
         // Source 0 is shared by unrelated casts. Compare geometry, not just distance at the anchor.
         if (existing is SDDonut)

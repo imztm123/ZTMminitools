@@ -110,6 +110,7 @@ public static class PalantirData
 		string palantirDbPath = GetPalantirDbPath();
 		if (!File.Exists(palantirDbPath))
 		{
+            TwTrace.Emit("tw-dependency",new { palantir="missing-file",territoryId },"palantir","missing-file",true);
 			try { Service.Log?.Debug("[PalantirData] Palantir markers database not found; Palantir import degrades silently: " + palantirDbPath); } catch { }
 			return false;
 		}
@@ -126,7 +127,8 @@ public static class PalantirData
 		}
 		if (assembly == null)
 		{
-			try { Service.Log?.Debug("[PalantirData] Microsoft.Data.Sqlite is not available; Palantir import degrades silently."); } catch { }
+			TwTrace.Emit("tw-dependency",new { palantir="no-sqlite",territoryId },"palantir","no-sqlite",true);
+            try { Service.Log?.Debug("[PalantirData] Microsoft.Data.Sqlite is not available; Palantir import degrades silently."); } catch { }
 			return false;
 		}
 		Type type = assembly.GetType("Microsoft.Data.Sqlite.SqliteConnection") ?? throw new InvalidDataException("Loaded Microsoft.Data.Sqlite has no SqliteConnection type.");
@@ -178,7 +180,9 @@ public static class PalantirData
 				});
 			}
 			importReport = PalantirTerritoryImportReport.Create(Path.GetFileName(palantirDbPath), territoryId, list, DateTime.UtcNow);
-			return markers.Count > 0;
+			TwTrace.Emit("tw-dependency",new { palantir=markers.Count>0?"loaded":list.Count==0?"empty-territory":"no-valid-markers",
+                territoryId,valid=markers.Count,source=list.Count },"palantir",$"{territoryId}/{markers.Count}/{list.Count}",true);
+            return markers.Count > 0;
 		}
 	}
 

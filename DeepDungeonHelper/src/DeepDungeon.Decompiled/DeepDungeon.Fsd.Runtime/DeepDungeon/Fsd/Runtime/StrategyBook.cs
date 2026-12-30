@@ -84,6 +84,12 @@ public readonly record struct RunVitals(int SecondsLeft,int BudgetSeconds,int Hp
     }
 }
 
+// Only explicit Orthos Storms rules can add these gates. Zero means no extra gate.
+public sealed record StormsGate(int MinimumAggro, int IntervalSeconds)
+{
+    public bool Valid() => MinimumAggro is >= 0 and <= 32 && IntervalSeconds is >= 0 and <= 3600;
+}
+
 public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Slot, int Reserve, ItemTrigger Trigger, int Priority)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -107,6 +113,10 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public RunGate Situation { get; init; }
     public bool ShouldSerializeSituation() => Situation != RunGate.None;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StormsGate? Storms { get; init; }
+    public bool ShouldSerializeStorms() => Storms != null;
+    public bool NeedsAggro() => Trigger == ItemTrigger.Emergency || Storms is { MinimumAggro: > 0 };
     public bool MeetsInventory(Func<int,int>? inventory) =>
         Stock == null || inventory != null && Stock.Matches(inventory(Stock.Slot));
     public bool GroupUsed(int mask) => UseGroup > 0 && (mask & (1 << UseGroup)) != 0;
@@ -139,7 +149,8 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
 
     public bool Triggered(bool boss, bool combat, bool hoard, int enemies, bool passageOpen, FloorEffectIds effects,
         RangedThreat threat = default, RunVitals vitals = default) =>
-        vitals.Matches(Situation,passageOpen) && MeetsThreat(boss,threat) && Trigger switch
+        vitals.Matches(Situation,passageOpen) && MeetsThreat(boss,threat) &&
+        (Storms == null || enemies >= Storms.MinimumAggro) && Trigger switch
         {
             ItemTrigger.Default => true,
             ItemTrigger.Boss => boss,
@@ -162,7 +173,7 @@ public sealed record StrategyPreset(int Version, string Name, int DungeonHp, int
     {
         string? summary = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         return this with { Name=name.Trim(), Description=summary, Rules=Rules.ToArray(),
-            Version=summary==null ? StrategyBook.ShareVersion(Rules) : 6 };
+            Version=Math.Max(StrategyBook.ShareVersion(Rules), summary==null ? 1 : 6) };
     }
 }
 
@@ -295,7 +306,7 @@ public sealed class StrategyBook
                 continue;
             }
             if (winner != null && winner.Priority >= rule.Priority) continue;
-            if (!boss && rule.Trigger == ItemTrigger.Emergency) enemies ??= countEnemies?.Invoke() ?? 0;
+            if (rule.NeedsAggro()) enemies ??= countEnemies?.Invoke() ?? 0;
             if (rule.Triggered(boss,combat,hoard,enemies ?? 0,passageOpen,effects,threat,vitals)) winner = rule;
         }
         // Stock is intentionally checked only after selection. A lower tier
@@ -333,6 +344,8 @@ public sealed class StrategyBook
         && r.First >= 1 && r.Last >= r.First && r.Last <= (r.Dungeon is 0 or 1 ? 200 : 100)
         && ValidSlot(r.Dungeon,r.Slot) && r.Reserve is >= 0 and <= 3 && Enum.IsDefined(r.Trigger)
         && r.Priority is >= 0 and <= 9 && Enum.IsDefined(r.Situation)
+        && (r.Storms == null || r.Dungeon == 3 && r.Slot == 12 && r.Storms.Valid() &&
+            r.Trigger is not (ItemTrigger.Default or ItemTrigger.Never))
         && !(r.Situation==RunGate.PassageClosed && r.Trigger==ItemTrigger.PassageOpen)
         && r.UseGroup is >= 0 and <= 9 && (r.Stock == null || r.Stock.Valid(r.Dungeon,r.Slot))
         && (r.Threat == null || r.Threat.Valid(r.Trigger))
@@ -340,6 +353,7 @@ public sealed class StrategyBook
         && (r.Trigger == ItemTrigger.Combination ? r.Combination?.Valid(r.Dungeon) == true : r.Combination == null);
 
     public static int ShareVersion(ItemRule[] rules) =>
+        rules.Any(r => r.Storms != null) ? 7 :
         rules.Any(r => r.Situation != RunGate.None) ? 6 :
         rules.Any(r => r.Stock != null || r.UseGroup != 0 || r.Threat is { MinimumNearby: > 0 }) ? 5 :
         rules.Any(r => r.Threat != null) ? 4 :
@@ -347,17 +361,18 @@ public sealed class StrategyBook
         rules.Any(r => r.Trigger == ItemTrigger.Combination) ||
         rules.DistinctBy(r => (r.Dungeon,r.Mode,r.First,r.Last,r.Slot)).Count() != rules.Length ? 2 : 1;
 
+    public const int LatestVersion = 7;
     public const int MaxSaved = 40;
     public const int MaxDescription = 240;
     public const int MaxName = 32;
-    public static bool Valid(StrategyPreset? p) => p is { Version: >=1 and <=6, DungeonHp: >= 1 and <= 100, GeneralHp: >= 1 and <= 100,
+    public static bool Valid(StrategyPreset? p) => p is { Version: >=1 and <=LatestVersion, DungeonHp: >= 1 and <= 100, GeneralHp: >= 1 and <= 100,
         Name.Length: > 0 and <= MaxName, Rules.Length: <= 128 } &&
         (p.Description == null || p.Version>=6 && p.Description.Length<=MaxDescription &&
             !p.Description.Any(c=>char.IsControl(c) && c!='\n' && c!='\r' && c!='\t')) &&
         p.Name.Trim() == p.Name && !p.Name.Any(char.IsControl)
         && !p.Name.Contains("##") && p.Rules.All(Valid)
         && ShareVersion(p.Rules) <= p.Version
-        && p.Rules.DistinctBy(r => (r.Dungeon,r.Mode,r.First,r.Last,r.Slot,r.Trigger,r.Combination,r.Threat,r.Stock,r.Situation)).Count() == p.Rules.Length;
+        && p.Rules.DistinctBy(r => (r.Dungeon,r.Mode,r.First,r.Last,r.Slot,r.Trigger,r.Combination,r.Threat,r.Stock,r.Situation,r.Storms?.MinimumAggro ?? 0)).Count() == p.Rules.Length;
 
     public bool SaveRule(ItemRule draft, ItemRule? editing)
     {
@@ -367,7 +382,8 @@ public sealed class StrategyBook
         for (int i=0; i<Rules.Count; i++)
         {
             var r = Rules[i];
-            if (i != index && draft.SameScope(r) && draft.Trigger == r.Trigger && draft.Combination == r.Combination && draft.Threat == r.Threat && draft.Stock == r.Stock && draft.Situation == r.Situation)
+            if (i != index && draft.SameScope(r) && draft.Trigger == r.Trigger && draft.Combination == r.Combination && draft.Threat == r.Threat && draft.Stock == r.Stock && draft.Situation == r.Situation
+                && (draft.Storms?.MinimumAggro ?? 0) == (r.Storms?.MinimumAggro ?? 0))
                 return false;
         }
         if (index < 0) Rules.Add(draft);

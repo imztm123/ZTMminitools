@@ -154,6 +154,7 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		}
 		DateTime nowUtc = DateTime.UtcNow;
 		Dictionary<string, object?>? fields = ToDictionary(data);
+        if(eventType=="controller-initialized")TwTrace.Annotate(fields);
 		if (eventType == "floor-object-evidence-refreshed" && fields != null && fields.TryGetValue("materialChanged", out object? mc) && mc is false)
 		{
 			return;

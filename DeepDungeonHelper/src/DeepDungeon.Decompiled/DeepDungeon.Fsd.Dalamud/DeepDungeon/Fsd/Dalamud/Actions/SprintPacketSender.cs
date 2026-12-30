@@ -64,6 +64,20 @@ internal static class SprintPacketSender
 
 	public static bool IsAvailable => SendPacket != null && UseActionOpcode != 0;
 
+    [System.Diagnostics.Conditional("DDH_TW")]
+    internal static void ObserveDispatch(SprintPacketDispatchResult result,string failure,bool automatic)
+    {
+        string reason=string.IsNullOrEmpty(failure) ? "none" :
+            failure is "use-action-packet-unavailable" or "packet-network-module-unavailable" ? failure : "exception";
+        bool sent=result is SprintPacketDispatchResult.Sent or SprintPacketDispatchResult.SentWithLocalError;
+        TwTrace.Emit("tw-sprint-state",new
+        {
+            stage="route",automatic,available=IsAvailable,signature=SendPacket!=null,opcodeResolved=UseActionOpcode!=0,
+            environment=sent?"available":reason=="packet-network-module-unavailable"?"missing":"not-confirmed",
+            result=result.ToString(),failure=reason,route=sent?"direct":"native-fallback"
+        },"sprint-route",result.ToString()+reason);
+    }
+
 	public unsafe static SprintPacketDispatchResult SendSprintAction(IPlayerCharacter localPlayer, out string failure)
 	{
 		failure = string.Empty;
@@ -79,7 +93,9 @@ internal static class SprintPacketSender
 			manager = ActionManager.Instance();
 			framework = Framework.Instance();
 			if (manager == null || framework == null || framework->NetworkModuleProxy == null)
-			{
+            {
+                TwTrace.Emit("tw-sprint-state",new {stage="environment", manager=manager!=null, framework=framework!=null,
+                    proxyPresent=framework==null || manager==null ? (bool?)null : false},"sprint-environment","unavailable");
 				failure = "packet-network-module-unavailable";
 				return SprintPacketDispatchResult.NotSent;
 			}

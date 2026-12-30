@@ -77,6 +77,9 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private readonly IFramework _framework;
 
+	private readonly IObjectTable _objectTable;
+	private bool _legacyNoticePending;
+
 	private readonly Configuration _configuration;
 
 	private readonly WindowSystem _windows = new WindowSystem(ProductIdentity.InternalName);
@@ -140,6 +143,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 		_pluginInterface = pluginInterface ?? throw new ArgumentNullException("pluginInterface");
 		_commandManager = commandManager ?? throw new ArgumentNullException("commandManager");
 		_framework = framework ?? throw new ArgumentNullException("framework");
+		_objectTable = objectTable;
 		FsdApplication application = null;
 		YAxisAdjustController yAxis = null;
 		CommunityEvidenceCollector communityEvidenceCollector = null;
@@ -165,7 +169,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			ExpansionInterop.Initialize(sigScanner.SearchBase);
             pluginLog.Information("[DDH startup] ExpansionInterop.Initialize returned");
 #endif
-			_configuration = ConfigurationUpgrade.Load(pluginInterface, pluginLog);
+			_configuration = ConfigurationUpgrade.Load(pluginInterface, pluginLog, out _legacyNoticePending);
 			DeleteLegacyRejectedUploads(pluginInterface.GetPluginConfigDirectory(), pluginLog);
 			_accessGate = NewFolder3BuildProfile.CreateAccessGate(pluginInterface, pluginLog);
 			string text = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? throw new InvalidOperationException("Standalone host version is unavailable.");
@@ -205,7 +209,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 				obj = runTelemetryObserver;
 			}
 			IRunTelemetryObserver runTelemetryObserver2 = (IRunTelemetryObserver)obj;
-			YAxisAdjustController yAxisController = new YAxisAdjustController(_configuration, objectTable, partyList, pluginLog);
+			YAxisAdjustController yAxisController = new YAxisAdjustController(_configuration, objectTable, partyList, pluginLog, () => application?.HeightOffsetAllowed == true);
 			yAxis = yAxisController;
 			_yAxis = yAxisController;
 			FixedPartyOffsetBridge.Register(yAxisController.AcquireTemporaryOffsetLease, yAxisController.ReleaseTemporaryZeroOffsetLease);
@@ -357,6 +361,12 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void OnFrameworkUpdate(IFramework framework)
 	{
+		// The plugin can load at the title screen, before local chat is visible.
+		if (_legacyNoticePending && _objectTable.LocalPlayer != null)
+		{
+			_legacyNoticePending = false;
+			_application.PrintCommandMessage(ConfigurationUpgrade.FallbackNotice(L10n.Current));
+		}
 		_yAxis.UpdateTemporaryZeroOffsetSafety(_application.CurrentDeepDungeonState);
 		_application.Update(framework);
 		_yAxis.Update(_application.CurrentDeepDungeonState);

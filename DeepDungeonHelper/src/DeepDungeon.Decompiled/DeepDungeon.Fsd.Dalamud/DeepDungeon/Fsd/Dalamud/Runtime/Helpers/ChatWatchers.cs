@@ -9,6 +9,8 @@ public sealed class ChatWatchers : IDisposable
 {
 	public sealed record StateChangedInfo(string Reason, SightUseState SightState, bool UsedIntuitionThisFloor, uint? GoldChestOvercapSlotIndex, long EvidenceAttemptId, byte EvidenceTargetFloor, uint? SilverChestOvercapRowId, byte? UsedMagiciteTypeId)
 	{
+		public uint SilverNoticeDungeon { get; init; }
+
 		public bool EvidenceAccepted
 		{
 			get
@@ -40,6 +42,8 @@ public sealed class ChatWatchers : IDisposable
 	public long MazerootLogSequence { get; private set; }
 
 	public event Action<StateChangedInfo>? StateChanged;
+
+    internal event Action<NativeDeepDungeonLogMessage> GoldNotification;
 
 	public ChatWatchers(NativeDeepDungeonLogMessageSource logMessageSource)
 	{
@@ -131,6 +135,11 @@ public sealed class ChatWatchers : IDisposable
 		switch (message.Id)
 		{
 		case 7222u:
+            if (GoldNotification!=null)
+            {
+                GoldNotification.Invoke(message);
+                break;
+            }
 		{
 			if (!message.HasString && message.ParameterCount > 0 && TryMapGoldChestOvercapSlot(message.Value1, out var slotIndex))
 			{
@@ -139,15 +148,13 @@ public sealed class ChatWatchers : IDisposable
 			break;
 		}
 		case 9208u:
+		case 10287u:
 			if (!message.HasString && message.ParameterCount > 0)
 			{
-				uint value = message.Value1;
-				if (value >= 1 && value <= 4)
-				{
-					long attemptId3 = 0L;
-					uint? silverChestOvercapRowId = message.Value1;
-					NotifyStateChanged("SilverChestOvercapObserved", attemptId3, 0, null, silverChestOvercapRowId);
-				}
+				uint area = SilverChestOvercapPolicy.NoticeDungeon(message.Id, message.Value1);
+				if (area != 0)
+					NotifyStateChanged("SilverChestOvercapObserved", silverChestOvercapRowId: message.Value1,
+						silverNoticeDungeon: area);
 			}
 			break;
 		case 9209u:
@@ -164,11 +171,6 @@ public sealed class ChatWatchers : IDisposable
 			break;
 		case 9217u:
 			NotifyStateChanged("FalsePassageObserved", 0L, 0);
-			break;
-		case 10287u:
-			// DeepDungeonDemiclone shares this notice between Orthos (1–3) and Traverse (4–5).
-			if (!message.HasString && message.ParameterCount > 0 && message.Value1 is >= 1 and <= 5)
-				NotifyStateChanged("SilverChestOvercapObserved", silverChestOvercapRowId: message.Value1);
 			break;
 		case 7256u:
 			SightLogSequence++;
@@ -195,9 +197,9 @@ public sealed class ChatWatchers : IDisposable
 		}
 	}
 
-	private void NotifyStateChanged(string reason, long attemptId = 0L, byte expectedFloor = 0, uint? goldChestOvercapSlotIndex = null, uint? silverChestOvercapRowId = null, byte? usedMagiciteTypeId = null)
+	private void NotifyStateChanged(string reason, long attemptId = 0L, byte expectedFloor = 0, uint? goldChestOvercapSlotIndex = null, uint? silverChestOvercapRowId = null, byte? usedMagiciteTypeId = null, uint silverNoticeDungeon = 0)
 	{
-		StateChanged?.Invoke(new StateChangedInfo(reason, SightState, UsedIntuitionThisFloor, goldChestOvercapSlotIndex, attemptId, expectedFloor, silverChestOvercapRowId, usedMagiciteTypeId));
+		StateChanged?.Invoke(new StateChangedInfo(reason, SightState, UsedIntuitionThisFloor, goldChestOvercapSlotIndex, attemptId, expectedFloor, silverChestOvercapRowId, usedMagiciteTypeId) { SilverNoticeDungeon = silverNoticeDungeon });
 	}
 
 	private unsafe static bool TryMapGoldChestOvercapSlot(uint rawPomanderId, out uint slotIndex)
@@ -210,8 +212,13 @@ public sealed class ChatWatchers : IDisposable
 		EventFramework* ptr = EventFramework.Instance();
 		InstanceContentDeepDungeon* ptr2 = ((ptr != null) ? ptr->GetInstanceContentDeepDungeon() : null);
 		uint num = (uint)((ptr2 != null) ? ptr2->DeepDungeonId : 0);
-		uint num2;
-		switch (rawPomanderId)
+		return TryMapGoldChestOvercapSlot(rawPomanderId,num,out slotIndex);
+    }
+
+    internal static bool TryMapGoldChestOvercapSlot(uint rawPomanderId,uint num,out uint slotIndex)
+    {
+        uint num2;
+        switch (rawPomanderId)
 		{
 		case 1u:
 		case 23u:

@@ -128,7 +128,7 @@ public class PresetLibraryTests
         Assert.False(book.Store(p with {Name=new string('x',33)}));
         Assert.False(book.Store(p with {Description=new string('字',241)}));
         Assert.False(book.Store(p with {Description="break\0test"}));
-        Assert.False(book.Store(p with {Version=7}));
+        Assert.False(book.Store(p with {Version=StrategyBook.LatestVersion+1}));
         Assert.False(book.Import(StrategyBook.Export(p with {Rules=[p.Rules[0] with {Situation=(RunGate)700}]})));
         Assert.False(book.Import(StrategyBook.Export(p).Replace("\"Name\":","\"Description\":\"x\",\"Name\":")));
         Assert.False(book.Store(p with { Version=5,Description=null,Rules=[p.Rules[0] with { Situation=RunGate.Behind }]}));

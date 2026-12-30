@@ -383,7 +383,7 @@ public sealed class StrategyFeatureTests
             encoded.Replace("\"Name\"","\"Other\""),
             encoded.Replace("\"Name\"","\"Name\":\"B\",\"Name\"") })
             Assert.False(b.Import(bad));
-        foreach (var bad in new[]{p with {Version=7}, p with {GeneralHp=0}, p with {Rules=[Emergency,Emergency]},
+        foreach (var bad in new[]{p with {Version=StrategyBook.LatestVersion+1}, p with {GeneralHp=0}, p with {Rules=[Emergency,Emergency]},
             p with {Rules=[Emergency with {Last=104}]}, p with {Rules=[Emergency with {Slot=16}]},
             p with {Rules=[Emergency with {Trigger=(ItemTrigger)100}]}, p with {Rules=[null!]} })
         {

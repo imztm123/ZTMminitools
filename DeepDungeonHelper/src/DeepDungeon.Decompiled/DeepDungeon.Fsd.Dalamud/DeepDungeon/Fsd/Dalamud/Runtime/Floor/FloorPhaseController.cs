@@ -440,6 +440,7 @@ public sealed class FloorPhaseController
 		DisposeChatWatchers();
 		_chatWatchers = new ChatWatchers(_logMessageSource);
 		_chatWatchers.StateChanged += OnChatWatchersStateChanged;
+        if(TwTrace.Enabled)_chatWatchers.GoldNotification+=ObserveGold;
 		CloseRunRecording("controller-reinitialized");
 		_chaseHelper.Reset();
 		_phase = FloorPhase.FloorSetup;
@@ -468,7 +469,8 @@ public sealed class FloorPhaseController
 		}
 		_status = "Initialized";
 		RunContext? ctx = _ctx;
-		RecordReplayEvent("controller-initialized", new
+		TwTrace.Attach(_runRecorder);
+        RecordReplayEvent("controller-initialized", new
 		{
 			mode = ((ctx != null && ctx.Duty.IsInDuty) ? "in-duty" : "unknown"),
 			hostVersion = _hostVersion,
@@ -481,6 +483,7 @@ public sealed class FloorPhaseController
 	internal void BeginFrameworkUpdate()
 	{
 		_ctx?.ChestInteraction?.BeginFrameworkUpdate();
+        TwTrace.Drain(_runRecorder);
 	}
 
 	public unsafe void Update(IFramework _)
@@ -672,7 +675,8 @@ public sealed class FloorPhaseController
 				phase = _phase.ToString(),
 				status = _status
 			});
-			_runRecorder.Dispose();
+			TwTrace.Drain(_runRecorder,true);
+            _runRecorder.Dispose();
 			_runRecorder = null;
 		}
 		_floorEvidenceJournal?.Dispose();
@@ -695,7 +699,8 @@ public sealed class FloorPhaseController
 			details = details
 		});
 		_ctx?.Grips.CaptureInterruption(runRecorder, reason);
-		runRecorder.Dispose();
+		TwTrace.Drain(runRecorder,true);
+        runRecorder.Dispose();
 		_runRecorder = null;
 		try
 		{
@@ -739,7 +744,7 @@ public sealed class FloorPhaseController
         if (ctx?.Encounters is EncounterMechanicHost { GazeTurn: not null })
         {
             // Preserve the engaged target and the ground AoE path. Do not issue a fresh attack.
-            status = "orthos-gaze";
+            status = "dungeon-gaze";
             return false;
         }
         if (floorRuntime?.EvadingZaghnal == true)
@@ -1300,7 +1305,13 @@ public sealed class FloorPhaseController
 		return true;
 	}
 
-	private void OnChatWatchersStateChanged(ChatWatchers.StateChangedInfo info)
+	private void ObserveGold(NativeDeepDungeonLogMessage message)
+    {
+        if (_floorRuntime is { IsDisposed:false } live) live.ObserveGold(message);
+        else TwTrace.Emit("tw-chest-result",new {stage="rejected",why="no-active-floor",message.Sequence},"gold-reject","no-floor");
+    }
+
+    private void OnChatWatchersStateChanged(ChatWatchers.StateChangedInfo info)
 	{
 		string reason = info.Reason;
 		if ((reason == "LogMessage7272" || reason == "LogMessage7273") && !ObserveScopedIntuitionMessage(info))
@@ -1325,7 +1336,7 @@ public sealed class FloorPhaseController
 			_floorRuntime?.HandleGoldChestOvercapObserved(info.GoldChestOvercapSlotIndex);
 			break;
 		case "SilverChestOvercapObserved":
-			_floorRuntime?.HandleSilverChestOvercapObserved(info.SilverChestOvercapRowId);
+			_floorRuntime?.HandleSilverChestOvercapObserved(info.SilverChestOvercapRowId, info.SilverNoticeDungeon);
 			break;
 		case "MagiciteUseObserved":
 		{
@@ -1576,6 +1587,7 @@ public sealed class FloorPhaseController
 		if (_chatWatchers != null)
 		{
 			_chatWatchers.StateChanged -= OnChatWatchersStateChanged;
+            if(TwTrace.Enabled)_chatWatchers.GoldNotification-=ObserveGold;
 			try
 			{
 				_chatWatchers.Dispose();

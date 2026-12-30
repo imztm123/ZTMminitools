@@ -163,7 +163,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
         if (!storm && rule.Trigger != ItemTrigger.Default && (_customUsed & (1 << (int)slot)) != 0) return false;
         return rule.Allows(stock, _ctx.Duty.IsBossFloor,
             Service.Condition[ConditionFlag.InCombat], _ctx.FarmingPlan?.Mode == FarmingMode.Hoard,
-            rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0, _ctx.Duty.PassageOpen, _ctx.Duty.FloorEffects, CurrentThreat,Vitals);
+            rule.NeedsAggro() ? EnemyChaseHelper.CountAggroedHostiles() : 0, _ctx.Duty.PassageOpen, _ctx.Duty.FloorEffects, CurrentThreat,Vitals);
     }
 
     internal bool StoneRuleAllows(byte id, int stock, bool? combat = null, int? enemies = null)
@@ -193,7 +193,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
         return rule.Triggered(_ctx.Duty.IsBossFloor,
             combat ?? (rule.Trigger == ItemTrigger.Combat && Service.Condition[ConditionFlag.InCombat]),
             _ctx.FarmingPlan?.Mode == FarmingMode.Hoard,
-            enemies ?? (rule.Trigger == ItemTrigger.Emergency ? EnemyChaseHelper.CountAggroedHostiles() : 0),
+            enemies ?? (rule.NeedsAggro() ? EnemyChaseHelper.CountAggroedHostiles() : 0),
             _ctx.Duty.PassageOpen, _ctx.Duty.FloorEffects, CurrentThreat,Vitals);
     }
 
@@ -266,7 +266,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
     {
         if (_ctx?.Configuration?.Strategies is not { Smart: false } book || book.Rules.Count == 0 ||
             dd == null || !CanAttemptPomanderUse() || _ctx.FarmingPlan is not { } plan ||
-            plan.Mode == FarmingMode.HoardDiscovery || !FixedPartyItemPolicy.AllowsAutomaticFloorItems(plan.FixedParty)) return false;
+            !FixedPartyItemPolicy.AllowsAutomaticFloorItems(plan.FixedParty)) return false;
         int mode = StrategyBook.ModeKey(plan.Mode,plan.FixedParty.Enabled,plan.SummitRush);
         for (int priority = 9; priority > 0; --priority)
         foreach (var rule in book.Rules)
@@ -283,6 +283,8 @@ internal sealed partial class FloorItemExecutor : IDisposable
                 !(rule.Slot is 3 or 7 or 10 or 14 && rule.Priority >= 7)) continue;
             if (pullOnly && rule.Threat?.Kind is not (ThreatKind.BeforePull or ThreatKind.Unavoidable)) continue;
             uint slot = (uint)rule.Slot;
+            bool storms = plan.IsEurekaOrthos && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex;
+            if (plan.Mode == FarmingMode.HoardDiscovery && !storms) continue;
             if (StrategyBook.IsStone(rule.Slot))
             {
                 if (rule.Dungeon == dd->DeepDungeonId && ReferenceEquals(Rule(slot),rule) &&
@@ -290,7 +292,6 @@ internal sealed partial class FloorItemExecutor : IDisposable
                 continue;
             }
             if (stonesOnly || slot >= dd->Items.Length || dd->Items[rule.Slot].IsActive ||
-                (plan.IsEurekaOrthos && slot == EurekaOrthosPolicy.StormsPomanderSlotIndex) ||
                 !ReferenceEquals(Rule(slot), rule)) continue;
             int stock = dd->Items[rule.Slot].Count;
             if (!dd->Items[rule.Slot].IsUsable || stock <= rule.Reserve)
@@ -314,7 +315,9 @@ internal sealed partial class FloorItemExecutor : IDisposable
                     if (status.StatusId == (slot == 2 ? 687u : slot == 3 ? 1100u : 4718u) && Math.Abs(status.RemainingTime) > 3f) active = true;
                 if (active) continue;
             }
-            if (TryUsePomander(slot, dd, "custom strategy")) return true;
+            if (storms
+                ? TryUsePomander(slot, dd, "custom strategy", FloorItemUsePurpose.EurekaOrthosStormsEmergency)
+                : TryUsePomander(slot, dd, "custom strategy")) return true;
         }
         return false;
     }
@@ -354,6 +357,11 @@ internal sealed partial class FloorItemExecutor : IDisposable
 		return 0;
 	}
 
+    // Rules with their own timing participate in the normal priority queue.
+    // The early emergency shortcut is reserved for unconfigured/default timing.
+    internal bool DefaultStormsTiming() =>
+        Rule(EurekaOrthosPolicy.StormsPomanderSlotIndex) is null or { Trigger:ItemTrigger.Default };
+
 	internal unsafe bool CanDispatchPomander(uint slot, InstanceContentDeepDungeon* dd, FarmingMode? mode,
 		FloorItemUsePurpose purpose, bool bossFloor, FixedPartyOptions party, long nowMs, Func<int> countAggroed)
 	{
@@ -372,15 +380,23 @@ internal sealed partial class FloorItemExecutor : IDisposable
                 allowSealedSerenity: !bossFloor && (effectRule || rule == null || rule.Trigger == ItemTrigger.Default));
 		}
 
-		// Only a dedicated emergency request may bypass the ordinary EO whitelist.
-		if (slot != EurekaOrthosPolicy.StormsPomanderSlotIndex || slot >= dd->Items.Length
-			|| !EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId)
-			|| DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId, dd->Floor) != DeepDungeonFloorKind.Mob)
-		{
-			return false;
-		}
-		var item = dd->Items[(int)slot];
-		bool cooldown = _pomanderManager.StormsOnCooldown(nowMs);
+		// Only the Storms path may use slot 12 outside the usual Orthos whitelist.
+        if (slot != EurekaOrthosPolicy.StormsPomanderSlotIndex || slot >= dd->Items.Length ||
+            !EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId)) return false;
+        var kind = DeepDungeonFloorClassifier.Classify(dd->DeepDungeonId, dd->Floor);
+        if (kind is not (DeepDungeonFloorKind.Mob or DeepDungeonFloorKind.Boss) ||
+            (kind == DeepDungeonFloorKind.Boss) != bossFloor) return false;
+        var item = dd->Items[(int)slot];
+        if (rule is { Trigger: not ItemTrigger.Default })
+        {
+            if (!EurekaOrthosStormsPolicy.CanRequest(dd->DeepDungeonId, mode, item.Count,
+                item.IsUsable, item.IsActive, Session.Pending != null, dd->DeepDungeonBanId, party) ||
+                _pomanderManager.StormsOnCooldown(nowMs, rule.Storms?.IntervalSeconds ?? 0)) return false;
+            return rule.Triggered(bossFloor, Service.Condition?[ConditionFlag.InCombat] == true,
+                mode == FarmingMode.Hoard, rule.NeedsAggro() ? countAggroed() : 0,
+                _ctx.Duty.PassageOpen, _ctx.Duty.FloorEffects, CurrentThreat, Vitals);
+        }
+        bool cooldown = _pomanderManager.StormsOnCooldown(nowMs);
 		bool pending = Session.Pending != null;
 		// Skip the object table scan while we cannot use Storms.
 		int aggroed = !cooldown && !pending && item.Count > 0 && item.IsUsable && !item.IsActive ? countAggroed() : 0;

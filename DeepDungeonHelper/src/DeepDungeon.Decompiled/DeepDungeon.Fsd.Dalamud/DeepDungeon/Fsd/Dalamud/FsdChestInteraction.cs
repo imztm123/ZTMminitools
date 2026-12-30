@@ -101,6 +101,7 @@ internal class FsdChestInteraction
 	};
 
 	private readonly Env _env;
+    internal readonly GoldReceipt Gold = TwTrace.Enabled ? new() : null;
 
     // This permission is limited to live banded chests. It never enables hidden-point searches.
     internal Func<RunOptions, bool> CollectRevealed { get; init; } = static _ => false;
@@ -167,6 +168,7 @@ internal class FsdChestInteraction
 		if (newlyAccepted)
 		{
 			attempt.AcceptanceRecorded = true;
+            if (attempt.Gold?.IsOwner(attempt)==true)attempt.Gold.Report(attempt.Gold.Reopened?"reopen-confirmed":"accepted");
 			snapshot = snapshot with
 			{
 				AcceptanceRecorded = true
@@ -186,7 +188,9 @@ internal class FsdChestInteraction
 		FloorChestEvidence chest = default;
 		long evidenceSequence = evidence?.RefreshSequence ?? 0;
 		bool flag = (object)evidence != null && evidence.Available && TryFindWaypointChestEvidence(evidence, attempt.Waypoint, attempt.EntityId, out chest);
-		NativeTreasureCompletionDecision decision = NativeTreasureCompletionPlanner.Decide(new NativeTreasureCompletionSnapshot(attempt.EntityId != 0 && !attempt.NeedsSilverRetry, attempt.EntityId, attempt.EvidenceSequenceAtStart, flag, flag ? chest.Object.EntityId : 0u, evidenceSequence, flag && chest.NativeStateAvailable, flag ? chest.NativeCompletionKind : NativeTreasureCompletionKind.Unavailable, flag && chest.Object.IsTargetable, (byte)(flag ? chest.State : Treasure.TreasureState.Unopened), (byte)(flag ? chest.Flags : Treasure.TreasureFlags.None), flag, (attempt.InteractionStartedAtUtc == DateTime.MinValue) ? 0.0 : (_env.Now() - attempt.InteractionStartedAtUtc).TotalSeconds, InteractionTiming.GetRetryInterval(_configuration.AggressiveChestInteraction).TotalSeconds));
+        if (flag && attempt.Gold?.IsOwner(attempt)==true && !attempt.Gold.SameObject(chest.Object.GameObjectId))
+            return default;
+		NativeTreasureCompletionDecision decision = NativeTreasureCompletionPlanner.Decide(new NativeTreasureCompletionSnapshot(attempt.EntityId != 0 && !attempt.NeedsCapacityRetry, attempt.EntityId, attempt.EvidenceSequenceAtStart, flag, flag ? chest.Object.EntityId : 0u, evidenceSequence, flag && chest.NativeStateAvailable, flag ? chest.NativeCompletionKind : NativeTreasureCompletionKind.Unavailable, flag && chest.Object.IsTargetable, (byte)(flag ? chest.State : Treasure.TreasureState.Unopened), (byte)(flag ? chest.Flags : Treasure.TreasureFlags.None), flag, (attempt.InteractionStartedAtUtc == DateTime.MinValue) ? 0.0 : (_env.Now() - attempt.InteractionStartedAtUtc).TotalSeconds, InteractionTiming.GetRetryInterval(_configuration.AggressiveChestInteraction).TotalSeconds));
 		return new ChestLifecycleSnapshot(attempt.EntityId, attempt.InteractionStartedAtUtc, attempt.EvidenceSequenceAtStart, evidenceSequence, chest, decision, attempt.AcceptanceRecorded);
 	}
 
@@ -212,7 +216,7 @@ internal class FsdChestInteraction
 			{
 				return WaitForInteraction(attempt, "already-complete", in snapshot);
 			}
-			if (!aggressiveChestInteraction && attempt.EntityId != 0 && !attempt.AwaitingSilverReopen && !snapshot.Decision.RetryInteraction)
+			if (!aggressiveChestInteraction && attempt.EntityId != 0 && !attempt.AwaitingReopen && !snapshot.Decision.RetryInteraction)
 			{
 				return WaitForInteraction(attempt, "awaiting-completion-decision", in snapshot);
 			}
@@ -293,14 +297,37 @@ internal class FsdChestInteraction
 				_env.Log($"[NecromancerChest] interaction-call n={attempt.InteractionCallCount}; entity={chest.Object.EntityId}; gameObjectId={chest.Object.GameObjectId}; baseId={chest.Object.BaseId}; objectIndex={chest.Object.ObjectIndex}; kind={chest.Kind}; force={flag2}; distanceXZ={MathF.Sqrt(num * num + num2 * num2):F2}; deltaY={chest.Object.Position.Y - tuple.Item1.Y:F2}; maxDistance={interactionDistance:F2}; evidenceSequence={evidence.RefreshSequence}; decision={snapshot.Decision.Status}; complete={snapshot.Decision.Complete}; completionKind={evidence2.NativeCompletionKind}; evidenceState={evidence2.State}; evidenceFlags={evidence2.Flags}; before={DescribeInteractionState()}");
 			}
 			_env.LastInteractionTrace = default;
-			(bool, bool, string) tuple2 = _env.Interact(chest, interactionDistance, flag2);
+			var gold=chest.Kind==FloorChestKind.Gold ? Gold : null;
+            if (gold!=null && !gold.Begin(attempt,chest.Object.EntityId,Environment.TickCount64,chest.Object.GameObjectId))
+                return WaitForInteraction(attempt,"gold-receipt",in snapshot);
+            bool silver=chest.Kind==FloorChestKind.Silver;
+            if (silver) attempt.BeginSilver(chest.Object.EntityId);
+            (bool,bool,string) tuple2=default;
+            try
+            {
+                tuple2=_env.Interact(chest,interactionDistance,flag2);
+                if (gold!=null && tuple2.Item2)
+                {
+                    // Publish the successful dispatch before accepting asynchronous replies.
+                    attempt.EntityId=chest.Object.EntityId;
+                    attempt.NativeDispatchCount++;
+                    attempt.InteractionStartedAtUtc=dateTime;
+                    attempt.EvidenceSequenceAtStart=evidence.RefreshSequence;
+                    attempt.AcceptanceRecorded=false;
+                }
+            }
+            finally
+            {
+                gold?.End(attempt,tuple2.Item2);
+                if (silver) attempt.EndSilver(tuple2.Item2);
+            }
 			bool item = tuple2.Item1;
 			bool item2 = tuple2.Item2;
 			string item3 = tuple2.Item3;
 			GameInteractionTrace lastInteractionTrace = _env.LastInteractionTrace;
 			if (item2)
 			{
-				attempt.NativeDispatchCount++;
+				if (gold==null) attempt.NativeDispatchCount++;
 				attempt.LastNativeReturn = lastInteractionTrace.RawReturn;
 			}
 			if (flag3)
@@ -473,7 +500,7 @@ internal class FsdChestInteraction
 			hasYOffset = sightSample.HasOffset;
 		}
 		NativeTreasureCompletionDecision decision = Observe(attempt, evidence).Decision;
-		bool waitingForReply = attempt.EntityId != 0 && !attempt.NeedsSilverRetry && !decision.Complete && !decision.RetryInteraction;
+		bool waitingForReply = attempt.EntityId != 0 && !attempt.NeedsCapacityRetry && !decision.Complete && !decision.RetryInteraction;
 		return new ChestPositionObservation(flag, waitingForReply, inRange, sightBlocked, flag ? chest.Object.GameObjectId : 0, position, interactionRange, normalSight, offsetSight, hasYOffset);
 	}
 

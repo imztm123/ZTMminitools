@@ -44,6 +44,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private int _entryFloor;
 
+	private DutyTimeoutObservation? _timeout;
+
 	private TeamLobby? _team;
 	private MemberDutyConfirmController? _memberConfirm;
 	private readonly HashSet<int> _emptyBefore = new();
@@ -243,7 +245,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			return;
 		}
 		bool fixedLeader = session.Plan.Mode == FarmingMode.SpeedLeveling && session.Plan.FixedParty.Enabled && session.Plan.FixedParty.Role == FixedPartyRole.Leader;
-		if (fixedLeader && !_entered && context.StatusIsError)
+		if (fixedLeader && !_entered && context.StatusIsError && _entry?.SaveBlocked!=true)
 		{
 			// A fixed-party queue can be rejected while members are still
 			// deleting/loading. Treat it as a retryable lobby state, not a fatal stop.
@@ -284,7 +286,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					return;
 				}
 			}
-			if (FixedPartyLeaderPolicy.ShouldAttachManualDuty(fixedLeader, _entered, context.Duty.IsInDuty, context.Duty.StateReadFailed, context.Duty.DungeonId, _dungeon.DutyDungeonId))
+			bool finishingAutomaticEntry=SaveEventCompat.Strict && fixedLeader && context.Duty.IsInDuty && _entry?.HasSelectionReceipt==true;
+            if (!finishingAutomaticEntry && FixedPartyLeaderPolicy.ShouldAttachManualDuty(fixedLeader, _entered, context.Duty.IsInDuty, context.Duty.StateReadFailed, context.Duty.DungeonId, _dungeon.DutyDungeonId))
 			{
 				// Manual queue / starting already inside the target duty must never
 				// wait for lobby READY or emit PING. Attach immediately and reset the
@@ -294,7 +297,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				Service.Log.Info($"[FixedParty] leader already in duty; bypass lobby gate dungeon={context.Duty.DungeonId} floor={context.Duty.Floor}");
 				BeginDuty(context, session.NextFloor);
 			}
-			if (fixedLeader && !_entered)
+			if (fixedLeader && !_entered && !finishingAutomaticEntry)
 			{
 				if (DateTime.UtcNow < _leaderRetryAtUtc || !LeaderLobbyReady(DateTime.UtcNow, context))
 				{
@@ -449,7 +452,15 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			{
 				bool skipManualDelete = false;
 				bool reuseOpenedManualSaveList = _memberBound != null;
-				if (session.OwnedSlot < 0 && fixedLeader)
+				if (SaveEventCompat.Strict && CreatedSaveProof.Get(session)==null)
+                {
+                    context.StatusLine="無法核對本次新建的存檔。已停止並保留存檔，請手動確認。";
+                    context.StatusIsError=true;
+                    _complete=true;
+                    TwTrace.Emit("tw-duty-transition",new {step="cleanup-refused-unowned"});
+                    return;
+                }
+                if (session.OwnedSlot < 0 && fixedLeader)
 				{
 					if (!_manualSaveOpener.TryReadSlots(context, _dungeon, out IReadOnlyList<SaveSlotSnapshot> manualSlots, out string openStatus, out bool timedOut))
 					{
@@ -496,7 +507,13 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				}
 				if (!skipManualDelete && _delete == null)
 				{
-					_delete = new GenericDeleteSaveFlow(_dungeon, session.OwnedSlot, (IReadOnlyList<SaveSlotSnapshot> slots) => ValidateOwnedSave(slots), reuseOpenSaveData: reuseOpenedManualSaveList);
+					_delete = new GenericDeleteSaveFlow(_dungeon, session.OwnedSlot, (IReadOnlyList<SaveSlotSnapshot> slots) => ValidateOwnedSave(slots), reuseOpenSaveData: reuseOpenedManualSaveList)
+                    {
+						Proof = SaveEventCompat.Strict ? CreatedSaveProof.Get(session) : null,
+						ConfirmOwner = _timeout is { Confirmed:true } timeout
+							? () => timeout.SameOwner(session.Plan.DungeonId, session.OwnedSlot, _entryFloor, CreatedSaveProof.Current())
+							: null
+					};
 					_delete.Prepare(context);
 				}
 				if (!skipManualDelete && !_delete.Update(framework))
@@ -512,7 +529,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			}
 			CountsAsCycle = decision.CountCycle;
 			_recoverFailure = decision.RecoverFailure;
-			session.CompleteAttempt(in result, in decision, context.HoardDiscoveries);
+			TwTrace.Emit("tw-duty-transition",new {step="attempt-complete",decision.NextFloor,decision.CountCycle,decision.RecoverFailure,decision.DeleteOwnedSave});
+            session.CompleteAttempt(in result, in decision, context.HoardDiscoveries);
 			if (session.PersistPause != null)
 			{
 				FinishPause(context, "已完成最终层与收尾，任务已停止。");
@@ -572,7 +590,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 		if (_verification == null)
 		{
-			_verification = new DungeonEntryController(_dungeon, nextFloor, 0, session.PrepareSource(nextFloor), verifyOnly: true);
+			_verification = new DungeonEntryController(_dungeon, nextFloor, 0, session.PrepareSource(nextFloor), verifyOnly: true)
+            { Proof=SaveEventCompat.Strict ? CreatedSaveProof.Get(session) : null };
 			_verification.Prepare(ctx);
 		}
 		EntryResult entryResult = _verification.Update();
@@ -753,7 +772,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			if (session.Plan.IsSavedClimb || session.Plan.SaveUse == SaveUse.Prepared || session.OwnedSlot >= 0)
 			{
 				PreparedSaveBinding preparedSaveBinding = session.PrepareSource();
-				_entry = new DungeonEntryController(_dungeon, preparedSaveBinding.ExpectedFloor.GetValueOrDefault(), 0, preparedSaveBinding);
+				_entry = new DungeonEntryController(_dungeon, preparedSaveBinding.ExpectedFloor.GetValueOrDefault(), 0, preparedSaveBinding)
+                { Proof=SaveEventCompat.Strict ? CreatedSaveProof.Get(session) : null };
 			}
 			else
 			{
@@ -780,13 +800,14 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		}
 		if (session.Plan.IsSavedClimb && !session.AcceptClimbSlot(entryResult.Slot))
 			return RejectEntry(ctx, L10n.Text("入场存档与选定槽位不符，接手已停止。", "Entered save does not match the selected slot. Climb stopped."));
-		if (_creatingSave && !session.BindCreatedSave(entryResult.Slot))
+		if (_creatingSave && ((SaveEventCompat.Strict && _entry.Proof==null) || !session.BindCreatedSave(entryResult.Slot)))
 		{
 			ctx.StatusLine = "入场来源未由本任务建立；停止自动化，请手动退本。";
 			ctx.StatusIsError = true;
 			return false;
 		}
-		Func<string> confirmResume = session.ConfirmResume;
+		if(SaveEventCompat.Strict && _creatingSave && _entry.Proof!=null)CreatedSaveProof.Remember(session,_entry.Proof);
+        Func<string> confirmResume = session.ConfirmResume;
 		if (confirmResume != null)
 		{
 			string text = confirmResume();
@@ -807,8 +828,47 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		_team?.Dispose();
 		_entryFloor = entryFloor;
 		_entered = true;
+		bool selected = _entry is { HasSelectionReceipt: true } &&
+			_entry.SourceSlot == session.OwnedSlot && _entry.SourceFloor == entryFloor;
+		_timeout = DutyTimeoutObservation.Begin(session, entryFloor, selected);
+		ctx.RecordDiagnostic?.Invoke("duty-timeout-watch", new
+		{
+			dungeon = session.Plan.DungeonId, entryFloor, selected, armed = _timeout != null,
+			cfc = _timeout?.ConditionId, minutes = _timeout?.LimitMinutes
+		});
 		ctx.TerminalRewardsRequired = (_entryFloor == 91 && ResultAltarPolicy.TryGet(_dungeon.DungeonId, 100, out var _)) || (_entryFloor == 191 && Potd200RewardPolicy.IsTerminal(_dungeon.DungeonId, 200));
 		ctx.EntryReadyForDuty = true;
+	}
+
+	internal void ObserveDutyTimeout(global::Dalamud.Game.Chat.IChatMessage message)
+	{
+		if (_timeout is not { Confirmed:false } timer || !timer.InTimeWindow(Environment.TickCount64) ||
+			!_entered || _settled || _complete || _aborted ||
+			_exit != null || _context is not { EntryReadyForDuty:true } ctx ||
+			ctx.StatusIsError || ctx.AttemptAborted || ctx.DutyCompletionObserved || ctx.DutyFailureObserved ||
+			ctx.TerminalRoomObserved || ctx.TerminalRewardVerified || ctx.BlockRewardExit ||
+			!ctx.Duty.IsInDuty || ctx.Duty.IsTransitioning || ctx.Duty.StateReadFailed) return;
+		try
+		{
+			if (message.LogKind != global::Dalamud.Game.Text.XivChatType.SystemMessage ||
+				!DeepDungeonScope.TryReadLive(out var live, out _) ||
+				live.DungeonId != ctx.Duty.DungeonId || live.Floor != ctx.Duty.Floor ||
+				!timer.Observe(message.LogKind, message.OriginalSender.IsEmpty, message.OriginalMessage.ToString(), Environment.TickCount64,
+					Service.ClientState.TerritoryType, live.DungeonId, live.Floor, session.OwnedSlot, CreatedSaveProof.Current())) return;
+			// Only publish the result. The normal scenario controls exit, ownership
+			// checks, observed-empty confirmation, retry limits and the next entry.
+			ctx.MarkDutyFailed();
+			ctx.RecordDiagnostic?.Invoke("duty-timeout-confirmed", new
+			{
+				dungeon = live.DungeonId, floor = live.Floor, entryFloor = _entryFloor,
+				territory = Service.ClientState.TerritoryType, cfc = timer.ConditionId, slot = session.OwnedSlot
+			});
+			Service.Log.Info($"[Farming] Duty time limit confirmed. Dungeon={live.DungeonId} floor={live.Floor} slot={session.OwnedSlot + 1}");
+		}
+		catch (Exception ex)
+		{
+			Service.Log.Warning($"[Farming] Timeout evidence processing failed ({ex.GetType().Name}).");
+		}
 	}
 
 	private void ObserveDutyCompletion(RunContext ctx)
@@ -842,6 +902,9 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private string? ValidateOwnedSave(IReadOnlyList<SaveSlotSnapshot> slots)
 	{
+		if (_timeout is { Confirmed:true } timer &&
+			!timer.MatchesCleanup(session.Plan.DungeonId, session.OwnedSlot, _entryFloor, CreatedSaveProof.Current(), slots))
+			return L10n.Text("超时后的角色、职业或存档来源已变化，停止清理并保留存档。", "Save ownership changed after timeout. Stopped and kept the save.");
 		if (_memberBound is { } expected)
 		{
 			foreach (var slot in slots)

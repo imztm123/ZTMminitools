@@ -344,6 +344,16 @@ public sealed class RunHost : IDisposable
 		if (context != null)
 		{
 			DutyState duty = context.Duty;
+            if (TwTrace.Enabled && duty is { IsInDuty:false, IsTransitioning:false, StateReadFailed:false } &&
+                context.FarmingPlan is { DungeonId:4 } && !PilgrimsTraverseAvailability.IsAvailable)
+            {
+                context.StatusLine=_lastStatus=L10n.Text("无法确认朝圣交错路数据。已停止续跑并保留存档。",
+                    "Pilgrim’s Traverse data unavailable. Stopped before re-entry. Save preserved.");
+                context.StatusIsError=_lastStatusIsError=true;
+                TwTrace.Emit("tw-duty-transition",new {step="content-unavailable",area=4});
+                StopFsd("pt-unavailable",null,"Update");
+                return;
+            }
 			if (duty != null && duty.StateReadFailed)
 			{
 				string lastStateReadError = context.Duty.LastStateReadError;

@@ -16,8 +16,10 @@ internal sealed class MechanicActionGate : IDisposable
 	internal bool ActionsBlocked { get; set; }
     internal bool GazeActive { get; set; }
 
-    internal static bool Blocked(bool restricted, bool gaze, ActionType type) =>
-        restricted || (gaze && type == ActionType.Action);
+    // Sprint is self-only and cannot retarget a gaze source. The separate
+    // item transaction pause and actual no-actions mechanics take precedence.
+    internal static bool Blocked(bool restricted, bool gaze, ActionType type, uint id = 0, bool itemPause = false) =>
+        restricted || type == ActionType.Action && (itemPause || gaze && id != 3);
 
 	internal bool CapturesActionCalls
 	{
@@ -52,7 +54,7 @@ internal sealed class MechanicActionGate : IDisposable
 	private unsafe bool Use(ActionManager* self, ActionType type, uint id, ulong target, uint extra, ActionManager.UseActionMode mode, uint route, bool* area)
 	{
 		CombatActionEvidence? combatActionEvidence = _host.CombatActionEvidence;
-		bool actionsBlocked = Blocked(ActionsBlocked, GazeActive || _host.WaitingForSerenity, type);
+		bool actionsBlocked = Blocked(ActionsBlocked, GazeActive, type, id, _host.WaitingForSerenity);
 		ushort? before = null;
 		ulong? hardTarget = null;
 		if (combatActionEvidence != null)
@@ -143,7 +145,7 @@ internal sealed class MechanicActionGate : IDisposable
 	private unsafe bool UseLocation(ActionManager* self, ActionType type, uint id, ulong target, Vector3* location, uint extra, byte a7)
 	{
 		CombatActionEvidence combatActionEvidence = _host.CombatActionEvidence;
-		bool actionsBlocked = Blocked(ActionsBlocked, GazeActive || _host.WaitingForSerenity, type);
+		bool actionsBlocked = Blocked(ActionsBlocked, GazeActive, type, id, _host.WaitingForSerenity);
 		if (combatActionEvidence == null)
 		{
 			if (!actionsBlocked)

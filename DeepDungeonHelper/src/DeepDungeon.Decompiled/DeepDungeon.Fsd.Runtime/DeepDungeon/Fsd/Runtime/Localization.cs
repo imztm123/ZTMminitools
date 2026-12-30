@@ -71,7 +71,7 @@ public static class DdhLanguage
         }
         // Windows maps characters individually. Resolve common ambiguities and local UI terminology.
         var s = new string(buffer)
-            .Replace("戰斗", "戰鬥").Replace("后", "後").Replace("剩余", "剩餘").Replace("重復", "重複")
+            .Replace("朝圣交錯路","朝聖巡禮路").Replace("朝聖交錯路","朝聖巡禮路").Replace("戰斗", "戰鬥").Replace("后", "後").Replace("剩余", "剩餘").Replace("重復", "重複")
             .Replace("准備", "準備").Replace("准確", "準確").Replace("并", "並")
             .Replace("設置", "設定").Replace("默認", "預設").Replace("自定義", "自訂").Replace("界面", "介面")
             .Replace("窗口", "視窗").Replace("鼠標", "滑鼠").Replace("點擊", "點選")

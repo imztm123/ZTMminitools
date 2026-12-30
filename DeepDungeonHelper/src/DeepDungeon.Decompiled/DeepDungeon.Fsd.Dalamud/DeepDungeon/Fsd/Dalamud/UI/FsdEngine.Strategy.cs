@@ -13,6 +13,7 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal partial class FsdEngine
 {
     private int _ruleDungeon, _ruleMode, _ruleFirst = 1, _ruleLast = 100, _ruleSlot = 3, _reserve, _trigger, _priority = 5;
+    private int _stormMinimum, _stormInterval;
     private int _presetIndex;
     private bool _deletePreset;
     private StrategyPreset? _importedNotApplied;
@@ -190,7 +191,11 @@ internal partial class FsdEngine
                 bool selected = _ruleSlot == slot && (d == 0 || area == d);
                 if (ImGui.Selectable(RuleItemLabel(d,slot,english),selected))
                 {
-                    if (_ruleSlot != slot || (d != 0 && _ruleDungeon != d)) _linkedSlot=0;
+                    if (_ruleSlot != slot || (d != 0 && _ruleDungeon != d))
+                    {
+                        _linkedSlot=0;
+                        _stormMinimum=_stormInterval=0;
+                    }
                     _ruleSlot = slot;
                     if (d != 0 && d != _ruleDungeon) { _ruleDungeon = d; _stockSlot=-1; }
                 }
@@ -418,7 +423,16 @@ internal partial class FsdEngine
         if (!PilgrimsTraverseAvailability.IsAvailable)
         {
             areas = areas[..4];
-            if (_ruleDungeon == 4) { _ruleDungeon = 0; _ruleSlot = 3; }
+            if (_ruleDungeon == 4)
+            {
+                // A hidden area must not silently turn an edited rule into an all-area rule.
+                WrapColor(WarningText,PtUnavailable);
+                if (!ImGui.SmallButton(L10n.Text("放弃当前草稿，编辑其他迷宫","Discard draft and edit another area")))return;
+                _editingRule=null;
+                _ruleDungeon=0;_ruleSlot=3;_trigger=0;_linkedSlot=0;_stockSlot=-1;_ruleNotice="";
+            }
+            if (book.Rules.Exists(r=>r.Dungeon==4))
+                WrapColor(MutedText,L10n.Text("已保留朝圣交错路规则，当前仅显示可用迷宫。","Pilgrim’s Traverse rules are kept. Only available areas are shown."));
         }
         WrapColor(Gold,L10n.Text("留空的道具按插件默认逻辑走。","Items without rules use the default logic."));
         if (ImGui.TreeNodeEx(L10n.Text("如何匹配多条规则","How rules are matched"),ImGuiTreeNodeFlags.NoTreePushOnOpen))
@@ -483,8 +497,36 @@ internal partial class FsdEngine
         var combination = trigger == ItemTrigger.Combination ? DrawCombination() : null;
         string conflict = RuleConflict(trigger,_ruleDungeon,_ruleMode,_ruleSlot);
         if (conflict.Length != 0) WrapColor(WarningText,conflict);
-        if (_ruleSlot == 12 && _ruleDungeon is 0 or 3)
-            ImGui.TextWrapped(L10n.Text("U 宫大漩涡仍要求普通层有至少 3 只自身仇恨怪，且 30 秒冷却已结束。","EO Storms still requires 3+ enemies on you on a normal floor and a 30-second cooldown."));
+        StormsGate? storms = null;
+        if (_ruleSlot == 12 && _ruleDungeon == 3 && trigger != ItemTrigger.Never)
+        {
+            if (trigger == ItemTrigger.Default)
+                ImGui.TextWrapped(L10n.Text("默认时机为普通层至少 3 只自身仇恨怪，间隔 30 秒。选择其他条件可自行设置。",
+                    "Default timing requires 3+ enemies on you on a normal floor, 30s apart. Choose another trigger to customize."));
+            else
+            {
+                if (ImGui.BeginTable("##eoStorms",tight ? 1 : 2,ImGuiTableFlags.SizingStretchSame))
+                {
+                    try
+                    {
+                        ImGui.TableNextColumn();
+                        ImGui.TextWrapped(L10n.Text("附加最低仇恨怪数","Min. enemies on you"));
+                        Number("##stormAggro",ref _stormMinimum,0,32);
+                        ImGui.TableNextColumn();
+                        ImGui.TextWrapped(L10n.Text("使用间隔（秒）","Interval (seconds)"));
+                        Number("##stormInterval",ref _stormInterval,0,3600);
+                    }
+                    finally { ImGui.EndTable(); }
+                }
+                ImGui.TextWrapped(L10n.Text("0 表示不加限制。按上方条件和保留量使用，可能连续消耗。单怪也想用，可选「战斗中」并填 1。",
+                    "Zero adds no limit. Repeated use is possible down to your reserve. To allow a single enemy, choose combat and set the minimum to 1."));
+                if (trigger == ItemTrigger.Emergency)
+                    WrapColor(Gold,L10n.Text("当前使用条件本身要求至少 3 只。要降低门槛，请改选「战斗中」或「普通层」。",
+                        "The selected trigger itself requires 3 enemies. Choose combat or normal floors to lower that requirement."));
+                if (_stormMinimum != 0 || _stormInterval != 0)
+                    storms = new StormsGate(_stormMinimum,_stormInterval);
+            }
+        }
         if (_ruleSlot == 9 && _ruleDungeon is 0 or 3)
             ImGui.TextWrapped(L10n.Text("形态变化会使周围的敌人变形。正统优雷卡不自动使用此道具，自定义规则也不会生效。",
                 "Witching transforms nearby enemies. Automatic use is disabled in Eureka Orthos, even with a custom rule."));
@@ -527,7 +569,7 @@ internal partial class FsdEngine
             ImGui.TextColored(Gold,L10n.Text("此条已停用。其他匹配的规则仍可生效。","This rule is disabled. Other matching rules can still apply."));
         _ruleLast = Math.Max(_ruleFirst,_ruleLast);
         var draft = new ItemRule(_ruleDungeon,_ruleMode,_ruleFirst,_ruleLast,_ruleSlot,_reserve,trigger,_priority)
-            { Combination=combination, WhenOwned=linked, Threat=threat, Stock=stock, UseGroup=_useGroup, Situation=(RunGate)_situation };
+            { Combination=combination, WhenOwned=linked, Threat=threat, Stock=stock, UseGroup=_useGroup, Situation=(RunGate)_situation, Storms=storms };
         bool editing=_editingRule != null;
         ImGui.BeginDisabled(!StrategyBook.Valid(draft));
         try
@@ -585,7 +627,14 @@ internal partial class FsdEngine
             string priorityLabel = r.Priority == 0 || r.Trigger == ItemTrigger.Never
                 ? L10n.Text("已停用","Disabled") : RulePriorityLabel(r.Priority);
             ImGui.TextWrapped($"{RuleItemLabel(r.Dungeon,r.Slot,L10n.English)}  /  {conditions[(int)r.Trigger]}  /  {L10n.Text("保留","Keep")} {r.Reserve}  /  {priorityLabel}");
-            if (r.Situation != RunGate.None) ImGui.TextWrapped(SituationLabels[(int)r.Situation]);
+            if (r is { Dungeon:3,Slot:12,Priority:>0,Trigger:not (ItemTrigger.Default or ItemTrigger.Never) })
+        {
+            int minimum=Math.Max(r.Trigger==ItemTrigger.Emergency?3:0,r.Storms?.MinimumAggro??0);
+            int interval=r.Storms?.IntervalSeconds??0;
+            ImGui.TextWrapped(L10n.Text($"大漩涡 · 最低仇恨数 {minimum} · 间隔 {interval} 秒（0 不限制）",
+                $"Storms · Min. enemies {minimum} · Interval {interval}s (0 = no limit)"));
+        }
+        if (r.Situation != RunGate.None) ImGui.TextWrapped(SituationLabels[(int)r.Situation]);
             if (r.Combination != null) ImGui.TextWrapped(CombinationSummary(r.Combination));
             if (r.WhenOwned != null) ImGui.TextWrapped(LinkedReserveSummary(r.Dungeon,r.Reserve,r.WhenOwned));
             if (r.Stock is { } gate) ImGui.TextWrapped(L10n.Text("库存条件 · ","Stock · ")+StockName(r.Dungeon,gate.Slot)+$" {gate.Min}–{gate.Max}");

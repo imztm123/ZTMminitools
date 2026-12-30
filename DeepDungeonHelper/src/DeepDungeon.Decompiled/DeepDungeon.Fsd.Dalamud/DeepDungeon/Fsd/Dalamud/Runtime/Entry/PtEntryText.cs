@@ -141,6 +141,8 @@ internal sealed class PtEntryText
 
 	public static PtEntryText ForDungeon(uint dungeonId)
 	{
+        if (TwTrace.Enabled && !PilgrimsTraverseAvailability.CanEnter(dungeonId))
+            throw new InvalidOperationException("朝聖巡禮路資料尚未確認，保留存檔。");
 		EnsureCache();
 		if (CachedByDungeon.TryGetValue(dungeonId, out PtEntryText value))
 		{

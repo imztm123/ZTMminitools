@@ -24,7 +24,7 @@ internal readonly record struct ForceMovementSafetySnapshot(
 	bool RecoveryDispatchedThisFrame = false,
 	bool SafetyReadFailed = false);
 
-internal sealed class ForceMovementController : IDisposable
+internal sealed partial class ForceMovementController : IDisposable
 {
 	private static readonly object OwnershipLock = new object();
 
@@ -115,10 +115,21 @@ internal sealed class ForceMovementController : IDisposable
 	public void Update(in DeepDungeonStateSnapshot state)
 	{
 		if (_disposed || !EnsureOwnership())
-		{
-			return;
-		}
-		if (!_configuration.UseForceMovement() || (IsUnavailable && !_configuration.ActiveMovement().ForceMovementEnabled))
+        {
+            ObserveForce(_disposed?"disposed":"not-owner","");
+            return;
+        }
+        if (TwTrace.Enabled && IsUnavailable)
+        {
+            if (_configuration.UseForceMovement())
+            {
+                ObserveForce("unavailable",_unavailableReason!);
+                return;
+            }
+            // Only an off/on cycle may retry a failed TW hook.
+            _unavailableReason=null;
+        }
+        if (!_configuration.UseForceMovement() || (IsUnavailable && !_configuration.ActiveMovement().ForceMovementEnabled))
 		{
 			_scopeAllowed = false;
 			_safetyAllowed = false;
@@ -138,18 +149,41 @@ internal sealed class ForceMovementController : IDisposable
 				FailUnavailable(ex.GetType().Name + ": " + ex.Message);
 				return;
 			}
-			if (!hook.TryInitialize(out string failure))
-			{
-				hook.Dispose();
-				FailUnavailable(failure);
-				return;
-			}
+			if (TwTrace.Enabled)
+            {
+                try
+                {
+                    if (!hook.TryInitialize(out var twReason) || !hook.IsAvailable)
+                    {
+                        _hook=hook;
+                        FailUnavailable(string.IsNullOrWhiteSpace(twReason)?"hook-not-enabled":twReason);
+                        return;
+                    }
+                }
+                catch(Exception ex)
+                {
+                    _hook=hook;
+                    FailUnavailable(ex.GetType().Name);
+                    return;
+                }
+            }
+            else if (!hook.TryInitialize(out string failure))
+            {
+                hook.Dispose();
+                FailUnavailable(failure);
+                return;
+            }
 			_hook = hook;
 			_unavailableReason = null;
 			RecordState("initialized");
 			RecordState("hook-ready", _hook.IsAvailable.ToString());
 		}
-		bool scopeAllowed = _scopeConsumer.TryEvaluate(in state, out _, out string scopeReason);
+		if (TwTrace.Enabled && !_hook.IsAvailable)
+        {
+            FailUnavailable("hook-no-longer-enabled");
+            return;
+        }
+        bool scopeAllowed = _scopeConsumer.TryEvaluate(in state, out _, out string scopeReason);
 		if (!scopeAllowed)
 		{
 			_scopeAllowed = false;
@@ -172,7 +206,7 @@ internal sealed class ForceMovementController : IDisposable
 
 	private bool CanApply()
 	{
-		if (_disposed || _superseded || (!_configuration.UseForceMovement() || (IsUnavailable && !_configuration.ActiveMovement().ForceMovementEnabled)))
+		if (_disposed || _superseded || (TwTrace.Enabled && IsUnavailable) || (!_configuration.UseForceMovement() || (IsUnavailable && !_configuration.ActiveMovement().ForceMovementEnabled)))
 		{
 			return false;
 		}
@@ -393,6 +427,15 @@ internal sealed class ForceMovementController : IDisposable
 	private void FailUnavailable(string reason)
 	{
 		_unavailableReason = reason;
+        if (TwTrace.Enabled)
+        {
+            _scopeAllowed=_safetyAllowed=false;
+            try { _hook?.SetPermission(null); } catch { }
+            try { _hook?.Dispose(); } catch { }
+            _hook=null;
+            RecordState("unavailable",reason);
+            return;
+        }
 		if (!_configuration.ActiveMovement().ForceMovementEnabled) return;
 		_configuration.ActiveMovement().ForceMovementEnabled = false;
 		try
@@ -415,8 +458,11 @@ internal sealed class ForceMovementController : IDisposable
 		RecordState("unavailable", reason);
 	}
 
-	private void RecordState(string state, string detail = "")
-	{
+	partial void ObserveForce(string stage,string reason);
+
+    private void RecordState(string state, string detail = "")
+    {
+        ObserveForce(state,detail);
 		if (string.Equals(_lastState, state, StringComparison.Ordinal) && string.Equals(_lastDetail, detail, StringComparison.Ordinal))
 		{
 			return;

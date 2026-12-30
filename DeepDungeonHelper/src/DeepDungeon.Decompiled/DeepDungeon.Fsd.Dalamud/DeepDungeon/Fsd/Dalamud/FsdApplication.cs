@@ -74,6 +74,8 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 
 	public DeepDungeonStateSnapshot CurrentDeepDungeonState => _module.CurrentDeepDungeonState;
 
+	public bool HeightOffsetAllowed => _module.HeightOffsetAllowed;
+
 	public void HandleCommand(string[] args)
 	{
 		string text = "help";

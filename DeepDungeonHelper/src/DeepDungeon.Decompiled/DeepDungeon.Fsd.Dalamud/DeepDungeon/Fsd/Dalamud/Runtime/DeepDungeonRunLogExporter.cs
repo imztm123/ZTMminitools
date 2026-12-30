@@ -31,6 +31,8 @@ internal static class DeepDungeonRunLogExporter
         ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(hostIdentity);
+        byte[]? diagnostics=selected==null ? TwTrace.Recent(logDirectory) : null;
+        if (diagnostics!=null) Directory.CreateDirectory(logDirectory);
         if (!Directory.Exists(logDirectory)) throw new DirectoryNotFoundException("DDH");
         lock (RunLogArchive.Sync)
         {
@@ -44,7 +46,7 @@ internal static class DeepDungeonRunLogExporter
                 ? incidents.EnumerateFiles("*.jsonl").Where(i=>DeepDungeonRunRecorder.IsIncidentName(i.Name) &&
                     i.LastWriteTimeUtc>=cutoff && i.Length>0 && !i.Attributes.HasFlag(FileAttributes.ReparsePoint))
                     .OrderByDescending(i=>i.LastWriteTimeUtc).Take(5).ToArray() : [];
-            if (logs.Length==0 && snapshots.Length==0) throw new FileNotFoundException("No matching DDH logs.");
+            if (logs.Length==0 && snapshots.Length==0 && diagnostics==null) throw new FileNotFoundException("No matching DDH logs.");
             Directory.CreateDirectory(destinationDirectory);
             string prefix=SanitizeFileSegment(hostIdentity.Split('.',2)[0]);
             string output=Path.Combine(destinationDirectory,$"{prefix}-运行日志-{DateTime.Now:yyyyMMdd-HHmmssfff}.zip");
@@ -63,6 +65,11 @@ internal static class DeepDungeonRunLogExporter
                             Add(zip,summary,"Items/"+Path.GetFileNameWithoutExtension(name)+".txt");
                     }
                     foreach (var item in snapshots) Add(zip,item,"Incidents/"+item.Name);
+                    if (diagnostics!=null)
+                    {
+                        using var target=zip.CreateEntry("TW/session-ddrun.jsonl",CompressionLevel.Optimal).Open();
+                        target.Write(diagnostics);
+                    }
                 }
                 if (File.Exists(output)) output=Path.ChangeExtension(output,null)+"-"+Guid.NewGuid().ToString("N")+".zip";
                 File.Move(staging,output);

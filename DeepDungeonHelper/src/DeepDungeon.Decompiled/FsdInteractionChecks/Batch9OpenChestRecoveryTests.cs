@@ -267,6 +267,24 @@ public sealed class Batch9OpenChestRecoveryTests
     }
 
 	[Fact]
+	public void Silver_reopened_but_full_again_is_deferred_and_never_spends_a_second_time()
+	{
+		var op = new OpenChestOp(new ChestInteractionTarget(Chest, FloorChestKind.Silver));
+		var attempt = op.ActiveChestAttempt!;
+		attempt.EntityId = 1073751202;
+		attempt.NativeDispatchCount = 2;
+		attempt.SilverReliefIssued = true;
+		attempt.SilverReopenDispatched = true;
+		Assert.True(attempt.ObserveSilver(5));
+		var boundary = new FakeNativeBoundary { SilverSpace = true };
+		Assert.Equal(OpStatus.PolicySkipped, op.Tick(Facts(Chest),boundary,T0,Authority()));
+		Assert.True(attempt.SilverCapacityDeferred);
+		Assert.Null(op.Failure);
+		Assert.Equal(0,boundary.TryChestInteractCalls);
+		Assert.Equal(0,boundary.Spends);
+	}
+
+	[Fact]
 	public void Silver_full_without_inventory_refresh_does_not_loop_or_report_success()
 	{
 		var op = new OpenChestOp(new ChestInteractionTarget(Chest, FloorChestKind.Silver));
@@ -276,7 +294,9 @@ public sealed class Batch9OpenChestRecoveryTests
 		attempt.SilverReliefIssued = true;
 		var boundary = new FakeNativeBoundary();
 		Assert.Equal(OpStatus.Running, op.Tick(Facts(Chest), boundary, T0, Authority()));
-		Assert.Equal(OpStatus.Failed, op.Tick(Facts(Chest), boundary, T0.AddSeconds(13), Authority()));
+		Assert.Equal(OpStatus.PolicySkipped, op.Tick(Facts(Chest), boundary, T0.AddSeconds(13), Authority()));
+		Assert.True(attempt.SilverCapacityDeferred);
+		Assert.Null(op.Failure);
 		Assert.Equal(0, boundary.TryChestInteractCalls);
 	}
 
@@ -303,7 +323,48 @@ public sealed class Batch9OpenChestRecoveryTests
 		Assert.True(chest.Observe(attempt, evidence with { RefreshSequence = 3 }).Decision.Complete);
 	}
 
-	private static OpenChestOp CreateOp(List<(string Event, object Data)>? events = null)
+	    [Theory]
+    [InlineData(4u,true)]
+    [InlineData(10u,false)]
+    public void Tracked_gold_capacity_beats_early_completion_and_preserves_target_over_combat(uint raw,bool allowed)
+    {
+        var op=new OpenChestOp(new ChestInteractionTarget(Chest,FloorChestKind.Gold));
+        var boundary=new FakeNativeBoundary { Observation=Observation(Chest,true,CombatSight.Clear,CombatSight.Clear,false),
+            AcceptOnInteract=true,TimeoutSeconds=10 };
+        var facts=Facts(Chest);
+        op.Tick(facts,boundary,T0,Authority());
+        op.OnNavArrived();
+        op.Tick(facts,boundary,T0.AddMilliseconds(100),Authority());
+        Assert.Equal(1,boundary.TryChestInteractCalls);
+        var a=op.ActiveChestAttempt!;
+        var r=new GoldReceipt();
+        r.BindFloor(2,1,1);
+        r.Begin(a,42,100);r.End(a,true);
+        a.EntityId=42;a.NativeDispatchCount=1;
+        Assert.Equal("recorded",r.Observe(a,2,1,1,new(7222,raw,0,1){Sequence=1},200));
+        op.OnNavArrived(); // arrival is consumed on each coordination tick
+        var status=op.Tick(facts,boundary,T0.AddSeconds(1),Authority());
+        if(!allowed){
+            Assert.Equal(OpStatus.PolicySkipped,status);
+            Assert.False(r.Spent);
+            Assert.Equal(1,boundary.TryChestInteractCalls);
+            return;
+        }
+        Assert.True(r.Spent);
+        Assert.Equal(OpStatus.Running,status);
+        for(int i=2;i<=22;i++)Assert.Equal(OpStatus.Running,op.Tick(Facts(Chest,true),boundary,T0.AddSeconds(i),Authority()));
+        Assert.Equal(1,boundary.TryChestInteractCalls);
+        boundary.GoldCount=2;
+        op.Tick(facts,boundary,T0.AddSeconds(23),Authority());
+        op.OnNavArrived();
+        Assert.Equal(OpStatus.Running,op.Tick(facts,boundary,T0.AddSeconds(23.1),Authority()));
+        Assert.Equal(42u,boundary.RetryEntity);
+        Assert.Equal(2,boundary.TryChestInteractCalls);
+        Assert.Equal(1,boundary.Spends);
+        Assert.Equal(OpStatus.Succeeded,op.Tick(facts,boundary,T0.AddSeconds(23.2),Authority()));
+    }
+
+    private static OpenChestOp CreateOp(List<(string Event, object Data)>? events = null)
 	{
 		return new OpenChestOp(
 			new ChestInteractionTarget(Chest, FloorChestKind.Banded),
@@ -367,10 +428,22 @@ public sealed class Batch9OpenChestRecoveryTests
 		internal ChestPositionObservation Observation { get; set; }
 
 		internal bool SilverSpace;
+        internal int GoldCount=3,Spends;
 		internal uint RetryEntity;
 		public ChestOvercapProgress ResolveChestOvercap(ChestInteractionAttempt attempt)
 		{
-			if (attempt.PendingSilverOvercapStoneRowId == null) return ChestOvercapProgress.Ready;
+			if (attempt.NeedsGoldRetry && !attempt.AwaitingReopen)
+            {
+                var r=attempt.Gold!;
+                switch(r.Decide(GoldCount,false,r.Slot==3))
+                {
+                    case GoldStep.Skip: return ChestOvercapProgress.PolicySkipped;
+                    case GoldStep.Spend: r.MarkSpent();Spends++;return ChestOvercapProgress.Waiting;
+                    case GoldStep.Reopen: r.PrepareReopen(attempt);return ChestOvercapProgress.Ready;
+                    default:return ChestOvercapProgress.Waiting;
+                }
+            }
+            if (attempt.PendingSilverOvercapStoneRowId == null) return ChestOvercapProgress.Ready;
 			if (!SilverSpace) return ChestOvercapProgress.Waiting;
 			attempt.PrepareSilverReopen();
 			return ChestOvercapProgress.Ready;
@@ -450,7 +523,12 @@ public sealed class Batch9OpenChestRecoveryTests
 
 		public bool TryChestInteract(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot evidence, out ChestLifecycleSnapshot snapshot, out bool retry)
 		{
-			if (attempt.AwaitingSilverReopen)
+			if (attempt.Gold is {AwaitingReopen:true} g)
+            {
+                RetryEntity=attempt.EntityId;
+                g.Begin(attempt,RetryEntity,24000);g.End(attempt,true);
+            }
+            if (attempt.AwaitingSilverReopen)
 			{
 				RetryEntity = attempt.EntityId;
 				attempt.AwaitingSilverReopen = false;

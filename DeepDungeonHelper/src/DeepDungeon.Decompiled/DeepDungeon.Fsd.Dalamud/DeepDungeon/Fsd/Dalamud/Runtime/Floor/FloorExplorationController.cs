@@ -469,6 +469,7 @@ internal sealed class FloorExplorationController : IDisposable
 	private unsafe void EnsureCoordScope(InstanceContentDeepDungeon* dd)
 	{
 		_scopeDd = dd;
+        _ctx?.ChestInteraction?.Gold?.BindFloor(DungeonId,Floor,Generation);
 		if (_coordPipeline == null)
 		{
 			_coordPipeline = new CoordPipeline(
@@ -1489,7 +1490,18 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 	}
 
-	internal void HandleGoldChestOvercapObserved(uint? slotIndex)
+	internal void ObserveGold(NativeDeepDungeonLogMessage message)
+    {
+        var monitor=_ctx?.ChestInteraction?.Gold;
+        if (monitor==null || IsDisposed || _ctx.Duty.IsTransitioning || _ctx.Duty.DungeonId!=DungeonId || _ctx.Duty.Floor!=Floor)
+        {
+            TwTrace.Emit("tw-chest-result",new {stage="rejected",why="inactive-floor",message.Sequence},"gold-reject","inactive");
+            return;
+        }
+        monitor.Observe(CurrentInteractionAttempt,DungeonId,Floor,Generation,message,Environment.TickCount64);
+    }
+
+    internal void HandleGoldChestOvercapObserved(uint? slotIndex)
 	{
 		ChestInteractionAttempt currentInteractionAttempt = CurrentInteractionAttempt;
 		if (!slotIndex.HasValue || IsDisposed || currentInteractionAttempt == null || currentInteractionAttempt.EntityId == 0 || currentInteractionAttempt.Waypoint.Kind != FloorChestKind.Gold)
@@ -1514,27 +1526,20 @@ internal sealed class FloorExplorationController : IDisposable
 		});
 	}
 
-	internal unsafe void HandleSilverChestOvercapObserved(uint? stoneRowId)
+	internal unsafe void HandleSilverChestOvercapObserved(uint? stoneRowId, uint noticeDungeon)
 	{
-		EventFramework* ptr = EventFramework.Instance();
-		InstanceContentDeepDungeon* ptr2 = ((ptr != null) ? ptr->GetInstanceContentDeepDungeon() : null);
-		ChestInteractionAttempt currentInteractionAttempt = CurrentInteractionAttempt;
-		if (ptr2 != null)
+		var attempt = CurrentInteractionAttempt;
+		if (IsDisposed || noticeDungeon != DungeonId || attempt == null || !stoneRowId.HasValue ||
+			attempt.Waypoint.Kind != FloorChestKind.Silver || attempt.SilverEntity == 0) return;
+		var framework = EventFramework.Instance();
+		var dd = framework == null ? null : framework->GetInstanceContentDeepDungeon();
+		if (dd == null || dd->DeepDungeonId != noticeDungeon || dd->Floor != Floor ||
+			!attempt.ObserveSilver(stoneRowId.Value)) return;
+		RecordReplayEvent("silver-chest-overcap-correlated", new
 		{
-			byte deepDungeonId = ptr2->DeepDungeonId;
-			if ((deepDungeonId == 2 || deepDungeonId == 4 || EurekaOrthosPolicy.IsEurekaOrthos(deepDungeonId)) && !IsDisposed && Floor == ptr2->Floor && currentInteractionAttempt != null && currentInteractionAttempt.EntityId != 0 && currentInteractionAttempt.Waypoint.Kind == FloorChestKind.Silver && stoneRowId.HasValue)
-			{
-				if (currentInteractionAttempt.AwaitingSilverReopen || currentInteractionAttempt.PendingSilverOvercapStoneRowId.HasValue) return;
-				currentInteractionAttempt.PendingSilverOvercapStoneRowId = stoneRowId;
-				RecordReplayEvent("silver-chest-overcap-correlated", new
-				{
-					floor = Floor,
-					floorGeneration = Generation,
-					entityId = currentInteractionAttempt.EntityId,
-					stoneRowId = stoneRowId
-				});
-			}
-		}
+			floor = Floor, floorGeneration = Generation, dungeon = noticeDungeon,
+			entityId = attempt.SilverEntity, stoneRowId, early = attempt.EntityId == 0
+		});
 	}
 
 	private unsafe bool CanClearChestOvercap(ChestInteractionAttempt attempt)
@@ -1551,7 +1556,8 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		if (attempt.PendingSilverOvercapStoneRowId.HasValue)
 		{
-			return SelectSilverOvercapStone(_scopeDd) != 0;
+			return !attempt.SilverCapacityDeferred && !attempt.SilverReliefIssued &&
+				!Items.HasSpentOnChest(attempt.EntityId, StrategyBook.StoneBase) && SelectSilverOvercapStone(_scopeDd) != 0;
 		}
 		return false;
 	}
@@ -1569,10 +1575,85 @@ internal sealed class FloorExplorationController : IDisposable
 		return false;
 	}
 
-	private unsafe ChestOvercapProgress ResolveCoordChestOvercap(ChestInteractionAttempt attempt)
+	private unsafe ChestOvercapProgress ResolveTrackedGold(ChestInteractionAttempt attempt,GoldReceipt receipt)
+    {
+        var dd=_scopeDd;
+        if (dd==null || IsDisposed || _ctx==null || _ctx.Duty.IsTransitioning ||
+            _ctx.Duty.DungeonId!=DungeonId || _ctx.Duty.Floor!=Floor ||
+            dd->DeepDungeonId!=DungeonId || dd->Floor!=Floor || attempt!=CurrentInteractionAttempt ||
+            attempt.Waypoint.Kind!=FloorChestKind.Gold || !receipt.Matches(attempt,DungeonId,Floor,Generation) ||
+            !FixedPartyItemPolicy.AllowsAutomaticFloorItems(_ctx.FarmingPlan?.FixedParty??FixedPartyOptions.Disabled))
+        {
+            receipt.Report("scope-mismatch");
+            return ChestOvercapProgress.PolicySkipped;
+        }
+        if (receipt.AwaitingReopen)return ChestOvercapProgress.Ready;
+        bool busy=ItemUse.Pending!=null || Service.Condition[ConditionFlag.InCombat] || _ctx.Duty.StateReadFailed;
+        uint? observed=receipt.Slot;
+        int count=observed.HasValue ? FloorItemExecutor.CountStock(dd,(int)observed.Value) : -1;
+        bool usable=!busy && !receipt.Spent && count==3 && observed is { } candidate &&
+            !Items.HasSpentOnChest(attempt.EntityId,candidate) && CanUseGoldOvercapRelief(candidate,dd);
+        var step=receipt.Decide(count,busy,usable);
+        switch(step)
+        {
+            case GoldStep.Skip:
+                receipt.Report("policy-skipped",count);
+                return ChestOvercapProgress.PolicySkipped;
+            case GoldStep.Reopen:
+                receipt.PrepareReopen(attempt);
+                return receipt.AwaitingReopen ? ChestOvercapProgress.Ready : ChestOvercapProgress.Waiting;
+            case GoldStep.Spend:
+                var current=ObjectEvidence.Current;
+                if (!current.Available || !current.Chests.Any(ch=>ch.Kind==FloorChestKind.Gold &&
+                    ch.Object.EntityId==attempt.EntityId && receipt.SameObject(ch.Object.GameObjectId) && ch.Object.IsTargetable &&
+                    Vector3.DistanceSquared(ch.Object.Position,attempt.Waypoint.Position)<.25f))
+                {
+                    receipt.Report("wait-same-entity",count);
+                    return ChestOvercapProgress.Waiting;
+                }
+                if (observed is { } slot && !ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() &&
+                    TryUsePomander(slot,dd,"gold overcap relief ("+DescribePomanderSlot(slot)+")",FloorItemUsePurpose.GoldChestOvercap))
+                {
+                    receipt.MarkSpent();
+                    Items.RecordChestSpend(attempt.EntityId,slot);
+                }
+                else receipt.Report("dispatch-deferred",count);
+                break;
+            default:receipt.Report(busy?"protected":"wait-inventory",count);break;
+        }
+        return ChestOvercapProgress.Waiting;
+    }
+
+    private ChestOvercapProgress DeferSilver(ChestInteractionAttempt attempt, string reason)
+    {
+        attempt.SilverCapacityDeferred = true;
+        if (_ctx != null) RecordReplayEvent("silver-overcap-deferred",new { dungeon= DungeonId, floor=Floor, attempt.EntityId,
+            row=attempt.PendingSilverOvercapStoneRowId, reason, attempt.NativeDispatchCount });
+        return ChestOvercapProgress.PolicySkipped;
+    }
+
+    private unsafe ChestOvercapProgress ResolveCoordChestOvercap(ChestInteractionAttempt attempt)
 	{
+        if(attempt.NeedsGoldRetry)return ResolveTrackedGold(attempt,attempt.Gold!);
+        if(TwTrace.Enabled && attempt.PendingGoldOvercapSlotIndex.HasValue)
+        {
+            TwTrace.Emit("tw-chest-result",new { stage="unbound-overflow",attempt.EntityId },"unbound-gold","rejected");
+            return ChestOvercapProgress.PolicySkipped;
+        }
 		if (!attempt.PendingGoldOvercapSlotIndex.HasValue && !attempt.PendingSilverOvercapStoneRowId.HasValue)
 		{
+			// Even aggressive interaction must allow a real inventory reply before
+			// another dispatch. A missing notice is never permission to spend.
+			if (attempt.Waypoint.Kind == FloorChestKind.Silver && attempt.EntityId != 0 &&
+				attempt.NativeDispatchCount > 0 && !attempt.AwaitingSilverReopen && _scopeDd != null &&
+				_scopeDd->DeepDungeonId is 2 or 3 or 4 && SiteSearchBoundary.ReadStoneCount(_scopeDd) == 3)
+			{
+				if (DateTime.UtcNow - attempt.InteractionStartedAtUtc < TimeSpan.FromMilliseconds(800))
+					return ChestOvercapProgress.Waiting;
+				if (SilverChestOvercapPolicy.DeferWithoutReceipt(DungeonId,3,attempt.NativeDispatchCount,
+					attempt.AwaitingSilverReopen,attempt.AcceptanceRecorded))
+					return DeferSilver(attempt,"full-without-receipt");
+			}
 			return ChestOvercapProgress.Ready;
 		}
 		if (_ctx?.FarmingPlan?.TeamMember == true) return ChestOvercapProgress.PolicySkipped;
@@ -1610,30 +1691,36 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		else
 		{
+			if (attempt.SilverReliefIssued && ItemUse.Pending != null) return ChestOvercapProgress.Waiting;
 			if (SiteSearchBoundary.ReadStoneCount(scopeDd) < 3)
 			{
 				attempt.PrepareSilverReopen();
 				return ChestOvercapProgress.Ready;
 			}
-			if (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) && !DeepDungeonFloorItemUsePolicy.CanUseStones(EurekaOrthosPolicy.DungeonId, scopeDd->DeepDungeonBanId))
-			{
-				return ChestOvercapProgress.PolicySkipped;
-			}
-			if (ItemUse.Pending != null)
-			{
+			if (!DeepDungeonFloorItemUsePolicy.CanUseStones(scopeDd->DeepDungeonId, scopeDd->DeepDungeonBanId))
+				return DeferSilver(attempt,"floor-sealed");
+			if (IsDisposed || CurrentInteractionAttempt != attempt || scopeDd->Floor != Floor ||
+				scopeDd->DeepDungeonId != DungeonId || _ctx == null || _ctx.Duty.IsTransitioning ||
+				_ctx.Duty.StateReadFailed) return ChestOvercapProgress.Waiting;
+			if (ItemUse.Pending != null || attempt.SilverReliefIssued || Service.Condition[ConditionFlag.InCombat])
 				return ChestOvercapProgress.Waiting;
-			}
-			if (attempt.SilverReliefIssued || Service.Condition[ConditionFlag.InCombat]) return ChestOvercapProgress.Waiting;
+			if (attempt.EntityId == 0 || Items.HasSpentOnChest(attempt.EntityId, StrategyBook.StoneBase))
+				return DeferSilver(attempt,"no-new-spend");
 			byte b = SelectSilverOvercapStone(scopeDd);
-			if (b == 0)
-			{
-				return ChestOvercapProgress.PolicySkipped;
-			}
-			if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() && TryDispatchFloorStone(b, scopeDd, (scopeDd->DeepDungeonId == 2) ? "silver overcap relief (HoH magicite)" : (EurekaOrthosPolicy.IsEurekaOrthos(scopeDd->DeepDungeonId) ? "silver overcap relief (EO demiclone)" : "silver overcap relief (serenity incense)"), FloorItemUsePurpose.SilverChestOvercap))
-			{
-				attempt.SilverReliefIssued = true;
-				if (scopeDd->DeepDungeonId == 2) _magiciteAwaitingRelease = true;
-			}
+			if (b == 0) return DeferSilver(attempt,"no-eligible-relief");
+			var current = ObjectEvidence.Current;
+			if (!current.Available || !current.Chests.Any(ch => ch.Kind == FloorChestKind.Silver &&
+				ch.Object.EntityId == attempt.EntityId && ch.Object.IsTargetable &&
+				Vector3.DistanceSquared(ch.Object.Position,attempt.Waypoint.Position)<.25f))
+				return ChestOvercapProgress.Waiting;
+			string reason = DungeonId switch { 2 => "silver overcap relief (HoH magicite)",
+				3 => "silver overcap relief (EO demiclone)", _ => "silver overcap relief (serenity incense)" };
+			if (ItemUse.DispatchedThisUpdate || !CanAttemptPomanderUse()) return ChestOvercapProgress.Waiting;
+			if (!TryDispatchFloorStone(b,scopeDd,reason,FloorItemUsePurpose.SilverChestOvercap))
+				return DeferSilver(attempt,"relief-rejected");
+			Items.RecordChestSpend(attempt.EntityId, StrategyBook.StoneBase);
+			attempt.SilverReliefIssued = true;
+			if (scopeDd->DeepDungeonId == 2) _magiciteAwaitingRelease = true;
 		}
 		return ChestOvercapProgress.Waiting;
 	}
@@ -1810,7 +1897,7 @@ internal sealed class FloorExplorationController : IDisposable
 
         // Combat interrupts an unissued relief request. Keep the original chest
         // and do not issue a second item while waiting for confirmation.
-        if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId) &&
+        if (EurekaOrthosPolicy.IsEurekaOrthos(dd->DeepDungeonId) && Items.DefaultStormsTiming() &&
             TryUsePomander(EurekaOrthosPolicy.StormsPomanderSlotIndex,dd,"EO storms (3+ aggroed mobs)",
                 FloorItemUsePurpose.EurekaOrthosStormsEmergency)) return;
         if (Items.TrySmartNormal(dd,Survey,emergencyOnly:overflow)) return;
@@ -2669,8 +2756,8 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			return 0;
 		}
-		if (Items.Smart && (HasLocalPlayerStatus(4584) ||
-            Items.Policy.Climb && FloorItemExecutor.CountStock(dd,103)<=1)) return 0;
+		if (HasLocalPlayerStatus(4584) ||
+            Items.Smart && Items.Policy.Climb && FloorItemExecutor.CountStock(dd,103)<=1) return 0;
         if (SilverChestOvercapPolicy.Decide(SiteSearchBoundary.ReadStoneCount(dd), GetStoneCountAvailableForFloorUse(3) > 0, DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId)) != SilverChestOvercapDecision.UseSerenityIncense)
 		{
 			return 0;

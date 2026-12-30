@@ -694,7 +694,7 @@ public static class YAxisOverlayPolicy
 		{
 			return false;
 		}
-		return Math.Abs(appliedOffset) > 0.0001f || (inDeepDungeon && hasTemporaryLease);
+		return inDeepDungeon && (Math.Abs(appliedOffset) > 0.0001f || hasTemporaryLease);
 	}
 }
 
@@ -995,6 +995,13 @@ public static class EurekaOrthosStormsPolicy
 		byte banId,
 		FixedPartyOptions fixedParty)
 	{
+		return !bossFloor && aggroedMobCount >= MinAggroedMobCount && !cooldownActive &&
+			CanRequest(dungeonId, mode, stockCount, isUsable, nativeActive, hasPending, banId, fixedParty);
+	}
+
+	public static bool CanRequest(uint dungeonId, FarmingMode? mode, int stockCount, bool isUsable,
+		bool nativeActive, bool hasPending, byte banId, FixedPartyOptions fixedParty)
+	{
 		if (dungeonId != EurekaOrthosPolicy.DungeonId || !mode.HasValue || !Enum.IsDefined(mode.Value))
 		{
 			return false;
@@ -1003,12 +1010,9 @@ public static class EurekaOrthosStormsPolicy
 		{
 			return false;
 		}
-		return !bossFloor
-			&& aggroedMobCount >= MinAggroedMobCount
-			&& stockCount > 0
+		return stockCount > 0
 			&& isUsable
 			&& !nativeActive
-			&& !cooldownActive
 			&& !hasPending
 			&& DeepDungeonFloorItemUsePolicy.CanUsePomanders(banId);
 	}

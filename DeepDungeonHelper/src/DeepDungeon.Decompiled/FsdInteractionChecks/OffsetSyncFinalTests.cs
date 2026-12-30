@@ -140,7 +140,7 @@ public sealed class OffsetSyncFinalTests
 		Assert.True(YAxisOverlayPolicy.ShouldDraw(0f, inDeepDungeon: true, hasTemporaryLease: true));
 		Assert.True(YAxisOverlayPolicy.ShouldDraw(-7f, inDeepDungeon: true, hasTemporaryLease: false));
 		Assert.True(YAxisOverlayPolicy.ShouldDraw(-3.2f, inDeepDungeon: true, hasTemporaryLease: true));
-		Assert.True(YAxisOverlayPolicy.ShouldDraw(-7f, inDeepDungeon: false, hasTemporaryLease: false));
+		Assert.False(YAxisOverlayPolicy.ShouldDraw(-7f, inDeepDungeon: false, hasTemporaryLease: false));
 		Assert.False(YAxisOverlayPolicy.ShouldDraw(float.NaN, inDeepDungeon: true, hasTemporaryLease: true));
 		Assert.False(YAxisOverlayPolicy.ShouldDraw(float.PositiveInfinity, inDeepDungeon: true, hasTemporaryLease: false));
 	}

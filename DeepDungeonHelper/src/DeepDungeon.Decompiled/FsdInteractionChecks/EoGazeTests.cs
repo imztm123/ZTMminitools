@@ -12,7 +12,7 @@ namespace FsdInteractionChecks;
 public class EoGazeTests
 {
     private readonly WorldState world = (WorldState)RuntimeHelpers.GetUninitializedObject(typeof(WorldState));
-    private readonly EoGazeGuard guard = new();
+    private readonly DeepDungeonGaze guard = new();
     private readonly AIHints hints = new();
     private readonly DateTime now = DateTime.UtcNow;
 
@@ -27,13 +27,14 @@ public class EoGazeTests
         var a = (Actor)RuntimeHelpers.GetUninitializedObject(typeof(Actor));
         a.InstanceID = (ulong)world.Actors.Actors.Count+1;
         a.Type=ActorType.Enemy;
+        if (action is 32721 or 32722 or 32723) a.NameID=12322;
         a.PosRot=new(x,0,z,0);
-        a.CastInfo = new ActorCastInfo { Action = new(BossMod.ActionType.Spell,action), TotalTime=5, ElapsedTime=elapsed };
+        a.CastInfo = new ActorCastInfo { Action = new(BossMod.ActionType.Spell,action), Rotation = Angle.FromDirection(new WDir(-x,-z)), TotalTime=5, ElapsedTime=elapsed };
         world.Actors.Actors.Add(a.InstanceID,a);
         return a;
     }
 
-    private EoGazeGuard.Turn? Tick(int floor=84, int ms=0, uint dungeon=3, bool boss=false) =>
+    private DeepDungeonGaze.Turn? Tick(int floor=84, int ms=0, uint dungeon=3, bool boss=false) =>
         guard.Update(world,dungeon,floor,boss,default,0,now.AddMilliseconds(ms),hints,now);
 
     [Theory]
@@ -105,8 +106,9 @@ public class EoGazeTests
         var player=new System.Numerics.Vector3(-381.58603f,0.27326465f,233.538f);
         var mob=new System.Numerics.Vector3(-385.18353f,2.1f,228.99207f);
         var actor=Cast(32915,mob.X,mob.Z,0.2f);
-        actor.CastInfo!.TotalTime=3;
-        EoGazeGuard.Turn? Look() => guard.Update(world,3,94,false,new(player.X,player.Z),0,now,hints,now);
+        actor.CastInfo!.Rotation=Angle.FromDirection(new WDir(player.X-mob.X,player.Z-mob.Z));
+        actor.CastInfo.TotalTime=3;
+        DeepDungeonGaze.Turn? Look() => guard.Update(world,3,94,false,new(player.X,player.Z),0,now,hints,now);
         Assert.Null(Look());
         actor.CastInfo.ElapsedTime=1;
         var turn=Look()!.Value;

@@ -369,7 +369,7 @@ internal sealed class CoordPipeline
 	{
 		// A silver chest can disappear from the route for a few frames while a
 		// demiclone is summoned. Keep the bounded retry attached to that chest.
-		if (_objectiveOp is OpenChestOp { ActiveChestAttempt: { NeedsSilverRetry: true, EntityId: not 0 } }
+		if (_objectiveOp is OpenChestOp { ActiveChestAttempt: { NeedsCapacityRetry: true, EntityId: not 0 } }
 			&& !facts.PlayerDead) return;
 		ObjectiveSite? head = sb.Head;
 		SiteWorkToken headToken = sb.HeadToken;
@@ -442,7 +442,9 @@ internal sealed class CoordPipeline
 
 	private void RetireObjectiveOp(OpStatus status, INativeBoundary? native)
 	{
-		SiteWorkToken boundToken = _boundToken;
+		if(_objectiveOp?.ActiveChestAttempt is { Gold: { } receipt } attempt && receipt.IsOwner(attempt))
+            receipt.Report("end-"+status);
+        SiteWorkToken boundToken = _boundToken;
 		INativeBoundary nativeBoundary = native ?? _lastBoundary;
 		if (!string.IsNullOrEmpty(_boundToken.Key))
 		{

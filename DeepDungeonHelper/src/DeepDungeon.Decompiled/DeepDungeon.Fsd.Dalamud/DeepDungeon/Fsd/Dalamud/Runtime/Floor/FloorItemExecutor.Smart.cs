@@ -108,6 +108,7 @@ internal sealed partial class FloorItemExecutor
         _checkRevive=hadRaising;
         _reviveWindow=Environment.TickCount64+4000;
     }
+    internal bool HasSpentOnChest(ulong chest,uint slot) => _reliefAttempts.ContainsKey((chest,slot));
     internal bool MayRetryChest(ulong chest,uint slot) => !_reliefAttempts.TryGetValue((chest,slot),out int n) || n<2;
     internal void RecordChestSpend(ulong chest,uint slot) =>
         _reliefAttempts[(chest,slot)]=_reliefAttempts.GetValueOrDefault((chest,slot))+1;

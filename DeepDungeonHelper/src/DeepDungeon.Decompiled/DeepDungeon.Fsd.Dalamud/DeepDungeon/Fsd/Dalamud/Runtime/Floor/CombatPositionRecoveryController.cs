@@ -65,6 +65,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private readonly CombatAttackNoProgressTracker _attackNoProgress = new CombatAttackNoProgressTracker();
 
 	private readonly CombatPullRecoveryState _pullRecovery = new CombatPullRecoveryState();
+    private readonly RangedSpacing _spacing = new();
 
 	private DateTime _pullProgressLoggedAtUtc;
 
@@ -398,6 +399,17 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen, range);
 		if (!canReposition) surface.FailedStands.Clear();
 		bool needsSafetyPlan = surface.NeedsSafetyPlan;
+        if (!needsSafetyPlan && !_combatRaiseLease && !_recovering && !context.Duty.IsBossFloor &&
+            targetAggroed && target is IBattleNpc mob && range >= 12 && !context.HasHoardBlocker &&
+            _spacing.TrySpace(surface, mob, player, range, context.Duty.DungeonId, context.Duty.Floor, now,
+                (context.Encounters as EncounterMechanicHost)?.Gaze, record))
+        {
+            _window.Interrupt();
+            _lastUpdate = now;
+            _hp = target.CurrentHp;
+            return NavOutcome.Moving;
+        }
+        _spacing.Interrupt();
 		NavigationState navigationState = surface.NavigateToAttack(gameObjectId, targetPosition, player, range);
 		NavigationRegionGoal attackRegion = surface.AttackRegion;
 		TimeSpan timeSpan = TimeSpan.FromSeconds(Math.Clamp((now - _lastUpdate).TotalSeconds, 0.0, 0.5));

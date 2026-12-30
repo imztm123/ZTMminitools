@@ -180,6 +180,13 @@ public sealed class FsdSettings : MovementOptions
         _orthosGuard = dungeon == 3 && orthosGuard;
     }
 
+    internal (uint Area,bool Guard,MovementOptions Selected) InspectMovement()
+    {
+        var selected=SeparateMovement && _movementDungeon is >=1 and <=4 && MovementByDungeon!=null &&
+            MovementByDungeon.TryGetValue(_movementDungeon,out var configured) ? configured : null;
+        return (_movementDungeon,_orthosGuard,selected??this);
+    }
+
     public MovementOptions ActiveMovement() => MovementFor(_movementDungeon);
     public bool UseAntiKnockback() => _orthosGuard || ActiveMovement().AntiKnockback;
     public bool UseForceMovement() => _orthosGuard || ActiveMovement().ForceMovementEnabled;

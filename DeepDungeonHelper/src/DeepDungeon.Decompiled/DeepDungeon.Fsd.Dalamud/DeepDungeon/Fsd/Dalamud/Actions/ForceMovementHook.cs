@@ -13,7 +13,7 @@ internal interface IForceMovementHook : IDisposable
 	void SetPermission(Func<bool>? permission);
 }
 
-internal sealed class ForceMovementHook : IForceMovementHook
+internal sealed partial class ForceMovementHook : IForceMovementHook
 {
 	private const string MovePermissionAddress = "48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 48 89 7C 24 ?? 41 54 41 56 41 57 48 83 EC ?? 33 DB 41 8B E9 48 39 1D";
 
@@ -52,18 +52,23 @@ internal sealed class ForceMovementHook : IForceMovementHook
 		{
 			return true;
 		}
+        string stage="resolve";
 		try
 		{
 			nint address = Service.Scanner.ScanText(MovePermissionAddress);
+            TwTrace.Emit("tw-force-state",new {stage="signature",resolved=address!=0},"force-signature","resolved",true);
 			if (address == IntPtr.Zero)
 			{
 				failure = "force-movement-signature-not-found";
 				CleanupHook();
 				return false;
 			}
-			_hook = Service.GameInteropProvider.HookFromAddress<MovePermissionDelegate>(address, MovePermissionDetour);
-			_hook.Enable();
-			if (!_hook.IsEnabled)
+			stage="install";
+            _hook = Service.GameInteropProvider.HookFromAddress<MovePermissionDelegate>(address, MovePermissionDetour);
+			stage="enable";
+            _hook.Enable();
+			TwTrace.Emit("tw-force-state",new {stage="hook",installed=true,enabled=_hook.IsEnabled},"force-install","installed",true);
+            if (!_hook.IsEnabled)
 			{
 				failure = "force-movement-hook-not-enabled";
 				CleanupHook();
@@ -73,7 +78,9 @@ internal sealed class ForceMovementHook : IForceMovementHook
 		}
 		catch (Exception ex)
 		{
-			failure = ex.GetType().Name + ": " + ex.Message;
+			TwTrace.Emit("tw-force-state",new {stage="initialization-failed",operation=stage,resolved=stage!="resolve",installed=_hook!=null,
+                error=ex.GetType().Name},"force-failed",ex.GetType().Name,true);
+            failure = ex.GetType().Name + ": " + ex.Message;
 			CleanupHook();
 			return false;
 		}
@@ -139,8 +146,11 @@ internal sealed class ForceMovementHook : IForceMovementHook
 		return result;
 	}
 
-	private void LogDetour(bool applied, uint a2)
-	{
+	partial void ObservePermission(bool applied,uint action);
+
+    private void LogDetour(bool applied, uint a2)
+    {
+        ObservePermission(applied,a2);
 		if (!_diagnosticsEnabled)
 		{
 			return;

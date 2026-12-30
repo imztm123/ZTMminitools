@@ -144,7 +144,9 @@ public sealed class Batch5ForceMovementTests
 		ForceMovementController controller = new ForceMovementController(settings, service, safetyProvider: () => Safe, hookFactory: () => hook);
 		controller.Update(in state);
 		Assert.True(controller.IsUnavailable);
-		Assert.False(settings.ForceMovementEnabled);
+		Assert.Equal(TwTrace.Enabled,settings.ForceMovementEnabled);
+        Assert.False(controller.IsReady);
+        Assert.False(controller.IsSafetyAllowed);
 		Assert.True(settings.AutoSprint);
 		Assert.True(settings.AntiKnockback);
 		Assert.True(settings.MovementSpeedEnabled);
@@ -579,7 +581,59 @@ public sealed class Batch5ForceMovementTests
 		}
 	}
 
-	private sealed class FakeForceHook : IForceMovementHook
+	    [Fact]
+    public void Force_failure_does_not_repeat_every_frame_or_damage_a_per_dungeon_profile()
+    {
+        FsdSettings config=new(){ForceMovementEnabled=false,SeparateMovement=true,MovementSpeedEnabled=true,AutoSprint=true,AntiKnockback=true};
+        var area=config.MovementFor(2);
+        area.ForceMovementEnabled=true;
+        config.SelectMovementScope(2,false);
+        var state=State(2,61,DeepDungeonFloorKind.Mob);
+        using var scope=new DeepDungeonScopeService(bindEvents:false,liveSource:new FakeLiveSource(state,774));
+        scope.Update(in state);
+        var first=new FakeForceHook{InitializeSucceeds=false};
+        var next=new FakeForceHook();
+        int attempts=0;
+        using var ctl=new ForceMovementController(config,scope,safetyProvider:()=>Safe,hookFactory:()=> ++attempts==1?first:next);
+        for(int frame=0;frame<900;frame++)ctl.Update(in state);
+        Assert.Equal(1,attempts);
+        Assert.False(ctl.IsReady);
+        Assert.True(ctl.IsUnavailable);
+        Assert.Equal(TwTrace.Enabled,area.ForceMovementEnabled);
+        Assert.False(config.ForceMovementEnabled);
+        Assert.True(area.AutoSprint && area.AntiKnockback && area.MovementSpeedEnabled);
+        Assert.Equal(1,first.DisposeCalls);
+        area.ForceMovementEnabled=false;
+        ctl.Update(in state);
+        area.ForceMovementEnabled=true;
+        ctl.Update(in state);
+        Assert.True(ctl.IsReady);
+        Assert.False(ctl.IsUnavailable);
+        Assert.Equal(2,attempts);
+    }
+
+    [Fact]
+    public void Temporary_orthos_override_is_not_a_user_setting()
+    {
+        FsdSettings config=new(){SeparateMovement=true};
+        config.SelectMovementScope(3,true);
+        var state=State(3,80,DeepDungeonFloorKind.Boss);
+        using var scope=new DeepDungeonScopeService(bindEvents:false,liveSource:new FakeLiveSource(state,1106));
+        scope.Update(in state);
+        var hook=new FakeForceHook();
+        using var ctl=new ForceMovementController(config,scope,safetyProvider:()=>Safe,hookFactory:()=>hook);
+        ctl.Update(in state);
+        Assert.True(config.InspectMovement().Guard);
+        Assert.True(config.UseForceMovement());
+        Assert.False(config.ActiveMovement().ForceMovementEnabled);
+        config.SelectMovementScope(3,false);
+        ctl.Update(in state);
+        Assert.False(config.UseForceMovement());
+        Assert.Null(hook.Permission);
+        Assert.False(config.ForceMovementEnabled);
+    }
+
+    private sealed class FakeForceHook : IForceMovementHook
 	{
 		internal bool InitializeSucceeds { get; set; } = true;
 

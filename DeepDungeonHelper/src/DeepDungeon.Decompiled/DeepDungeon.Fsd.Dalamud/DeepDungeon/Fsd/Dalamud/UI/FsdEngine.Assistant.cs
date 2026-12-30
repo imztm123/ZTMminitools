@@ -224,7 +224,10 @@ internal partial class FsdEngine
                 _currentDeepDungeonState.IsValid && _currentDeepDungeonState.DungeonId > 0
                     ? _currentDeepDungeonState.DungeonId : _configuration.Farming.DungeonId,1u,4u) - 1;
             ImGui.SetNextItemWidth(Em * 13f);
-            ImGui.Combo("##movementArea",ref _movementEditor,L10n.Labels(MoveZh, MoveEn),4);
+            int available=TwTrace.Enabled && !PilgrimsTraverseAvailability.IsAvailable ? 3 : 4;
+            if(_movementEditor>=available)_movementEditor=-1;
+            ImGui.Combo("##movementArea",ref _movementEditor,L10n.Labels(MoveZh, MoveEn),available);
+            if(_movementEditor<0) { WrapColor(MutedText,PtUnavailable); return; }
             WrapColor(MutedText,L10n.Text("只编辑所选迷宫。进本后按实际迷宫自动切换。","Edit the selected area. Runs use the actual dungeon."));
         }
         else ImGui.TextDisabled(L10n.Text("四宫共用", "Shared across dungeons"));
@@ -240,6 +243,8 @@ internal partial class FsdEngine
 		ImGui.SameLine();
 		DrawHelpMarker(L10n.Text("深宫内自动循环使用冲刺并绕过冲刺冷却；读条、转场、动作锁、机制限制与既有冲刺状态下暂停。", "Repeatedly sprint in deep dungeons. Pauses during casts, transitions, animation locks, mechanics or an active sprint."));
 		DrawAutoSprintSkipStatuses(movement);
+        if (TwTrace.Enabled && movement.AutoSprint && _autoSprint?.AutoUnavailable==true)
+            WrapColor(ErrorText,L10n.Text("自动冲刺已暂停。请导出日志核对原因。","Auto-sprint stopped. Export the run log to check why."));
 		DrawIcon(GuideIcons.Knockback);
 		bool antiKnockback = movement.AntiKnockback;
 		if (ImGui.Checkbox(L10n.Text("防击退", "Prevent knockback"), ref antiKnockback))
@@ -309,9 +314,9 @@ internal partial class FsdEngine
 		ImGui.SameLine();
 		DrawHelpMarker(L10n.Text("仅在深宫内生效。部分机制需要保持原地不动，请根据实际情况谨慎使用。", "Deep dungeons only. Some mechanics require standing still."));
 		ImGui.TextDisabled(L10n.Text("仅在深宫内生效。部分机制需保持原地不动，请谨慎使用。", "Some mechanics require standing still."));
-		if (_forceMovement?.IsUnavailable == true)
+		if (_forceMovement?.IsUnavailable == true && (!TwTrace.Enabled || forceMovement || _configuration.UseForceMovement()))
 		{
-			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), L10n.Text("强制移动暂不可用，请查看日志。", "Forced movement unavailable. Check logs."));
+			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), TwTrace.Enabled ? L10n.Text("强制移动本次不可用，已保留设置。请先导出日志，关闭后重新开启可重试。","Forced movement unavailable. Settings retained. Export logs, then toggle off and on to retry.") : L10n.Text("强制移动暂不可用，请查看日志。", "Forced movement unavailable. Check logs."));
 		}
 		else if (forceMovement && _forceMovement != null && !_forceMovement.IsReady)
 		{

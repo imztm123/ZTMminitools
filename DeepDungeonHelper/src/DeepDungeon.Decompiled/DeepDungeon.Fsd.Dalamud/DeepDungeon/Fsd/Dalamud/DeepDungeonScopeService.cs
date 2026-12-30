@@ -22,6 +22,18 @@ internal sealed class DeepDungeonScopeService : IDisposable
 
 	private long _sessionGeneration;
 
+	// Published on the framework thread. Packet callbacks only read this flag;
+	// they must not walk the duty controller or mutate shared authorization.
+	private volatile bool _heightOffsetAllowed;
+	internal bool HeightOffsetAllowed => _heightOffsetAllowed;
+
+	internal void RefreshHeightPermission(in DeepDungeonStateSnapshot state)
+	{
+		_heightOffsetAllowed = !_disposed && state.IsValid && state.IsInDeepDungeonTerritory &&
+			state.IsInDuty && !state.IsTransitioning && state.FloorKind is (DeepDungeonFloorKind.Mob or DeepDungeonFloorKind.Boss) &&
+			_gate.TryEvaluate(in state, out _, out _);
+	}
+
 	internal int ConsumerCount
 	{
 		get
@@ -141,6 +153,7 @@ internal sealed class DeepDungeonScopeService : IDisposable
 	{
 		if (!_disposed)
 		{
+			_heightOffsetAllowed = false;
 			_sessionGeneration++;
 			_gate.Invalidate(reason);
 		}
@@ -189,6 +202,7 @@ internal sealed class DeepDungeonScopeService : IDisposable
 		{
 			return;
 		}
+		_heightOffsetAllowed = false;
 		_disposed = true;
 		if (_eventsBound && _events != null)
 		{

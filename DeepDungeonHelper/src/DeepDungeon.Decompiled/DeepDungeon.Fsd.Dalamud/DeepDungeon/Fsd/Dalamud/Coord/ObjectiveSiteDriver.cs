@@ -439,7 +439,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 					goto IL_00db;
 				}
 			}
-			if (item.PendingSilverOvercapStoneRowId.HasValue && num >= 0 && num < 3)
+			if ((item.SilverCapacityDeferred || item.PendingSilverOvercapStoneRowId.HasValue) && num >= 0 && num < 3)
 			{
 				goto IL_00db;
 			}
@@ -1928,7 +1928,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			if (!pendingGoldOvercapSlotIndex.HasValue)
 			{
 				uint? pendingSilverOvercapStoneRowId = chest.PendingSilverOvercapStoneRowId;
-				if (!pendingSilverOvercapStoneRowId.HasValue)
+				if (!pendingSilverOvercapStoneRowId.HasValue && !chest.SilverCapacityDeferred)
 				{
 					goto IL_0201;
 				}

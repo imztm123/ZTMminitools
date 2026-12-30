@@ -18,8 +18,9 @@ internal partial class FsdEngine
 {
     private void ObserveTrap(IChatMessage message)
     {
-        if (_ddHost?.FsdActive != true || _ddHost.Context is not { Duty.IsInDuty: true, Metrics: { } stats }) return;
-        if (!string.IsNullOrEmpty(message.Sender?.TextValue)) return;
+        if (_ddHost?.FsdActive != true || _ddHost.Context is not { Duty.IsInDuty: true } context) return;
+        _ddHost.ActiveFarming?.ObserveDutyTimeout(message);
+        if (context.Metrics is not { } stats || !string.IsNullOrEmpty(message.Sender?.TextValue)) return;
         stats.Trap(message.Message?.TextValue ?? "", Environment.TickCount64);
     }
 

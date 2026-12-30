@@ -751,7 +751,7 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		// A full inventory means the first interaction did not award the item, even
 		// if the native chest briefly appears opened or loses targetability.
-		if (!_attempt.NeedsSilverRetry && native.IsChestAccepted(_attempt, facts.Evidence, out var snapshot))
+		if (!_attempt.NeedsCapacityRetry && native.IsChestAccepted(_attempt, facts.Evidence, out var snapshot))
 		{
 			bool isOpeningBandedTreasure = _waypoint.Kind == FloorChestKind.Banded && snapshot.Evidence.NativeCompletionKind == NativeTreasureCompletionKind.TreasureState && !NativeTreasureCompletionPlanner.IsOpenedState((byte)snapshot.Evidence.State, (byte)snapshot.Evidence.Flags);
 			if (!isOpeningBandedTreasure)
@@ -799,16 +799,39 @@ internal sealed class OpenChestOp : FloorOperation
 				return OpStatus.Failed;
 			}
 		}
-		if (_attempt.PendingSilverOvercapStoneRowId.HasValue && _attempt.EntityId != 0)
+		if (_attempt.NeedsGoldRetry && !_attempt.AwaitingReopen)
+        {
+            if (_goldWaitSince==default)_goldWaitSince=now;
+            if (_attempt.Gold!.Spent)
+            {
+                var step=native.ResolveChestOvercap(_attempt);
+                if(step==ChestOvercapProgress.PolicySkipped)
+                {
+                    EndTemporaryZeroOffset();
+                    return OpStatus.PolicySkipped;
+                }
+                if(step==ChestOvercapProgress.Ready && _attempt.AwaitingReopen)BeginGoldRetry(now);
+                else if (now-_goldWaitSince<TimeSpan.FromSeconds(12))return OpStatus.Running;
+            }
+            if (now-_goldWaitSince>=TimeSpan.FromSeconds(12))
+            {
+                _attempt.Gold!.Report("capacity-timeout");
+                EndTemporaryZeroOffset();
+                return OpStatus.PolicySkipped;
+            }
+        }
+        if (_attempt.PendingSilverOvercapStoneRowId.HasValue && _attempt.EntityId != 0)
 		{
-			if (_attempt.SilverReopenDispatched) return ExhaustRecovery("silver-full-again", facts.PlayerPosition, now);
+			if (_attempt.SilverReopenDispatched) return DeferSilver("silver-full-again");
 			if (_silverWaitSince == default) _silverWaitSince = now;
 			if (now - _silverWaitSince >= TimeSpan.FromSeconds(12))
-				return ExhaustRecovery("silver-capacity-timeout", facts.PlayerPosition, now);
+				return DeferSilver("silver-capacity-timeout");
 			if (_attempt.SilverReliefIssued)
 			{
 				// Do not proceed to a different site or spend another item during summon latency.
-				if (native.ResolveChestOvercap(_attempt) != ChestOvercapProgress.Ready) return OpStatus.Running;
+				var progress = native.ResolveChestOvercap(_attempt);
+				if (progress == ChestOvercapProgress.PolicySkipped) return DeferSilver("silver-relief-unavailable");
+				if (progress != ChestOvercapProgress.Ready) return OpStatus.Running;
 				BeginSilverRetry(now);
 			}
 		}
@@ -889,11 +912,11 @@ internal sealed class OpenChestOp : FloorOperation
 		}
 		ChestPositionObservation chestPositionObservation = native.ObserveChestPosition(_attempt, facts.Evidence);
 		_lastChestObservation = chestPositionObservation;
-		if (_attempt.AwaitingSilverReopen && !chestPositionObservation.Available)
+		if (_attempt.AwaitingReopen && !chestPositionObservation.Available)
 		{
 			// Let the same chest reappear after the animation, without accepting a neighbour.
 			if (now - _lastProgressUtc < TimeSpan.FromSeconds(4)) return OpStatus.Running;
-			return ExhaustRecovery("silver-reopen-missing", facts.PlayerPosition, now);
+			return ExhaustRecovery(_attempt.AwaitingSilverReopen?"silver-reopen-missing":"gold-reopen-missing", facts.PlayerPosition, now);
 		}
 		// The gate scans live enemies. Use one consistent observation for the whole verification tick.
 		Vector3 target = chestPositionObservation.Available ? chestPositionObservation.Position : (_lastObservedChestPosition ?? _waypoint.Position);
@@ -1090,7 +1113,8 @@ internal sealed class OpenChestOp : FloorOperation
 			_preWaitSince = default;
 			_openWaitSince = now;
 		}
-		bool silverWasFull = _attempt.PendingSilverOvercapStoneRowId.HasValue;
+		bool goldWasFull = _attempt.NeedsGoldRetry && !_attempt.AwaitingReopen;
+        bool silverWasFull = _attempt.PendingSilverOvercapStoneRowId.HasValue;
 		switch (native.ResolveChestOvercap(_attempt))
 		{
 		case ChestOvercapProgress.PolicySkipped:
@@ -1098,6 +1122,7 @@ internal sealed class OpenChestOp : FloorOperation
 			return OpStatus.PolicySkipped;
 		case ChestOvercapProgress.Ready:
 			if (silverWasFull) BeginSilverRetry(now);
+            if (goldWasFull && _attempt.AwaitingReopen)BeginGoldRetry(now);
 			if (facts.Evidence != null)
 			{
 				if (TryStepChestOffsetOnInteractRetry(native, in facts, chestPositionObservation, now))
@@ -1111,9 +1136,25 @@ internal sealed class OpenChestOp : FloorOperation
 		return OpStatus.Running;
 	}
 
-	private DateTime _silverWaitSince;
+	private DateTime _silverWaitSince, _goldWaitSince;
 
-	private void BeginSilverRetry(DateTime now)
+	private void BeginGoldRetry(DateTime now)
+    {
+        _openWaitSince=_preWaitSince=_awaySince=default;
+        _lastProgressUtc=now;
+        _lastInteractOffsetRaiseDispatchCount=_attempt.NativeDispatchCount;
+        _goldWaitSince=now;
+    }
+
+    private OpStatus DeferSilver(string reason)
+    {
+        _attempt.SilverCapacityDeferred = true;
+        _record?.Invoke("silver-overcap-deferred",new { _attempt.EntityId, reason, _attempt.NativeDispatchCount });
+        EndTemporaryZeroOffset();
+        return OpStatus.PolicySkipped;
+    }
+
+    private void BeginSilverRetry(DateTime now)
 	{
 		_openWaitSince = _preWaitSince = _awaySince = default;
 		_lastProgressUtc = now;
@@ -1175,7 +1216,8 @@ internal sealed class OpenChestOp : FloorOperation
 	private OpStatus ExhaustRecovery(string reason, Vector3 player, DateTime now)
 	{
 		StopUnreachableFallback();
-		_hoardChest?.MarkExhausted(reason, now);
+		if (_attempt.Gold?.IsOwner(_attempt)==true)_attempt.Gold.Report(reason);
+        _hoardChest?.MarkExhausted(reason, now);
 		RecordFallbackState(reason, player, _lastObservedChestPosition ?? _waypoint.Position);
 		return OpStatus.Failed;
 	}
@@ -1493,6 +1535,7 @@ internal sealed class OpenChestOp : FloorOperation
 		if (!(timeSpan <= TimeSpan.Zero))
 		{
 			if (_silverWaitSince != default) _silverWaitSince += timeSpan;
+        if (_goldWaitSince != default) _goldWaitSince += timeSpan;
 			if (_lastProgressUtc != default)
 			{
 				_lastProgressUtc += timeSpan;

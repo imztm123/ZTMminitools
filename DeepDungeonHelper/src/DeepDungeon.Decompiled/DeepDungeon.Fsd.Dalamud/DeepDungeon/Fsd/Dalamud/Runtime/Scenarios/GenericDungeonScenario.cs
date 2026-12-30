@@ -182,7 +182,7 @@ public sealed class GenericDungeonScenario : IScenario, IDisposable
 		}
 		if (_deleter == null)
 		{
-			_deleter = new GenericDeleteSaveFlow(_dungeon, _createdSlotIndex);
+			_deleter = new GenericDeleteSaveFlow(_dungeon, _createdSlotIndex) { Proof=_entry?.Proof };
 			_deleter.Prepare(ctx);
 		}
 		if (_deleter.Update(framework))

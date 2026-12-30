@@ -63,7 +63,7 @@ internal static class EntryUiReader
 			{
 				return Result(EntryUiKind.Incomplete, "not-ready");
 			}
-			string[] array = ReadStrings(addon);
+			string[] array = SaveEventCompat.Strict && name=="DeepDungeonSaveData" ? Array.Empty<string>() : ReadStrings(addon);
 			string text2 = string.Join("|", array);
 			EntryUiKind entryUiKind = EntryUiKind.Unknown;
 			bool flag = false;
@@ -151,9 +151,9 @@ internal static class EntryUiReader
 				break;
 			}
 			case "DeepDungeonSaveData":
-				if (IsReadList(addon, text))
+				if (SaveEventCompat.Strict || IsReadList(addon, text))
 				{
-					if (DeepDungeonUi.TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string error2))
+					if (DeepDungeonUi.TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string error2,text.DungeonId,false))
 					{
 						entryUiKind = EntryUiKind.ReadSaves;
 						rows = slots;

@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.7.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.7.zip",
-        "LastUpdate": "1798583724",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.8.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.8.zip",
+        "LastUpdate": "1798616769",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.3.7",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.7.zip",
-        "Changelog": "新增指定层接手登顶、启动审查与五套内置预设。优化四宫登顶资源保留、正统优雷卡龙头及高层机制、妖宫 99 层开怪与四宫领奖核验。更新三套主题、预设管理、远程通知、聚魔柄兑换和历史日志。",
+        "AssemblyVersion": "1.0.3.8",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.3.8.zip",
+        "Changelog": "修复深宫外高度偏移、满仓反复开银箱及旧配置导入失败导致的启动问题。优化四宫视线技能和高层避障。单人自动新档确认超时并核对归属后可按原规则重试。正统大漩涡的自定义规则可设置仇恨怪数量和使用间隔。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

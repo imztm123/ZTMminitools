@@ -42,7 +42,7 @@ public sealed class DeepDungeonUi
 
 	public unsafe static bool IsSaveListForDeletion(AtkUnitBase* addon)
 	{
-		if (addon == null || addon->AtkValuesCount <= 10)
+		if (addon == null || addon->AtkValues == null || addon->AtkValuesCount <= 10)
 		{
 			return false;
 		}
@@ -52,7 +52,7 @@ public sealed class DeepDungeonUi
 		{
 			return false;
 		}
-		return PromptTextEquals(Service.DataManager.GetExcelSheet<Addon>()?.GetRow(10464u).Text.ExtractText() ?? string.Empty, atkValue.String.ExtractText());
+		return PromptTextEquals(Service.DataManager.GetExcelSheet<Addon>()?.GetRowOrDefault(10464u)?.Text.ExtractText() ?? string.Empty, atkValue.String.ExtractText());
 	}
 
 	public static bool EnterDeepDungeonViaAgent()
@@ -67,11 +67,13 @@ public sealed class DeepDungeonUi
 		}
 	}
 
-	public static bool OpenDeleteSaveViaAgent()
+	public static bool OpenDeleteSaveViaAgent() => OpenDeleteSaveViaAgent(0);
+
+    internal static bool OpenDeleteSaveViaAgent(uint expected)
 	{
 		try
 		{
-			return TryChooseEntryMenu("START_MENU_RESET");
+			return TryChooseEntryMenu("START_MENU_RESET",expected);
 		}
 		catch
 		{
@@ -79,25 +81,31 @@ public sealed class DeepDungeonUi
 		}
 	}
 
-	private unsafe static bool TryChooseEntryMenu(string textKey)
+	private unsafe static bool TryChooseEntryMenu(string textKey,uint expected=0)
 	{
 		if (!TryGetAddon("DeepDungeonMenu", out var addon))
 		{
 			return false;
 		}
 		int? num = EntryUiReader.IntAt(addon, 3);
-		if (!num.HasValue || num.GetValueOrDefault() <= 0 || !PtEntryText.TryForDungeon((uint)num.Value, out PtEntryText text))
+		if (!num.HasValue || num.GetValueOrDefault() <= 0 || SaveEventCompat.Strict && expected!=0 && num.Value!=expected || !PtEntryText.TryForDungeon((uint)num.Value, out PtEntryText text))
 		{
 			return false;
 		}
 		return EntryUiReader.ActivateChoice(addon, text[textKey]);
 	}
 
-	public unsafe static bool ClickSaveSlotForEntry(int slotIndex, SaveSlotSnapshot? expected = null)
+	public static bool ClickSaveSlotForEntry(int slotIndex, SaveSlotSnapshot? expected = null)
+        => !SaveEventCompat.Strict && ClickSaveSlotForEntry(slotIndex,expected,0,null);
+
+    internal unsafe static bool ClickSaveSlotForEntry(int slotIndex, SaveSlotSnapshot? expected,
+        uint dungeon, IReadOnlyList<SaveSlotSnapshot> snapshot)
 	{
 		try
 		{
-			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string _) || !slots.Any((SaveSlotSnapshot slot) => slot.Index == slotIndex && slot.Enterable && (!expected.HasValue || slot == expected.Value)))
+			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out _,dungeon,false) ||
+                SaveEventCompat.Strict && (dungeon==0 || expected==null || snapshot==null || !slots.SequenceEqual(snapshot)) ||
+                !slots.Any(slot => slot.Index==slotIndex && slot.Enterable && (!expected.HasValue || slot==expected.Value)))
 			{
 				return false;
 			}
@@ -118,11 +126,17 @@ public sealed class DeepDungeonUi
 		}
 	}
 
-	public unsafe static bool ClickSaveSlotForDelete(int slotIndex)
+	public static bool ClickSaveSlotForDelete(int slotIndex)
+        => !SaveEventCompat.Strict && ClickSaveSlotForDelete(slotIndex,0,Array.Empty<SaveSlotSnapshot>(),null);
+
+    internal unsafe static bool ClickSaveSlotForDelete(int slotIndex, uint dungeon, IReadOnlyList<SaveSlotSnapshot> snapshot,
+        CreatedSaveProof proof)
 	{
 		try
 		{
-			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string _) || !slots.Any((SaveSlotSnapshot slot) => slot.Index == slotIndex))
+			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out _,dungeon,true) ||
+                SaveEventCompat.Strict && (proof==null || !proof.CanSelect(dungeon,slotIndex,slots) || !slots.SequenceEqual(snapshot)) ||
+                !slots.Any(slot=>slot.Index==slotIndex))
 			{
 				return false;
 			}
@@ -353,7 +367,18 @@ public sealed class DeepDungeonUi
 			}
 			AtkTextNode* promptText = ((AddonSelectYesno*)addon)->PromptText;
 			string text = ((promptText == null) ? string.Empty : promptText->NodeText.ExtractText());
-			string text2 = (Service.DataManager.GetExcelSheet<Addon>()?.GetRow(addonRowId).Text.ExtractText())?.Split(new char[2] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+			string fullText = Service.DataManager.GetExcelSheet<Addon>()?.GetRowOrDefault(addonRowId)?.Text.ExtractText();
+            if (SaveEventCompat.Strict && addonRowId==DeleteSavePromptAddonRowId)
+            {
+                var button=((AddonSelectYesno*)addon)->YesButton;
+                if (button==null || !button->IsEnabled || string.IsNullOrWhiteSpace(fullText) || !PromptTextEquals(text,fullText))
+                {
+                    error="delete-confirmation-unverified";
+                    return false;
+                }
+                return true;
+            }
+            string text2 = fullText?.Split(new char[2] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
 			if (string.IsNullOrWhiteSpace(text2))
 			{
 				error = $"{promptKind} confirmation text row {addonRowId} is unavailable";
@@ -448,7 +473,13 @@ public sealed class DeepDungeonUi
 		return true;
 	}
 
-	public unsafe static bool TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string error)
+	public static bool TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string error)
+        => SaveEventCompat.Read(0,null,out slots,out error);
+
+    internal static bool TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string error, uint dungeon, bool? delete)
+        => SaveEventCompat.Read(dungeon,delete,out slots,out error);
+
+    internal unsafe static bool TryReadDefaultSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out string error)
 	{
 		slots = Array.Empty<SaveSlotSnapshot>();
 		error = "存档列表尚未完整载入或结构无法识别。";

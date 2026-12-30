@@ -237,6 +237,7 @@ internal partial class FsdEngine : IDisposable
 	private AutoSprintController? _autoSprint;
 
 	private DeepDungeonScopeService? _scopeService;
+	internal bool HeightOffsetAllowed => _scopeService?.HeightOffsetAllowed == true;
 
 	private AntiKnockbackController? _antiKnockback;
 
@@ -302,7 +303,9 @@ internal partial class FsdEngine : IDisposable
 	private static readonly string[] HoardFloorsetLabelsZh = new string[3] { "21–30 层", "31–40 层", "71–80 层" };
 	private static readonly string[] HoardFloorsetLabelsEn = new string[3] { "Floors 21–30", "Floors 31–40", "Floors 71–80" };
 
-	private static string PtUnavailable => L10n.Text("当前客户端无法确认朝圣交错路数据，请选择其他迷宫。", "Pilgrim’s Traverse data unavailable. Select another dungeon.");
+	private static string PtUnavailable => PilgrimsTraverseAvailability.State==PilgrimsTraverseAvailability.Availability.Unknown
+        ? L10n.Text("等待朝圣交错路数据载入。可先选择其他迷宫。","Waiting for Pilgrim’s Traverse data. Other areas are available.")
+        : L10n.Text("当前客户端缺少朝圣交错路数据，请选择其他迷宫。","Pilgrim’s Traverse is unavailable in this client. Select another dungeon.");
 	private static string[] FarmingDungeonLabels => DungeonLabelsFor(PilgrimsTraverseAvailability.IsAvailable);
 	private static string[] DungeonLabelsFor(bool includePt) => includePt
 		? L10n.Labels(FarmingDungeonLabelsZh, FarmingDungeonLabelsEn)
@@ -825,7 +828,9 @@ internal partial class FsdEngine : IDisposable
 				snapshot = GetMobPilotSnapshot()
 			};
 		}
-		if (!string.Equals(confirmation, "delete-pt-save-slot", StringComparison.Ordinal))
+		if (SaveEventCompat.Strict)
+            return new { ok=false, error="TW: only a verified save created by the running task can be cleaned up." };
+        if (!string.Equals(confirmation, "delete-pt-save-slot", StringComparison.Ordinal))
 		{
 			return new
 			{
@@ -1473,6 +1478,7 @@ internal partial class FsdEngine : IDisposable
 		_executionLease = executionLease;
 		_hostIdentity = hostIdentity;
 		_hostVersion = hostVersion;
+        TwTrace.Initialize(pluginConfigDirectory,hostVersion);
 		_hostReleaseDate = ResolveHostReleaseDate(hostReleaseDate);
 		InitializeNotifications(notificationSettings, saveNotificationSettings);
 		_detailedMapHostOptions = detailedMapHostOptions;
@@ -1660,21 +1666,6 @@ internal partial class FsdEngine : IDisposable
 		UpdateLocalNotice();
 		VNav.Tick();
 		long frameStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-		int currentOffsetFloor = _ddHost?.Context?.Duty.Floor ?? 0;
-		if (Service.LocalPlayer is not { IsDead: false } || !_currentInDeepDungeon || currentOffsetFloor != _lastOffsetSyncFloor)
-		{
-			Utilities.DirectMovementController.StopOffsetSyncPulse();
-			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
-			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
-		}
-		_lastOffsetSyncFloor = currentOffsetFloor;
-		Utilities.DirectMovementController.TickOffsetSyncPulse(
-			Service.LocalPlayer?.Position ?? Vector3.Zero,
-			Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.Casting] || (Service.LocalPlayer?.IsCasting ?? false),
-			Movement.UserMovementInput.IsActive,
-			moveHelper.VNav.Path.IsRunning(),
-			Service.LocalPlayer?.IsDead ?? true,
-			DateTime.UtcNow);
 		_ddHost?.FloorController.BeginFrameworkUpdate();
 		_fsfScenarioIndex = GetEffectiveScenarioIndex();
 		string selectedDetailedMapScenarioKey = GetSelectedDetailedMapScenarioKey();
@@ -1713,7 +1704,25 @@ internal partial class FsdEngine : IDisposable
 		_recoveryDispatchedThisFrame = recoveryDispatched;
 		RefreshDeepDungeonStateSnapshot();
 		TwRuntimeProbe.ObserveFrame(_currentInDeepDungeon, (ushort)Service.ClientState.TerritoryType);
+        TwTrace.ObserveDuty(_dutyState?.DungeonId ?? 0,_dutyState?.Floor ?? 0,_currentInDeepDungeon,
+            _dutyState?.IsTransitioning == true,_dutyState?.StateReadFailed == true,(int)(_ddHost?.Context?.FarmingPlan?.Mode ?? _configuration.Farming.Mode));
 		_scopeService?.Update(in _currentDeepDungeonState);
+		_scopeService?.RefreshHeightPermission(in _currentDeepDungeonState);
+		int currentOffsetFloor = _ddHost?.Context?.Duty.Floor ?? 0;
+		if (Service.LocalPlayer is not { IsDead: false } || !HeightOffsetAllowed || currentOffsetFloor != _lastOffsetSyncFloor)
+		{
+			Utilities.DirectMovementController.StopOffsetSyncPulse();
+			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
+			FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.ChestRaiseLease);
+		}
+		_lastOffsetSyncFloor = currentOffsetFloor;
+		if (HeightOffsetAllowed) Utilities.DirectMovementController.TickOffsetSyncPulse(
+			Service.LocalPlayer?.Position ?? Vector3.Zero,
+			Service.Condition[global::Dalamud.Game.ClientState.Conditions.ConditionFlag.Casting] || (Service.LocalPlayer?.IsCasting ?? false),
+			Movement.UserMovementInput.IsActive,
+			moveHelper.VNav.Path.IsRunning(),
+			Service.LocalPlayer?.IsDead ?? true,
+			DateTime.UtcNow);
         _configuration.SelectMovementScope(_currentDeepDungeonState.IsValid ? _currentDeepDungeonState.DungeonId : 0,
             BossKiteSpeedPauseBridge.OrthosGuard(in _currentDeepDungeonState, Service.Condition[ConditionFlag.InCombat],
                 Service.LocalPlayer is { IsDead: false }));
@@ -2062,6 +2071,7 @@ internal partial class FsdEngine : IDisposable
 		_autoSprint = null;
 		_scopeService?.Dispose();
 		_scopeService = null;
+        TwTrace.Shutdown();
 		if (_executionLease.IsHeld)
 		{
 			_executionLease.Release();
@@ -2121,7 +2131,9 @@ internal partial class FsdEngine : IDisposable
 		{
 			return new FsdControlResult(Ok: false, L10n.Text("紧急接手模式需先手动进入深层迷宫副本内（任意普通层或 Boss 层）后再启动。", "Enter a regular or boss floor manually before taking over."));
 		}
-		if (!EmergencyTakeoverPolicy.TryCreatePlan(
+		if (TwTrace.Enabled && !PilgrimsTraverseAvailability.CanEnter(dutyState!.DungeonId))
+            return new FsdControlResult(false,PtUnavailable);
+        if (!EmergencyTakeoverPolicy.TryCreatePlan(
 			dutyState!.DungeonId,
 			dutyState.Floor,
 			dutyState.IsInDuty,
@@ -2192,7 +2204,8 @@ internal partial class FsdEngine : IDisposable
 	{
 		RequestStartupReport();
 		var (farmingMode2, saveUse2, num4, num5, infinite, farmingTargets2, fsdStartRequest2, num6) = request;
-		TraceTwDetection($"start mode={farmingMode2} dungeon={num6} party={request.FixedParty.Enabled}", true);
+		TwTrace.Emit("tw-duty-transition",new { step="request",mode=farmingMode2.ToString(),dungeon=num6,party=request.FixedParty.Enabled },"request",farmingMode2.ToString());
+        TraceTwDetection($"start mode={farmingMode2} dungeon={num6} party={request.FixedParty.Enabled}", true);
 		if (num6 == 4 && !PilgrimsTraverseAvailability.IsAvailable) { error = PtUnavailable; return false; }
         FixedPartyOptions fixedParty = request.FixedParty;
 		if (fixedParty.Enabled && (farmingMode2 is not (FarmingMode.SpeedLeveling or FarmingMode.DeepProgression or FarmingMode.Hoard) || !Enum.IsDefined(fixedParty.Role)))
@@ -2906,7 +2919,14 @@ internal partial class FsdEngine : IDisposable
 		};
 		int completedCycles = ddHost.CompletedLoops;
 		string settings = SettingsFingerprint(plan);
-		session.PersistPause = (SaveSlotSnapshot slot) => PersistProgressionCheckpoint(new ProgressionCheckpoint(character, plan, slot, completedCycles, session.Failures, settings));
+		session.PersistPause = (SaveSlotSnapshot slot) =>
+        {
+            var checkpoint=new ProgressionCheckpoint(character,plan,slot,completedCycles,session.Failures,settings);
+            var result=PersistProgressionCheckpoint(checkpoint);
+            if (SaveEventCompat.Strict && ReferenceEquals(_checkpoint,checkpoint))
+                CreatedSaveProof.Pause(session,checkpoint);
+            return result;
+        };
 		_farmingError = null;
 	}
 
@@ -2994,9 +3014,15 @@ internal partial class FsdEngine : IDisposable
 				FarmingSession session = new FarmingSession(checkpoint.Plan);
 				session.RestoreCheckpoint(checkpoint.Slot, checkpoint.Failures, checkpoint.Character, ConfirmProgressionResume, (string reason) =>
 				{
-					InvalidateProgressionSource(checkpoint, reason);
+					if (!SaveEventCompat.Strict) InvalidateProgressionSource(checkpoint, reason);
+                    else TwTrace.Emit("tw-save-read",new {reason="checkpoint-mismatch-preserved"});
 				});
-				string error;
+				if (SaveEventCompat.Strict)
+                {
+                    bool cleanupProof=CreatedSaveProof.Restore(session,checkpoint);
+                    TwTrace.Emit("tw-duty-transition",new {step="resume",cleanupProof});
+                }
+                string error;
 				return new FsdControlResult(TryStartOutsideDutyFsd(() => new FarmingScenario(session), checkpoint.Plan.TargetCycles, checkpoint.Plan.Infinite, null, out error, resumePausedProgression: true, checkpoint.CompletedCycles), error);
 			}
 		}
@@ -3568,8 +3594,21 @@ internal partial class FsdEngine : IDisposable
 		}
 		bool flag = Service.Condition[ConditionFlag.InCombat];
 		_ddHost?.Context?.ObserveCombatState(flag);
-		bool flag2 = MechanicExecutionState.ActionsBlocked ||
-            _encounters is DeepDungeon.Fsd.Dalamud.Encounter.EncounterMechanicHost { GazeTurn: not null };
+        var mechanic = _encounters as DeepDungeon.Fsd.Dalamud.Encounter.EncounterMechanicHost;
+        bool gazePause = mechanic?.GazeTurn != null;
+        if (!afterHost && mechanic != null)
+        {
+            while (mechanic.Gaze.TryReadTrace(out var detail))
+                _ddHost?.FloorController.RecordReplayEvent("dungeon-gaze", new
+                {
+                    mode = mode?.ToString(), emergency = _ddHost?.Context?.FarmingPlan?.EmergencyTakeover,
+                    orbit = _ddHost?.FloorController.UsesOrbitOn(_currentDeepDungeonState.DungeonId, _currentDeepDungeonState.Floor),
+                    detail
+                });
+            while (mechanic.UpperFloors.TryReadTrace(out var castTrace))
+                _ddHost?.FloorController.RecordReplayEvent("floor-cast-safety", castTrace);
+        }
+        bool flag2 = MechanicExecutionState.ActionsBlocked;
 		if (IsRunActive)
 		{
 			EncounterPlanningSnapshot encounter = _encounters.Read(0uL).Encounter;
@@ -3597,12 +3636,13 @@ internal partial class FsdEngine : IDisposable
             suppressOutput |= boss.DutyCompletionObserved || boss.Duty.PassageOpen ||
                 _encounters.Read(0uL).Encounter is { BossDead:true } ended && ended.Territory == (ushort)Service.ClientState.TerritoryType;
         if (afterHost && IsRunActive && _ddHost?.Context is { } ctx)
-            ctx.CombatAssist.CheckBossStart(ctx, flag || suppressOutput || currentDeepDungeonState.IsTransitioning ||
+            ctx.CombatAssist.CheckBossStart(ctx, flag || suppressOutput || gazePause || currentDeepDungeonState.IsTransitioning ||
                 !currentDeepDungeonState.IsValid || !currentDeepDungeonState.IsInDuty ||
                 Service.LocalPlayer is not { IsDead:false }, ReadRotationState);
 		long valueOrDefault = (_ddHost?.Context?.CombatPreparationSequence).GetValueOrDefault();
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
-		rotationControl.Update(isRunActive, mode, in currentDeepDungeonState, inCombat, rotation, suppressOutput, valueOrDefault, localPlayer != null && !localPlayer.IsDead && !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51]);
+		rotationControl.UpdateWithGaze(isRunActive, mode, in currentDeepDungeonState, inCombat, rotation, suppressOutput, valueOrDefault, localPlayer != null && !localPlayer.IsDead && !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51], gazePause);
+        if (afterHost && gazePause && isRunActive) mechanic?.ObserveGazeAfterControls();
 		if (IsRunActive)
 		{
 			FsdRotationProvider? failedProvider = _rotationControl.FailedProvider;
@@ -4456,7 +4496,8 @@ internal partial class FsdEngine : IDisposable
 		}
 		catch (Exception value)
 		{
-			Service.Log.Error($"[FsdEngine] Palantir fetch failed: {value}");
+			TwTrace.Emit("tw-dependency",new { palantir="read-error",error=value.GetType().Name },"palantir","read-error",true);
+            Service.Log.Error($"[FsdEngine] Palantir fetch failed: {value}");
 		}
 	}
 
