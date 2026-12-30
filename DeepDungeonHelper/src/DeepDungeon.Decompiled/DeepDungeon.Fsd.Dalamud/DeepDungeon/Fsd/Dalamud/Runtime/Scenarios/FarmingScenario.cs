@@ -196,6 +196,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 
 	private void OnLeaderChat(string sender, FixedPartyChatKind kind, ulong contentId)
 	{
+        // Ignore old READY messages received before assembly or during a regroup.
+        if (_entered || _context?.Entrance.Ready != true) return;
 		RefreshLeaderParty();
 		_leaderHandshake?.Observe(sender, kind, contentId, DateTime.UtcNow);
 	}
@@ -221,12 +223,12 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			bool sent = _leaderChat.SendPing(now);
 			if (sent) _leaderHandshake.MarkPing(now);
-			Service.Log.Info($"[FixedParty] leader lobby gate wait partyCount={_leaderHandshake.MemberCount} self={_leaderHandshake.SelfName} readyCount={_leaderHandshake.ReadyCount} missingReadyMembers={string.Join(",", missing)} pingSent={sent} inDuty={context.Duty.IsInDuty} transitioning={context.Duty.IsTransitioning}");
+			Service.Log.Info($"[FixedParty] leader lobby gate wait partyCount={_leaderHandshake.MemberCount} readyCount={_leaderHandshake.ReadyCount} missingCount={missing.Count} pingSent={sent} inDuty={context.Duty.IsInDuty} transitioning={context.Duty.IsTransitioning}");
 		}
 		else if (now - _lastLeaderGateLogAtUtc >= TimeSpan.FromSeconds(9.0))
 		{
 			_lastLeaderGateLogAtUtc = now;
-			Service.Log.Info($"[FixedParty] leader lobby gate wait partyCount={_leaderHandshake.MemberCount} self={_leaderHandshake.SelfName} readyCount={_leaderHandshake.ReadyCount} missingReadyMembers={string.Join(",", missing)} inDuty={context.Duty.IsInDuty} transitioning={context.Duty.IsTransitioning}");
+			Service.Log.Info($"[FixedParty] leader lobby gate wait partyCount={_leaderHandshake.MemberCount} readyCount={_leaderHandshake.ReadyCount} missingCount={missing.Count} inDuty={context.Duty.IsInDuty} transitioning={context.Duty.IsTransitioning}");
 		}
 		return false;
 	}

@@ -36,6 +36,18 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private TimeSpan _stalledMovementTime;
 
 	private bool _recovering;
+    private DateTime _outputMoveUntil;
+
+    internal bool RequestOutputMove(NavigationSurface surface, ulong target, Vector3 player, DateTime now)
+    {
+        if (target != _id || _trapLocked) return false;
+        // Reuse the normal attack-region search, not a direct movement command.
+        _outputMoveUntil = now.AddSeconds(2);
+        surface.FailedStands.Reject(target,player);
+        surface.AttackRegion.Reject(player);
+        _window.Interrupt();
+        return true;
+    }
 
 	private CombatAttackWindow _window;
 	private string _raiseDecision = "not-attempted";
@@ -218,6 +230,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
             or 504 or 510 or 667 or 668 or 770 or 800 or 822 or 901 or 1399 or 1460 or 1477 or 1497 or 1614 or 1757 or 1849 or 2286 or 2407 or 3324 or 3421 or 3552 or 4578 or 5349;
 
 	private bool _trapLocked;
+    internal bool ActionLocked => _trapLocked;
 	private bool HoldForTrap(NavigationSurface surface, DateTime now)
 	{
 		bool locked = false;
@@ -397,7 +410,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		bool canReposition = CombatAttackWindow.CanReposition(proactivePull && !context.HasHoardBlocker && !allowImmediateUnaggroedRaise,
 			context.Duty.IsBossFloor, _aggroObserved || CombatTargetingHelpers.IsFighting(target) ||
 			CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen, range);
-		if (!canReposition) surface.FailedStands.Clear();
+		if (!canReposition && (now >= _outputMoveUntil || surface.NeedsSafetyPlan || !CombatTargetingHelpers.IsFighting(target) ||
+            targetHpDropped || surface.AttackRegion.Unreachable)) surface.FailedStands.Clear();
 		bool needsSafetyPlan = surface.NeedsSafetyPlan;
         if (!needsSafetyPlan && !_combatRaiseLease && !_recovering && !context.Duty.IsBossFloor &&
             targetAggroed && target is IBattleNpc mob && range >= 12 && !context.HasHoardBlocker &&
@@ -456,6 +470,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			num = 0;
 		}
 		bool flag = (byte)num != 0;
+        if (inCombat && !context.Duty.IsBossFloor && (Service.Condition[ConditionFlag.Casting] ||
+            Service.LocalPlayer?.IsCasting == true || MechanicExecutionState.MovementBlocked))
+            flag = false;
 		_window.Observe(flag, now, timeSpan);
 		if (inCombat)
 		{
@@ -490,6 +507,15 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			TimeSpan.FromSeconds(6L));
 		if (flag && _window.Elapsed >= timeSpan2)
 		{
+            // A confirmed self-only sequence is not a failed line-of-sight attack.
+            // Let the output watchdog act without repeated vertical steps or micromoves.
+            if (inCombat && !context.Duty.IsBossFloor && actionEvidence != null &&
+                Service.LocalPlayer is {IsDead:false} self &&
+                actionEvidence.ReadOutput(gameObjectId,self.EntityId,now.AddSeconds(-8)).SelfLoop)
+            {
+                _window.Interrupt();
+                return NavOutcome.Arrived;
+            }
 			if (AdvanceOffsetOnStall(surface, out bool otherUntried)) return NavOutcome.Pending;
 			if (_recovering)
 			{
@@ -686,7 +712,7 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 				holding = holding,
 				playerPosition = new { player.X, player.Y, player.Z },
 				targetPosition = new { position.X, position.Y, position.Z },
-				native = actionEvidence.Snapshot(_window.StartedAt)
+				native = actionEvidence.Snapshot(_window.StartedAt,target.GameObjectId)
 			});
 		}
 		catch (Exception exception)

@@ -131,6 +131,30 @@ public sealed class FsdRotationController(Func<FsdRotationProvider, FsdRotationS
 		}
 	}
 
+    // Recovery is best effort. Repeating a custom slash command could toggle
+    // the user's rotation off; only use providers with explicit start semantics.
+    internal bool RecoverStalled(in DeepDungeonStateSnapshot state, FsdRotationProvider provider,
+        bool restart, bool blocked)
+    {
+        if (blocked || !_inDuty || !_inCombat || !DesiredEnabled || _leaveOff.HasValue ||
+            FailedProvider.HasValue || provider != _provider || provider == FsdRotationProvider.Custom ||
+            !state.IsValid || !state.IsInDuty || !state.IsInDeepDungeonTerritory || state.IsTransitioning ||
+            state.FloorKind != DeepDungeonFloorKind.Mob) return false;
+        var before = readState(provider);
+        if (before == FsdRotationState.Unavailable) return false;
+        bool stopped = false;
+        if (restart && before != FsdRotationState.Off &&
+            provider is FsdRotationProvider.AEAssist4 or FsdRotationProvider.PromeRotation)
+            stopped = setEnabled(provider,false,string.Empty);
+        // No deferred enable can fire after zoning or after the run has stopped.
+        bool accepted = setEnabled(provider,true,string.Empty);
+        var after = readState(provider);
+        if (stopped && !accepted && after != FsdRotationState.On) FailedProvider = provider;
+        record?.Invoke(new FsdRotationControlEvent(provider,true,before,after,accepted,
+            stopped ? "combat-stall-restart" : "combat-stall-reassert",state.DungeonId,state.Floor));
+        return accepted;
+    }
+
 	public void Reset()
 	{
 		bool inCombat = (DesiredEnabled = false);

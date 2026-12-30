@@ -15,7 +15,11 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
 internal readonly record struct TeamRoster(string Key, int Index, int Count, ulong Leader)
 {
-	internal const string WrongJob = "组队登顶全员仅限机工士、吟游诗人、舞者。请检查队伍职业。";
+	// Count/Index deliberately describe the non-leaders (READY replies and room assignments).
+    internal int PartySize => Count is >= 1 and <= 3 && Leader != 0 && Index >= -1 && Index < Count &&
+        !string.IsNullOrEmpty(Key) ? Count + 1 : 0;
+
+    internal const string WrongJob = "组队登顶全员仅限机工士、吟游诗人、舞者。请检查队伍职业。";
 	internal const string LoadingJob = "正在等待队员职业信息加载。";
 	internal const string LoadingParty = "请组成 2–4 人固定队，等待队伍与职业信息加载完成。";
 

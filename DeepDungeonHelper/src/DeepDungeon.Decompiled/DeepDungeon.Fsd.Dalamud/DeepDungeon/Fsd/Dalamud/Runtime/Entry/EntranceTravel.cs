@@ -19,7 +19,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 // settlement, save cleanup or a trip back from a grip vendor.
 internal sealed class EntranceTravel : IDisposable
 {
-    private readonly EntranceRouteState _state=new();
+    private EntranceRouteState _state=new();
     private EntranceFlight _flight=new();
     private readonly OrthosEntranceTransfer _transfer=new();
     private long _flightProbeAt, _guideLoadAt;
@@ -35,14 +35,16 @@ internal sealed class EntranceTravel : IDisposable
     private Vector3? _verifiedNpc;
     private long _commencedUntil;
     internal void Commenced() => _commencedUntil=Environment.TickCount64+60000;
+    private bool _queueObserved;
     internal bool KeepHandshake => _state.HandedOff &&
-        (_last==EntranceStep.Load || Environment.TickCount64<_commencedUntil);
+        (_queueObserved && _last==EntranceStep.Load || Environment.TickCount64<_commencedUntil);
     private long _started, _nextRead, _nextPartyCheck, _missingSince;
     private EntranceStep? _last;
     private string? _roster;
-    private int _present, _count;
-    private string _waiting="";
-    private bool _together;
+    private int _expected, _actual;
+    private EntrancePartyScan _scan;
+    private (EntranceStep Step,string Phase,int Actual,int Expected,EntrancePartyScan Scan)? _logState;
+    private long _nextTrace;
     internal const float SmartDiveFlightThreshold = 75f;
     private const long SmartDiveSettleMs = 2500;
     private bool _smartDiveAttempted, _smartDiveSent, _flightNavigationDecided, _flightNavigationMode;
@@ -89,6 +91,15 @@ internal sealed class EntranceTravel : IDisposable
     internal void Begin(RunContext ctx,FarmingSession session)
     {
         var plan=session.Plan;
+        _state=new();
+        _verifiedNpc=null;
+        _nextRead=_nextPartyCheck=_commencedUntil=_missingSince=_nextTrace=0;
+        _queueObserved=Ready=false;
+        _last=null;
+        _logState=null;
+        _expected=plan.IsTeam && plan.MemberCount is >=1 and <=3 ? plan.MemberCount+1 : 0;
+        _actual=0;
+        _scan=default;
         _enabled=ctx.Configuration.AutoTravelToEntrance;
         ResetSmartDiveAttempt();
         _skip=!EntranceRouteState.Applies(plan,ctx.Duty.IsInDuty) || (!_enabled && !plan.FixedParty.Enabled);
@@ -113,7 +124,8 @@ internal sealed class EntranceTravel : IDisposable
         _verifiedNpc=null;
         _nextRead=_nextPartyCheck=_commencedUntil=0;
         _started=Environment.TickCount64;
-        _together=Ready=false;
+        _queueObserved=Ready=false;
+        _scan=default;
         ResetSmartDiveAttempt();
         return true;
     }
@@ -158,7 +170,7 @@ internal sealed class EntranceTravel : IDisposable
                 return Wait(ctx,EntranceStep.Load,L10n.Text("等待地图与角色载入","Loading area"));
             }
             if(player.ClassJob.RowId==0)
-                return Wait(ctx,EntranceStep.Load,L10n.Text("等待职业载入","Loading job"));
+                return Wait(ctx,EntranceStep.Load,L10n.Text("等待职业载入","Loading job"),phase:"local-job");
             if(_owner!=Service.PlayerState.ContentId || _job!=0 && player.ClassJob.RowId!=_job ||
                 plan.DungeonId!=_route.Area || player.IsDead)
                 return Stop(ctx,L10n.Text("角色、职业或探索状态已变化，停止前往入口。","Character, job or run changed. Travel stopped."));
@@ -175,30 +187,48 @@ internal sealed class EntranceTravel : IDisposable
             if(now<_nextRead && !Service.Condition[ConditionFlag.InCombat])return Ready;
             _nextRead=now+120;
             bool leader=plan.FixedParty.Enabled && plan.FixedParty.Role==FixedPartyRole.Leader;
-            bool mustCheck=plan.FixedParty.Enabled && (now>=_nextPartyCheck || Ready && leader);
+            bool mustCheck=plan.FixedParty.Enabled && (now>=_nextPartyCheck || leader && zone==_route.Zone);
+            TeamRoster actual=default;
             if(mustCheck)
             {
-                // Check party identity before spending gil and again before queueing.
-                if(!TeamRoster.TryRead(plan.Mode,plan.FixedParty.Role,out var actual,out var reason,
-                    allowUnloadedJobs:!_state.HandedOff))
+                _scan=default;
+                _actual=Service.PartyList.Length;
+                // Remote jobs can be unavailable while travelling. Require a full
+                // reading once at the entrance, including manual travel.
+                bool approaching=!_state.HandedOff && (zone!=_route.Zone ||
+                    Vector3.DistanceSquared(player.Position,_route.Origin)>100f);
+                if(!TeamRoster.TryRead(plan.Mode,plan.FixedParty.Role,out actual,out var reason,
+                    allowUnloadedJobs:approaching))
                 {
                     if(reason is TeamRoster.LoadingJob or TeamRoster.LoadingParty)
-                        return Wait(ctx,EntranceStep.Gather,L10n.Text("等待队伍信息","Checking party"));
+                    {
+                        bool jobs=reason==TeamRoster.LoadingJob;
+                        InvalidateParty(jobs?"job-loading":"roster");
+                        return Wait(ctx,EntranceStep.Gather,jobs
+                            ? L10n.Text("等待队员职业加载","Loading party jobs")
+                            : L10n.Text("等待队伍信息","Checking party"));
+                    }
+                    _scan=EntrancePartyScan.Pending(reason==TeamRoster.WrongJob?"job":"identity");
                     return Stop(ctx,reason);
                 }
                 if(string.IsNullOrEmpty(_roster))_roster=actual.Key;
-                if(_roster!=actual.Key)return Stop(ctx,L10n.Text("队伍成员或队长发生变化，已停止。","Party or leader changed. Run stopped."));
-                _count=actual.Count;
+                if(!EntrancePartyScan.TryBind(actual,_roster,_actual,ref _expected))
+                {
+                    _scan=EntrancePartyScan.Pending("roster-changed");
+                    return Stop(ctx,L10n.Text("队伍成员或队长发生变化，已停止。","Party or leader changed. Run stopped."));
+                }
                 _nextPartyCheck=now+250;
             }
             // Once the game has accepted a queue do not interfere with transitions.
             var flags=Service.Condition;
-            if(_state.HandedOff && (flags[ConditionFlag.WaitingForDuty] || flags[ConditionFlag.InDutyQueue] ||
+            if(_state.HandedOff && (Ready || _queueObserved) && (flags[ConditionFlag.WaitingForDuty] || flags[ConditionFlag.InDutyQueue] ||
                 DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm")))
             {
+                _queueObserved=true;
                 Mini=null;
                 return Ready=true;
             }
+            _queueObserved=false;
             if(flags[ConditionFlag.BoundByDuty] || flags[ConditionFlag.BoundByDuty56] ||
                 flags[ConditionFlag.BoundByDuty95] || flags[ConditionFlag.InDeepDungeon] || Service.ClientState.IsPvP)
                 return Stop(ctx,L10n.Text("当前副本或区域不允许前往迷宫入口。","Leave the current duty or area before travelling."));
@@ -223,8 +253,10 @@ internal sealed class EntranceTravel : IDisposable
             else _missingSince=0;
             // During the owned NPC dialogue its targetable bit can disappear.
             // Only a previously confirmed position can bridge this interval.
-            if(_state.HandedOff && Ready && zone==_route.Zone && npc==null && Blocked())npc=_verifiedNpc;
-            if(leader && mustCheck)_together=npc.HasValue && CheckParty(npc.Value);
+            if(_state.HandedOff && zone==_route.Zone && npc==null && Blocked() &&
+                _verifiedNpc is { } known && EntranceRoute.Near(player.Position,known))npc=known;
+            if(leader && mustCheck)
+                _scan=npc.HasValue ? CheckParty(actual,plan.Mode,npc.Value) : EntrancePartyScan.Pending("npc-unavailable");
             bool blocked=Blocked();
             if(flags[ConditionFlag.InCombat])
                 return Wait(ctx,EntranceStep.Wait,L10n.Text("等待战斗结束","Waiting for combat"));
@@ -266,7 +298,7 @@ internal sealed class EntranceTravel : IDisposable
                 }
             }
             var step=_state.Next(now,_route,zone,_enabled,false,blocked,mounted,
-                airborne || flags[ConditionFlag.RidingPillion],player.Position,npc,leader,_together);
+                airborne || flags[ConditionFlag.RidingPillion],player.Position,npc,leader,_scan.Complete);
             if(step==EntranceStep.Ready)
             {
                 _verifiedNpc=npc;
@@ -294,9 +326,10 @@ internal sealed class EntranceTravel : IDisposable
                 case EntranceStep.Verify:
                     return Wait(ctx,step,L10n.Text("确认入口位置","Checking arrival"));
                 case EntranceStep.Gather:
-                    string count=$"{_present}/{_count}";
+                    string count=$"{_scan.Nearby?.ToString() ?? "–"}/{_expected}";
                     return Wait(ctx,step,L10n.Text("入口集合 ","Gathering ")+count,
-                        _waiting.Length==0?null:L10n.Text("等待队员到达入口 ","Waiting at entrance ")+count+" · "+_waiting);
+                        _scan.Complete ? L10n.Text("确认全员到场 ","Checking arrival ")+count :
+                        L10n.Text("等待队员到达入口 ","Waiting at entrance ")+count);
                 case EntranceStep.Manual:
                     return Wait(ctx,step,L10n.Text("请靠近入口 NPC","Move to the NPC"));
                 case EntranceStep.Failed:
@@ -320,37 +353,60 @@ internal sealed class EntranceTravel : IDisposable
     {
         if(ctx.FarmingPlan is not { FixedParty.Enabled:true, FixedParty.Role:FixedPartyRole.Leader } plan)
             return true;
+        _actual=Service.PartyList.Length;
         if(_disposed || !Ready || _verifiedNpc is not { } npc || ctx.Token.IsCancellationRequested ||
-            Service.ClientState.TerritoryType!=_route.Zone || _owner!=Service.PlayerState.ContentId ||
-            !TeamRoster.TryRead(plan.Mode,plan.FixedParty.Role,out var party,out _) ||
-            party.Key!=_roster || !CheckParty(npc))
+            Service.ClientState.TerritoryType!=_route.Zone || _owner!=Service.PlayerState.ContentId)
+            _scan=EntrancePartyScan.Pending("local-unavailable");
+        else if(!TeamRoster.TryRead(plan.Mode,plan.FixedParty.Role,out var party,out var failure))
+            _scan=EntrancePartyScan.Pending(failure==TeamRoster.LoadingJob?"job-loading":"roster");
+        else
+            _scan=CheckParty(party,plan.Mode,npc);
+        if(_scan.Complete)
         {
-            _together=false;
-            _nextRead=_nextPartyCheck=_commencedUntil=0;
-            return false;
+            Trace(ctx,EntranceStep.Ready,"final-check");
+            return true;
         }
-        return true;
+        // A peer can leave while a dialog is open. Revoke readiness even if
+        // the peer returns before the next periodic poll.
+        _started=Environment.TickCount64;
+        Ready=false;
+        _state.InvalidateArrival();
+        _queueObserved=false;
+        _nextRead=_nextPartyCheck=_commencedUntil=0;
+        Trace(ctx,EntranceStep.Gather,"final-check");
+        return false;
     }
 
-    private bool CheckParty(Vector3 npc)
+    private void InvalidateParty(string reason)
+    {
+        _state.InvalidateArrival();
+        _scan=EntrancePartyScan.Pending(reason);
+        if(reason!="loading") _queueObserved=false;
+        _nextPartyCheck=0;
+    }
+
+    private EntrancePartyScan CheckParty(in TeamRoster roster,FarmingMode mode,Vector3 npc)
     {
         var party=Service.PartyList;
-        if(party.Length!=_count || _count<2)return false;
-        _present=0;
-        _waiting="";
-        for(int i=0;i<_count;i++)
+        _actual=party.Length;
+        if(_expected!=roster.PartySize || !EntrancePartyScan.Matches(roster,_roster,_actual))
+            return EntrancePartyScan.Pending("roster");
+        Span<EntranceMember> members=stackalloc EntranceMember[_actual];
+        for(int i=0;i<members.Length;i++)
         {
             var member=party[i];
-            if(member==null)return false;
+            if(member==null)return EntrancePartyScan.Pending("roster");
             bool self=(ulong)member.ContentId==_owner;
             var actor=self ? Service.LocalPlayer : member.GameObject as IPlayerCharacter;
             uint zone=self ? Service.ClientState.TerritoryType : member.Territory.RowId;
-            if(actor!=null && actor.Address!=0 && actor.EntityId==member.EntityId &&
-                EntranceRoute.MemberPresent(_route.Zone,zone,true,!actor.IsDead && actor.CurrentHp>0,actor.Position,npc))
-                _present++;
-            else if(_waiting.Length==0)_waiting=member.Name.TextValue;
+            // An actor resolved in the local object table is required even
+            // when both members report the same territory (different instances).
+            members[i]=actor!=null && actor.Address!=0
+                ? new(zone,member.EntityId,actor.EntityId,true,!actor.IsDead && actor.CurrentHp>0,
+                    actor.ClassJob.RowId,actor.Position)
+                : new(zone,member.EntityId,0,false,false,0,default);
         }
-        return _present==_count;
+        return EntrancePartyScan.Inspect(roster,_roster,party.Length,mode,_route,npc,members);
     }
 
     private static bool Blocked()
@@ -624,31 +680,55 @@ internal sealed class EntranceTravel : IDisposable
         return Wait(ctx,EntranceStep.Navigate,L10n.Text("前往八剑士前庭","To Eight Sentinels"));
     }
 
-    private bool Wait(RunContext ctx,EntranceStep step,string compact,string? full=null)
+    private bool Wait(RunContext ctx,EntranceStep step,string compact,string? full=null,string? phase=null)
     {
+        if(step is EntranceStep.Load or EntranceStep.Wait)
+        {
+            if(step==EntranceStep.Load)_actual=-1;
+            InvalidateParty(phase??(step==EntranceStep.Load?"loading":"blocked"));
+        }
         if(Ready)_started=Environment.TickCount64;
         Ready=false;
         if(step!=EntranceStep.Navigate)Release();
         Mini=compact;
         ctx.StatusLine=full??compact;
-        Trace(ctx,step);
+        Trace(ctx,step,phase);
         return false;
     }
     private bool Stop(RunContext ctx,string reason)
     {
         Release();Mini=null;Ready=false;
+        _state.InvalidateArrival();
+        _queueObserved=false;
+        _commencedUntil=0;
+        if(_scan.Complete)_scan=EntrancePartyScan.Pending("stopped");
         ctx.StatusLine=reason;
         ctx.StatusIsError=true;
         Trace(ctx,EntranceStep.Failed);
         return false;
     }
-    private void Trace(RunContext ctx,EntranceStep step)
+    private void Trace(RunContext ctx,EntranceStep step,string? phase=null)
     {
-        if(_last==step)return;
         _last=step;
-        ctx.RecordDiagnostic?.Invoke("entrance-travel",new {area=_route.Area,step=step.ToString(),
-            target=_route.Zone,crystal=_route.Crystal,nearby=_present,total=_count,enabled=_enabled,
-            elapsed=Environment.TickCount64-_started});
+        var plan=ctx.FarmingPlan;
+        bool party=plan?.FixedParty.Enabled==true;
+        phase??=step switch
+        {
+            EntranceStep.Gather when _scan.Complete => "party-stabilizing",
+            EntranceStep.Gather => _scan.Nearby.HasValue ? "party-position" : _scan.Reason??"roster",
+            EntranceStep.Verify => "local-stabilizing",
+            _ => step.ToString()
+        };
+        var key=(step,phase,_actual,_expected,_scan);
+        long now=Environment.TickCount64;
+        if(_logState==key && (step==EntranceStep.Ready || !party || now<_nextTrace))return;
+        _logState=key;
+        _nextTrace=now+5000;
+        ctx.RecordDiagnostic?.Invoke("entrance-travel",new {area=_route.Area,step=step.ToString(),phase,
+            target=_route.Zone,crystal=_route.Crystal,enabled=_enabled,elapsed=now-_started,
+            mode=plan?.Mode.ToString(),role=party?plan!.FixedParty.Role.ToString():"Solo",
+            actual=party && _actual>=0?_actual:(int?)null,total=_expected,repliesRequired=Math.Max(0,_expected-1),
+            nearby=_scan.Nearby,scanned=_scan.Nearby.HasValue,missingSlot=_scan.MissingSlot,reason=_scan.Reason});
     }
     private void Release()
     {

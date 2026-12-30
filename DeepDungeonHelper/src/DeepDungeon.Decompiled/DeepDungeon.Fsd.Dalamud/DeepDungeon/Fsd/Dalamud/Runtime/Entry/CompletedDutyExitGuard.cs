@@ -9,7 +9,37 @@ internal sealed class CompletedDutyExitGuard
     private long nextLog;
     private int requests, confirmations, results;
 
-    internal void Pause() => clearSince = null;
+    private long? started;
+    private long? pausedAt;
+    private int probes;
+
+    internal void Pause(long now)
+    {
+        clearSince = null;
+        if (started.HasValue) pausedAt ??= now;
+    }
+
+    // One deadline per completed boss, even if different unknown windows
+    // alternate or a dispatch receipt is waiting for a UI change.
+    internal bool Expired(long now)
+    {
+        started ??= now;
+        if (pausedAt.HasValue)
+        {
+            started += System.Math.Max(0, now - pausedAt.Value);
+            pausedAt = null;
+        }
+        return now - started.Value >= 30000;
+    }
+
+    internal bool ShouldRefresh(long now, ExitUiKind kind)
+    {
+        if (!started.HasValue || kind is not (ExitUiKind.Unknown or ExitUiKind.Incomplete) ||
+            probes >= 2 || now - started.Value < (probes == 0 ? 3000 : 12000)) return false;
+        probes++;
+        return true;
+    }
+
 
     internal bool ShouldLog(long now)
     {
@@ -30,7 +60,7 @@ internal sealed class CompletedDutyExitGuard
     {
         if (facts.Transitioning || facts.InCombat || !facts.InDuty)
         {
-            Pause();
+            Pause(now);
             return "等待脱战和副本状态稳定";
         }
         clearSince ??= now;

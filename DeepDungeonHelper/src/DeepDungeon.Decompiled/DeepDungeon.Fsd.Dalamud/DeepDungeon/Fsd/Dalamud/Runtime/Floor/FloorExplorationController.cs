@@ -114,6 +114,44 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private CombatActionEvidence? _combatActionEvidence;
 
+    private readonly CombatOutputWatch _outputWatch = new();
+    private FsdRotationProvider? _watchedProvider;
+    internal OutputRepair ObserveOutput(IBattleChara target, uint player, bool ready, DateTime now)
+    {
+        var nav = _navigation;
+        var id = target.GameObjectId;
+        var provider = _ctx.Configuration.Rotation.Provider;
+        if (_watchedProvider != provider)
+        {
+            _watchedProvider = provider;
+            _outputWatch.Reset();
+        }
+        ready = ready && nav != null && !nav.NeedsSafetyPlan && nav.AttackRegion.Holding &&
+            nav.AttackRegion.TargetId == id && !ForceMovementInteractionProtected &&
+            _coordRecoveryController?.ActionLocked == false &&
+            !EvadingZaghnal && !FixedPartyRuntimeBridge.BlocksFloorExploration;
+        if (!_outputWatch.SampleDue(id,target.CurrentHp,ready,now) || _combatActionEvidence?.LiveCaptureAvailable != true)
+            return OutputRepair.None;
+        var since = _outputWatch.Since(now);
+        var sample = _combatActionEvidence.ReadOutput(id,player,since);
+        var repair = _outputWatch.Decide(sample,now);
+        if (repair != OutputRepair.None)
+            RecordReplayEvent("combat-output-stalled",new {
+                floor=Floor,targetId=id,hp=target.CurrentHp,activeSeconds=_outputWatch.Seconds,
+                since, sample, repair=repair.ToString(), currentYOffset=CombatPositionNavigation.CurrentYOffset,
+                provider=_ctx.Configuration.Rotation.Provider.ToString(),native=_combatActionEvidence.Snapshot(since,id)
+            });
+        return repair;
+    }
+
+    internal bool RepositionForOutput(ulong id,Vector3 player)
+    {
+        if (_navigation == null || _navigation.NeedsSafetyPlan || EvadingZaghnal ||
+            _navigation.AttackRegion.TargetId != id || !_navigation.AttackRegion.Holding ||
+            _coordRecoveryController == null) return false;
+        return _coordRecoveryController.RequestOutputMove(_navigation,id,player,DateTime.UtcNow);
+    }
+
 	private readonly HashSet<string> _navFailureReported = new HashSet<string>();
 
 	private bool _coordTookOver;

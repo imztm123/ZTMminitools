@@ -78,7 +78,7 @@ internal sealed class CombatActionEvidence : IDisposable
 				{
 					continue;
 				}
-				if (call.TargetId != targetId && call.HardTargetId != targetId)
+				if (call.TargetId != targetId)
 				{
 					continue;
 				}
@@ -93,7 +93,7 @@ internal sealed class CombatActionEvidence : IDisposable
 			}
 			foreach (EffectReceipt effect in _effects)
 			{
-				if (effect.At >= since && effect.MainTargetId == targetId)
+				if (effect.At >= since && Hits(effect, targetId))
 				{
 					return false;
 				}
@@ -121,15 +121,12 @@ internal sealed class CombatActionEvidence : IDisposable
 				{
 					continue;
 				}
-				if (call.TargetId != targetId && call.HardTargetId != targetId)
+				if (call.TargetId != targetId)
 				{
 					continue;
 				}
-				if (requireSent)
-				{
-					if (!call.ClientResult || call.TargetId != targetId || call.NewSequence is not { } seq || seq == 0 ||
-						!(sent ??= new HashSet<ushort>()).Add(seq)) continue;
-				}
+                if (requireSent && (!call.ClientResult || call.NewSequence is null or 0)) continue;
+                if (call.NewSequence is { } seq && seq != 0 && !(sent ??= new HashSet<ushort>()).Add(seq)) continue;
 				calls++;
 				if (call.At < earliest)
 				{
@@ -142,8 +139,7 @@ internal sealed class CombatActionEvidence : IDisposable
 			}
 			foreach (EffectReceipt effect in _effects)
 			{
-				if (effect.At >= earliest && (effect.MainTargetId == targetId ||
-					(requireSent && effect.Targets != null && effect.Targets.Any(t => t.Id == targetId))))
+				if (effect.At >= earliest && Hits(effect, targetId))
 				{
 					return false;
 				}
@@ -152,7 +148,63 @@ internal sealed class CombatActionEvidence : IDisposable
 		}
 	}
 
-	internal object Snapshot(DateTime since)
+	private static bool Hits(in EffectReceipt effect, ulong target)
+    {
+        if (effect.MainTargetId == target) return true;
+        if (effect.Targets != null)
+            foreach (var t in effect.Targets) if (t.Id == target) return true;
+        return false;
+    }
+
+    // A hard target does not make a self cast an attack. Use authoritative,
+    // distinct action effects rather than counting queued and direct calls twice.
+    internal bool LiveCaptureAvailable => _host is { CapturesActionCalls:true, CapturesActionEffects:true };
+
+    internal OutputSample ReadOutput(ulong enemy, uint player, DateTime since)
+    {
+        if (player == 0 || enemy == 0 || enemy == player ||
+            (_host != null && (!_host.CapturesActionCalls || !_host.CapturesActionEffects))) return default;
+        lock (_sync)
+        {
+            if (since <= _lastDroppedCall || since <= _lastDroppedEffect) return default;
+            bool attempted = false, other = false;
+            foreach (var c in _calls)
+            {
+                if (c.At < since || c.Type != ActionType.Action || c.BlockedByMechanic) continue;
+                if (c.TargetId == enemy) attempted = true;
+                else if (c.TargetId != player && c.ClientResult && c.NewSequence is > 0) other = true;
+            }
+            int repeats = 0;
+            uint self = 0;
+            Span<uint> seen = stackalloc uint[EffectCapacity];
+            int count = 0;
+            DateTime first = default, last = default;
+            foreach (var e in _effects)
+            {
+                if (e.At < since || e.CasterEntityId != player || e.ActionType != (byte)ActionType.Action) continue;
+                if (Hits(e,enemy)) return new(true,attempted,true,false,0,0,0);
+                if (e.MainTargetId != player || e.ActionId == 0 ||
+                    e.Targets != null && e.Targets.Any(t=>t.Id!=player && t.Id!=0))
+                {
+                    other = true;
+                    continue;
+                }
+                if (e.GlobalSequence == 0 || seen[..count].Contains(e.GlobalSequence)) continue;
+                seen[count++]=e.GlobalSequence;
+                if (e.ActionId != self)
+                {
+                    self = e.ActionId;
+                    first = e.At;
+                    repeats = 0;
+                }
+                last = e.At;
+                repeats++;
+            }
+            return new(true,attempted,false,other,self,repeats,(last-first).TotalSeconds);
+        }
+    }
+
+    internal object Snapshot(DateTime since, ulong enemy = 0)
 	{
 		ActionCall[] calls;
 		EffectReceipt[] effects;
@@ -175,11 +227,11 @@ internal sealed class CombatActionEvidence : IDisposable
 			effectsTruncated = effectsTruncated,
 			calls = calls,
 			effects = effects,
-			lastActionCheckAtStall = CheckLastTargetedAction(calls)
+			lastActionCheckAtStall = CheckLastTargetedAction(calls,enemy)
 		};
 	}
 
-	private unsafe static object? CheckLastTargetedAction(ActionCall[] calls)
+	private unsafe static object? CheckLastTargetedAction(ActionCall[] calls, ulong enemy)
 	{
 		ActionManager* ptr = ActionManager.Instance();
 		if (ptr != null)
@@ -193,7 +245,7 @@ internal sealed class CombatActionEvidence : IDisposable
 					if (actionCall.Type == ActionType.Action && !actionCall.GroundTargeted && actionCall.ActionId != 0)
 					{
 						ulong targetId = actionCall.TargetId;
-						if (targetId != 0L && targetId != 3758096384u)
+						if (targetId != 0L && targetId != 3758096384u && (enemy==0 || targetId==enemy))
 						{
 							IGameObject gameObject = Service.GameObjects.SearchById(actionCall.TargetId);
 							if (gameObject != null && gameObject.Address != 0)

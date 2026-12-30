@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Dalamud.Game;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.SubKinds;
@@ -26,7 +27,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
 internal sealed class DungeonExitController(bool returnToEntrance, uint entranceNpcBaseId = 0u) : IDisposable
 {
-	private readonly record struct ExitUiObservation(ExitUiKind Kind, nint Address, string Revision, bool ConfirmDisabled = false, string? Prompt = null);
+	private readonly record struct ExitUiObservation(ExitUiKind Kind, nint Address, string Revision, bool ConfirmDisabled = false, string? Prompt = null, string Detail = "", uint ButtonNode = 0);
 
 	private const uint PtRestExitDataId = 2014757u;
 
@@ -52,15 +53,39 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 
 	private EntryDispatchGate _dispatch = new EntryDispatchGate();
 
-	private string _dutyPrompt = "";
+    private ExitWindowText _words = new();
+    private bool _handoff;
 
-	private string _resultTitle = "";
+    private string _status = "";
 
-	private string _resultExit = "";
-
-	private string _status = "";
-
-	private readonly HashSet<string> _restPrompts = new HashSet<string>(StringComparer.Ordinal);
+    private void ReadLabels(bool alternatives)
+    {
+        var words = new ExitWindowText();
+        void Load(ClientLanguage language)
+        {
+            try
+            {
+                var sheet = Service.DataManager.GetExcelSheet<Addon>(language);
+                string Row(uint id) => sheet.GetRowOrDefault(id)?.Text.ExtractText() ?? "";
+                words.Add(Row(2545), Row(10438), Row(10444));
+            }
+            catch (Exception ex)
+            {
+                _context?.RecordDiagnostic?.Invoke("exit-label-unavailable", new { language, error = ex.GetType().Name });
+            }
+        }
+        var current = Service.DataManager.Language;
+        Load(current);
+        if (alternatives && current is ClientLanguage.English or ClientLanguage.Japanese or ClientLanguage.French or ClientLanguage.German)
+        {
+            foreach (var language in new[] { ClientLanguage.English, ClientLanguage.Japanese, ClientLanguage.French, ClientLanguage.German })
+                if (language != current) Load(language);
+        }
+        var warps = Service.DataManager.GetExcelSheet<Warp>();
+        foreach (uint id in RestWarpRowIds)
+            words.AddRest(warps.GetRowOrDefault(id)?.Question.ExtractText());
+        _words = words;
+    }
 
 	private CompletedDutyExitGuard _guard = new();
 
@@ -81,27 +106,15 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		_nextRead = 0L;
 		_lastRequest = long.MinValue;
 		Outcome = ExitOutcome.Pending;
-		_dutyPrompt = PtEntryText.Normalize(Service.DataManager.GetExcelSheet<Addon>().GetRow(2545u).Text.ExtractText());
-		_restPrompts.Clear();
-		ExcelSheet<Warp> excelSheet = Service.DataManager.GetExcelSheet<Warp>();
-		uint[] restWarpRowIds = RestWarpRowIds;
-		foreach (uint rowId in restWarpRowIds)
-		{
-			string text = PtEntryText.Normalize(excelSheet.GetRow(rowId).Question.ExtractText());
-			if (text.Length > 0)
-			{
-				_restPrompts.Add(text);
-			}
-		}
-		_resultTitle = PtEntryText.Normalize(Service.DataManager.GetExcelSheet<Addon>().GetRow(10438u).Text.ExtractText());
-		_resultExit = PtEntryText.Normalize(Service.DataManager.GetExcelSheet<Addon>().GetRow(10444u).Text.ExtractText());
+        _handoff = false;
+        ReadLabels(false);
 		SetStatus("等待目前副本与出口 UI。");
 	}
 
 	public unsafe ExitOutcome Update()
 	{
 		RunContext context = _context;
-		if (context == null || Outcome == ExitOutcome.Completed)
+		if (context == null || _handoff || Outcome == ExitOutcome.Completed)
 		{
 			_approach.Reset();
 			return Outcome;
@@ -109,7 +122,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		if (DutyState.IsClientTransitioning || context.Duty.IsTransitioning || context.Duty.StateReadFailed)
 		{
 			_approach.Reset();
-			_guard.Pause();
+			_guard.Pause(Environment.TickCount64);
 			_navigation?.Cancel();
 			SetStatus("等待退本过图完成。");
 			return Outcome;
@@ -141,6 +154,31 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 			&& !context.DutyFailureObserved && context.Duty.IsBossFloor && !context.TerminalRoomObserved;
 		if (guarded)
 		{
+            if (!facts.InCombat && _guard.Expired(tickCount))
+            {
+                _handoff = true;
+                _navigation?.Cancel();
+                _approach.Reset();
+                context.StatusLine = L10n.Text("已通关，但 30 秒内未能确认退本。请手动退出并检查存档，已停止自动操作。",
+                    "Set cleared. Exit not confirmed after 30 seconds. Automation stopped. Leave manually and check your save.");
+                context.StatusIsError = true;
+                context.RecordDiagnostic?.Invoke("exit-manual-required", new {
+                    floor = context.Duty.Floor, ui = facts.Ui.ToString(), exitUiObservation.Detail,
+                    language = Service.DataManager.Language.ToString(),
+                    requests = _guard.Count(ExitAction.RequestDutyExit), confirmations = _guard.Count(ExitAction.ConfirmDutyExit),
+                    results = _guard.Count(ExitAction.LeaveResult), pending = _dispatch.Pending?.Action
+                });
+                Service.Chat.Print("[DDH] " + context.StatusLine);
+                return Outcome;
+            }
+            if (facts.Ui is ExitUiKind.Unknown or ExitUiKind.Incomplete)
+                _dispatch.Observe(revision, tickCount, preservePending: true);
+            if (!facts.InCombat && _guard.ShouldRefresh(tickCount, facts.Ui))
+            {
+                ReadLabels(true);
+                context.RecordDiagnostic?.Invoke("exit-reprobe",new {floor=context.Duty.Floor, ui=facts.Ui.ToString(), exitUiObservation.Detail});
+                return Outcome;
+            }
 			string reason = _guard.WaitReason(facts, exitAction, tickCount);
 			if (reason.Length > 0)
 			{
@@ -151,7 +189,10 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 					context.RecordDiagnostic?.Invoke("exit-wait", new
 					{
 						floor = context.Duty.Floor, reason, ui = facts.Ui.ToString(), facts.InCombat,
-						action = text2, attempts = _guard.Count(exitAction), pending = _dispatch.Pending?.Action
+						action = text2, attempts = _guard.Count(exitAction), pending = _dispatch.Pending?.Action,
+                        language = Service.DataManager.Language.ToString(), exitUiObservation.Detail,
+                        requests = _guard.Count(ExitAction.RequestDutyExit), confirmations = _guard.Count(ExitAction.ConfirmDutyExit),
+                        results = _guard.Count(ExitAction.LeaveResult)
 					});
 				}
 				return Outcome;
@@ -248,7 +289,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		_approach.Reset();
 		_navigation?.Cancel();
 		ExitUiObservation exitUiObservation2 = ReadUi(context.Duty.IsInDuty);
-		if (exitUiObservation2.Revision != exitUiObservation.Revision || exitUiObservation2.Kind != exitUiObservation.Kind || exitUiObservation2.ConfirmDisabled)
+		if (exitUiObservation2.Revision != exitUiObservation.Revision || exitUiObservation2.Kind != exitUiObservation.Kind || exitUiObservation2.ConfirmDisabled ||
+            exitUiObservation2.Address != exitUiObservation.Address || exitUiObservation2.ButtonNode != exitUiObservation.ButtonNode)
 		{
 			return Outcome;
 		}
@@ -256,7 +298,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		{
 			if (Service.Condition[ConditionFlag.InCombat] || DutyState.IsClientTransitioning || context.Duty.IsTransitioning)
 			{
-				_guard.Pause();
+				_guard.Pause(Environment.TickCount64);
 				return Outcome;
 			}
 			_guard.Attempted(exitAction, tickCount);
@@ -267,7 +309,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 		case ExitAction.LeaveResult:
 		{
 			AtkUnitBase* address = (AtkUnitBase*)exitUiObservation2.Address;
-			AtkResNode* ptr2 = address->UldManager.SearchNodeById(25u);
+            if (exitUiObservation2.ButtonNode == 0) break;
+			AtkResNode* ptr2 = address->UldManager.SearchNodeById(exitUiObservation2.ButtonNode);
 			if (ptr2 == null)
 			{
 				break;
@@ -327,27 +370,23 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 
 	private unsafe ExitUiObservation ReadUi(bool inDuty)
 	{
-		if (DeepDungeonUi.TryGetAddon("SelectYesno", out var addon))
+		if (DeepDungeonUi.TryGetVisibleAddon("SelectYesno", out var addon))
 		{
 			string text = $"SelectYesno:{addon->Id}:{(nint)addon:X}";
-			if (!addon->IsAddonAndNodesReady() || !DeepDungeonUi.TryGetConfirmationPromptText(addon, out string prompt, out string _))
+			if (!addon->IsAddonAndNodesReady() || !DeepDungeonUi.TryGetConfirmationPromptText(addon, out string prompt, out string _, plainText: true))
 			{
-				return new ExitUiObservation(ExitUiKind.Incomplete, (nint)addon, text);
+				return new ExitUiObservation(ExitUiKind.Incomplete, (nint)addon, text, Detail: "SelectYesno:loading");
 			}
-			string text2 = PtEntryText.Normalize(prompt);
-			AtkComponentButton* yesButton = ((AddonSelectYesno*)addon)->YesButton;
-			ExitUiKind exitUiKind;
-			if (text2.Length > 0 && text2 == _dutyPrompt)
-			{
-				exitUiKind = ExitUiKind.DutyConfirmation;
-			}
-			else
-			{
-				exitUiKind = ((text2.Length > 0 && _restPrompts.Contains(text2)) ? ExitUiKind.RestConfirmation : ExitUiKind.Unknown);
-			}
-			bool flag = yesButton != null && !yesButton->IsEnabled && exitUiKind != ExitUiKind.Unknown;
-			return new ExitUiObservation(((yesButton == null) | flag) ? ExitUiKind.Incomplete : exitUiKind, (nint)addon, text + ":" + text2, flag, text2);
-		}
+            string text2 = ExitWindowText.Clean(prompt);
+            AtkComponentButton* yesButton = ((AddonSelectYesno*)addon)->YesButton;
+            ExitUiKind kind = _words.Prompt(text2);
+            bool disabled = yesButton == null || !yesButton->IsEnabled ||
+                yesButton->OwnerNode == null || !yesButton->OwnerNode->IsVisible();
+            // Don't record unrelated confirmation text in diagnostic logs.
+            string detail = $"SelectYesno:{kind}:length={text2.Length}:disabled={disabled}";
+            return new ExitUiObservation(disabled ? ExitUiKind.Incomplete : kind, (nint)addon,
+                kind == ExitUiKind.Unknown ? text + ":unknown" : text + ":" + text2, disabled, text2, detail);
+        }
 		if (!inDuty)
 		{
 			string[] blockingWindows = BlockingWindows;
@@ -359,29 +398,66 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 				}
 			}
 		}
-		if (DeepDungeonUi.TryGetAddon("DeepDungeonResult", out var addon3))
+		if (DeepDungeonUi.TryGetVisibleAddon("DeepDungeonResult", out var addon3))
 		{
 			string text4 = $"DeepDungeonResult:{addon3->Id}:{(nint)addon3:X}";
 			if (!addon3->IsAddonAndNodesReady())
 			{
-				return new ExitUiObservation(ExitUiKind.Incomplete, (nint)addon3, text4);
+				return new ExitUiObservation(ExitUiKind.Incomplete, (nint)addon3, text4, Detail: "DeepDungeonResult:loading");
 			}
-			AtkResNode* ptr = addon3->UldManager.SearchNodeById(2u);
-			AtkTextNode* ptr2 = ((ptr == null) ? null : ptr->GetAsAtkTextNode());
-			AtkResNode* ptr3 = addon3->UldManager.SearchNodeById(25u);
-			AtkComponentButton* ptr4 = ((ptr3 == null) ? null : ptr3->GetAsAtkComponentButton());
-			if (ptr2 == null || ptr4 == null || ptr4->ButtonTextNode == null)
-			{
-				return new ExitUiObservation(ExitUiKind.Incomplete, (nint)addon3, text4);
-			}
-			string text5 = PtEntryText.Normalize(ptr2->NodeText.ExtractText());
-			string text6 = PtEntryText.Normalize(ptr4->ButtonTextNode->NodeText.ExtractText());
-			bool flag2 = _resultTitle.Length > 0 && text5 == _resultTitle && text6 == _resultExit;
-			bool flag3 = flag2 && !ptr4->IsEnabled;
-			return new ExitUiObservation(flag3 ? ExitUiKind.Incomplete : (flag2 ? ExitUiKind.Result : ExitUiKind.Unknown), (nint)addon3, text4 + ":" + text5 + ":" + text6, flag3, text6);
-		}
+            return ReadResult(addon3, text4);
+        }
 		return new ExitUiObservation(ExitUiKind.None, 0, "none");
 	}
+
+    private unsafe ExitUiObservation ReadResult(AtkUnitBase* addon, string revision)
+    {
+        var titleNode = addon->UldManager.SearchNodeById(2);
+        var titleText = titleNode == null ? null : titleNode->GetAsAtkTextNode();
+        string title = titleText == null ? "" : ExitWindowText.Clean(titleText->NodeText.ExtractText());
+        var node = addon->UldManager.SearchNodeById(25);
+        var button = node == null ? null : node->GetAsAtkComponentButton();
+        string label = button == null || button->ButtonTextNode == null ? "" :
+            ExitWindowText.Clean(button->ButtonTextNode->NodeText.ExtractText());
+        bool standard = _words.Result(title,label);
+        if (!standard)
+        {
+            // Only consider visible nodes of DeepDungeonResult, never another addon.
+            // Require one recognized title AND one matching enabled exit button.
+            int count = addon->UldManager.NodeListCount;
+            var nodes = addon->UldManager.NodeList;
+            if (nodes == null || count is <= 0 or > 512)
+                return new(ExitUiKind.Incomplete, (nint)addon, revision, Detail:"DeepDungeonResult:layout");
+            int titles = 0, buttons = 0;
+            for (int i=0; i<count; i++)
+            {
+                var n=nodes[i];
+                if (n == null || !n->IsVisible()) continue;
+                if (n->Type == NodeType.Text)
+                {
+                    var value = ExitWindowText.Clean(((AtkTextNode*)n)->NodeText.ExtractText());
+                    if (_words.HasTitle(value)) { title=value; titles++; }
+                }
+                else if ((ushort)n->Type >= 1000)
+                {
+                    var candidate = n->GetAsAtkComponentButton();
+                    if (candidate == null || candidate->ButtonTextNode == null) continue;
+                    var value = ExitWindowText.Clean(candidate->ButtonTextNode->NodeText.ExtractText());
+                    if (!_words.HasButton(value)) continue;
+                    label=value; node=n; button=candidate; buttons++;
+                }
+            }
+            if (!_words.UniqueResult(title,label,titles,buttons))
+                return new(ExitUiKind.Unknown, (nint)addon, revision,
+                    Detail:$"DeepDungeonResult:titles={titles}:buttons={buttons}:lengths={title.Length},{label.Length}");
+        }
+        bool disabled = node == null || node->NodeId == 0 || !node->IsVisible() || button == null ||
+            !button->IsEnabled || addon->UldManager.SearchNodeById(node->NodeId) != node;
+        uint id = node == null ? 0 : node->NodeId;
+        return new(disabled ? ExitUiKind.Incomplete : ExitUiKind.Result, (nint)addon,
+            $"{revision}:{title}:{label}:{id}", disabled, label,
+            $"DeepDungeonResult:standard={standard}:disabled={disabled}:node={id}",id);
+    }
 
 	private static IGameObject? FindResultExit(RunContext context)
 	{

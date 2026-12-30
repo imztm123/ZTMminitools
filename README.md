@@ -24,11 +24,12 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.3.10
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.3.10.zip)
-- [国际服英文客户端版 v1.0.4.1](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- 国服当前版本为 v1.0.4.1
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.4.1.zip)
+- [国际服英文客户端版 v1.0.4.2](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
 - 两版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-30
+- **1.0.4.1 国服更新** 修复四宫组队登顶、挖宝和固定队练级卡在入口集合的问题，入场前重新核对全员位置。改进首领通关退本窗口识别，超时提醒接管。修正灵极魂等自身技能被误判为攻击，增加战斗中输出停滞恢复。 [更新说明](DeepDungeonHelper/README.md#1041-更新)
 - **1.0.3.10 国服更新** 修复死宫 200 层及天宫、U 宫、妖宫 100 层领奖时，已开启的移动加速和自动冲刺未生效的问题。领奖层高度偏移仍保持关闭。 [更新说明](DeepDungeonHelper/README.md#10310-更新)
 - **1.0.3.9 国服更新** 新增四宫自动前往入口、组队集合与首次出行提示，支持常规导航和可选快速传送。优化骑乘飞行、摩杜纳接驳和正统优雷卡 100 层神典石导航，恢复四宫终局层加速及自动冲刺。 [更新说明](DeepDungeonHelper/README.md#1039-更新)
 - **1.0.3.8 国服更新** 修复深宫外高度偏移、满仓反复开银箱及旧配置导入失败导致的启动问题。优化四宫视线技能和高层避障。单人自动新档确认超时并核对归属后可按原规则重试。正统大漩涡的自定义规则可设置仇恨怪数量和使用间隔。 [更新说明](DeepDungeonHelper/README.md#1038-更新)

@@ -129,10 +129,13 @@ internal sealed class EntranceRouteState
         return EntranceStep.Navigate;
     }
 
+    // Revoke arrival evidence without restarting travel or cancelling an owned NPC dialogue.
+    internal void InvalidateArrival() => _arrival=_allHere=null;
+
     internal void Recheck()
     {
         HandedOff=false;
-        _arrival=_allHere=null;
+        InvalidateArrival();
     }
 
     private EntranceStep Fail(){Failed=true;return EntranceStep.Failed;}

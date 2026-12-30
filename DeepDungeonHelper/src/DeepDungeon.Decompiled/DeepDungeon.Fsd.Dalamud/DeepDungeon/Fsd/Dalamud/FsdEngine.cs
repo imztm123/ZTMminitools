@@ -2227,7 +2227,7 @@ internal partial class FsdEngine : IDisposable
 		if (coordinated)
 		{
 			if (!TeamRoster.TryRead(farmingMode2, fixedParty.Role, out team, out error,
-                allowUnloadedJobs:_configuration.AutoTravelToEntrance && !_currentInDeepDungeon)) return false;
+                allowUnloadedJobs:!_currentInDeepDungeon)) return false;
 			if (fsdStartRequest2?.ResumeSlot != null || fsdStartRequest2?.DiagnosticStartFloor != null || saveUse2 != SaveUse.Create)
 			{
 				error = L10n.Text("组队模式请从副本外统一开始或使用暂停续跑。", "Start together outside the duty or resume a paused run.");
@@ -3657,6 +3657,10 @@ internal partial class FsdEngine : IDisposable
 		long valueOrDefault = (_ddHost?.Context?.CombatPreparationSequence).GetValueOrDefault();
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
 		rotationControl.UpdateWithGaze(isRunActive, mode, in currentDeepDungeonState, inCombat, rotation, suppressOutput, valueOrDefault, localPlayer != null && !localPlayer.IsDead && !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51], gazePause);
+        if (afterHost && isRunActive && _ddHost?.Context is { } activeContext)
+            activeContext.CombatAssist.ApplyOutputRecovery(activeContext,rotationControl,currentDeepDungeonState,
+                !flag || suppressOutput || gazePause || _ddHost.IsLeavingDuty ||
+                _ddHost.FloorController.ForceMovementInteractionProtected);
         if (afterHost && gazePause && isRunActive) mechanic?.ObserveGazeAfterControls();
 		if (IsRunActive)
 		{

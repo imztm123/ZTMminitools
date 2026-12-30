@@ -4,6 +4,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.Encounter;
 using DeepDungeon.Fsd.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
@@ -22,6 +23,60 @@ internal sealed class CombatAssistPolicy
 
 	private CombatTargetChoice _decision;
     private readonly BossStartWatch _startWatch = new();
+
+    private (ulong Id, uint Hp, DateTime Frame, OutputRepair Repair) _outputRequest;
+
+    internal void ApplyOutputRecovery(RunContext ctx, FsdRotationController rotation, in DeepDungeonStateSnapshot state, bool blocked)
+    {
+        var request = _outputRequest;
+        _outputRequest = default;
+        if (request.Id == 0 || blocked || request.Frame != Service.Framework.LastUpdateUTC ||
+            request.Id != SelectedId || ctx.StatusIsError || ctx.DutyCompletionObserved || ctx.DutyFailureObserved ||
+            ctx.Duty.DungeonId != state.DungeonId || ctx.Duty.Floor != state.Floor || ctx.Duty.IsTransitioning ||
+            MechanicExecutionState.MovementBlocked || Service.Condition[ConditionFlag.Casting] ||
+            Service.LocalPlayer is not { IsDead:false, IsCasting:false } ||
+            Service.TargetManager.Target is not IBattleChara { IsDead:false, IsTargetable:true } target ||
+            target.GameObjectId != request.Id || target.CurrentHp != request.Hp) return;
+        // The same live target must still own the current frame. Never clear it
+        // or pick a nearby unengaged enemy during recovery.
+        Service.TargetManager.Target = target;
+        if (Service.TargetManager.Target?.GameObjectId != request.Id) return;
+        bool accepted = rotation.RecoverStalled(state,ctx.Configuration.Rotation.Provider,
+            request.Repair == OutputRepair.Restart,blocked);
+        ctx.RecordDiagnostic?.Invoke("combat-output-retry", new {
+            floor=state.Floor, targetId=request.Id, repair=request.Repair.ToString(),accepted });
+    }
+
+    private void CheckOutput(RunContext ctx, FloorExplorationController floor, IPlayerCharacter player,
+        IBattleChara target, bool hold, CombatReach reach)
+    {
+        bool ready = !hold && !ctx.DutyCompletionObserved && !ctx.DutyFailureObserved &&
+            !ctx.Duty.IsTransitioning && !ctx.Duty.StateReadFailed && !ctx.StatusIsError &&
+            !MechanicExecutionState.ActionsBlocked && !MechanicExecutionState.MovementBlocked &&
+            ctx.Encounters is not EncounterMechanicHost { GazeTurn: not null } &&
+            ctx.Encounters is not EncounterMechanicHost { WaitingForSerenity: true } &&
+            !player.IsCasting && !Service.Condition[ConditionFlag.Casting] &&
+            Service.Condition[ConditionFlag.InCombat] && CombatTargetingHelpers.IsFighting(target) &&
+            target.IsTargetable && !target.IsDead && target.CurrentHp > 0 && reach.Adjusted <= reach.Range &&
+            Service.TargetManager.Target?.GameObjectId == target.GameObjectId;
+        var repair = floor.ObserveOutput(target,player.EntityId,ready,DateTime.UtcNow);
+        if (repair == OutputRepair.None) return;
+        foreach (var effect in player.StatusList)
+            if (CombatPositionRecoveryController.IsTemporaryActionLock(effect.StatusId,effect.RemainingTime)) return;
+        if (repair == OutputRepair.Alert)
+        {
+            Service.Chat.Print(L10n.Text($"[深宫引路人] 第 {ctx.Duty.Floor} 层持续没有对敌输出，请检查循环并手动接管。",
+                $"[DDH] No enemy attacks on floor {ctx.Duty.Floor}. Check your rotation and take over."));
+            return;
+        }
+        if (repair == OutputRepair.Reposition)
+        {
+            bool requested = reach.Range >= 15 && floor.RepositionForOutput(target.GameObjectId,player.Position);
+            ctx.RecordDiagnostic?.Invoke("combat-output-reposition",new {floor=ctx.Duty.Floor, targetId=target.GameObjectId, requested});
+            return;
+        }
+        _outputRequest = (target.GameObjectId,target.CurrentHp,Service.Framework.LastUpdateUTC,repair);
+    }
     private (ulong Id, CombatReach Reach, DateTime Frame) _readyBoss;
 
     internal void CheckBossStart(RunContext ctx, bool blocked, Func<FsdRotationProvider,FsdRotationState> read)
@@ -309,6 +364,8 @@ internal sealed class CombatAssistPolicy
                 bool hold = decision.HoldFire || hints?.HoldFire == true || hints?.ForceCancelCast == true ||
                     (hints?.Mode == BossMod.AIHints.SpecialMode.Pyretic && hints.ModeActive(DateTime.UtcNow));
                 var reach = CombatReach.Measure(localPlayer.Position, target.Position, target.HitboxRadius, engageRange);
+                if (!isBossFloor && !evadeOnly && floor != null && flag)
+                    CheckOutput(context,floor,localPlayer,target,hold,reach);
                 if (reach.CanPrepare(flag, passageOpen && (isBossFloor || decision.Source != "summit-support"),
                         hold, MechanicExecutionState.ActionsBlocked, isBossFloor && snapshot?.BossDead == true,
                         target.IsTargetable && !target.IsDead && target.CurrentHp > 0 &&
