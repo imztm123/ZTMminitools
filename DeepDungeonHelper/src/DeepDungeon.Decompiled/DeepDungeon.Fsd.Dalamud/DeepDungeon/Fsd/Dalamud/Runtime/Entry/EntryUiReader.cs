@@ -20,6 +20,15 @@ internal static class EntryUiReader
 {
 	private static readonly string[] Priority = new string[7] { "SelectYesno", "ContentsFinderConfirm", "SelectString", "Talk", "EventTalk", "DeepDungeonSaveData", "DeepDungeonMenu" };
 
+    // Even a partially loaded addon is evidence to stop an approach.
+    internal static unsafe bool HasWindowOrQueue()
+    {
+        if (QueuePending(ContentsFinder.Instance()) || DeepDungeonUi.IsAddonVisible("ContextIconMenu")) return true;
+        foreach (var name in Priority)
+            if (TryGetActiveAddon(name, out _)) return true;
+        return false;
+    }
+
 	internal unsafe static bool QueuePending(ContentsFinder* finder)
 	{
 		bool flag = Service.Condition[ConditionFlag.WaitingForDuty] || Service.Condition[ConditionFlag.WaitingForDutyFinder];

@@ -340,4 +340,76 @@ public sealed class EntranceNavigationTests
         Assert.False(Match(text,zone:153));
         Assert.False(Match(text,offset:9));
     }
+
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    [InlineData(3u)]
+    [InlineData(4u)]
+    public void Last_step_in_the_arrival_gap_uses_the_mesh_and_stops_for_the_real_npc(uint area)
+    {
+        Assert.True(EntranceRoute.TryGet(area, out var r));
+        var state = new EntranceRouteState();
+        var player = r.Origin + Vector3.UnitX * 5.45f;
+        EntranceStep Step(long t) => state.Next(_time = t, r, r.Zone, true, false,
+            false, false, false, player, r.Origin, false, false);
+        Step(0);
+        Assert.Equal(EntranceStep.Navigate, Step(1200));
+        Assert.Equal(EntrancePath.Walking, _nav.Tick(_time, r, player, r.Origin, r.Facing));
+        Assert.True(EntranceRoute.AtInteractionDistance(_primary.Goal, r.Origin));
+        player -= Vector3.UnitX * 0.2f;
+        Assert.Equal(EntranceStep.Verify, Step(1350));
+        _nav.Cancel();
+        Assert.Equal(EntranceStep.Ready, Step(1750));
+        Assert.Equal(1, _primary.Starts);
+        Assert.Equal(1, _primary.Stops);
+        Assert.False(_primary.Flew);
+        Assert.Equal(0, _direct.Starts);
+    }
+
+    [Theory]
+    [InlineData("closer")]
+    [InlineData("regroup")]
+    [InlineData("target-changed")]
+    [InlineData("timeout")]
+    public void Unanswered_entry_gets_one_bounded_ground_approach(string end)
+    {
+        var r = _eo;
+        var retry = new EntranceNpcRetry();
+        var p = r.Origin + Vector3.UnitX * 5f;
+        retry.Sent(12, 0);
+        retry.Sent(12, 1000);
+        Assert.True(retry.Begin(12, 2000, 5, true));
+        Assert.Null(retry.Advance(_time=2000, 12, p, r.Origin, r.Facing, r, _nav, true));
+        Assert.Equal(1, _primary.Starts);
+        Assert.False(_primary.Flew);
+        Assert.Equal(0, _direct.Starts);
+        if (end=="closer") p -= Vector3.UnitX;
+        _time = end=="timeout" ? 7000 : 2100;
+        Assert.Equal(end, retry.Advance(_time, end=="target-changed" ? 13u : 12u, p,
+            r.Origin, r.Facing, r, _nav, end!="regroup"));
+        _nav.Cancel();
+        retry.Finish();
+        Assert.Equal(1, _primary.Stops);
+        Assert.Equal(0, _secondary.Starts);
+        Assert.Equal(0, _direct.Starts);
+    }
+
+    [Fact]
+    public void Missing_mesh_expires_without_flight_direct_movement_or_rearming()
+    {
+        var retry = new EntranceNpcRetry();
+        var p = _eo.Origin + Vector3.UnitX*5;
+        _primary.Ready = _secondary.Ready = false;
+        retry.Sent(11, 0);
+        retry.Sent(11, 1000);
+        Assert.True(retry.Begin(11, 2000, 5, true));
+        for (_time=2000; _time<7000; _time+=100)
+            Assert.Null(retry.Advance(_time,11,p,_eo.Origin,_eo.Facing,_eo,_nav,true));
+        Assert.Equal("timeout",retry.Advance(_time,11,p,_eo.Origin,_eo.Facing,_eo,_nav,true));
+        Assert.Equal(0,_direct.Starts+_primary.Starts+_secondary.Starts);
+        _nav.Cancel();
+        retry.Finish();
+        Assert.False(retry.Begin(11,8000,5,true));
+    }
 }

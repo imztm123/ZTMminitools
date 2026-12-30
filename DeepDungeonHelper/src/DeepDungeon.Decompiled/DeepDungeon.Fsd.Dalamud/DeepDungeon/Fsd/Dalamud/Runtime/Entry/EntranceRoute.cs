@@ -42,6 +42,12 @@ internal readonly record struct EntranceRoute(uint Area, uint Zone, uint Crystal
         MathF.Abs(player.Y-npc.Y)<=2.5f &&
         Vector3.DistanceSquared(player,npc)<=NpcInteractionGuard.MaxInteractDistance*NpcInteractionGuard.MaxInteractDistance;
 
+    // Only the local interactor needs the stopping margin. Peers, existing
+    // menus and entrance-specific transfers keep the original presence range.
+    internal static bool AtInteractionDistance(Vector3 player, Vector3 npc) =>
+        MathF.Abs(player.Y - npc.Y) <= 2.5f &&
+        NpcInteractionGuard.InteractionRange.HasArrived(player, npc);
+
     internal static bool MemberPresent(uint requiredZone, uint zone, bool visible, bool alive, Vector3 position, Vector3 npc) =>
         zone==requiredZone && visible && alive && Near(position,npc);
 }
@@ -68,7 +74,7 @@ internal sealed class EntranceRouteState
 
     internal EntranceStep Next(long now, in EntranceRoute route, uint zone, bool enabled,
         bool loading, bool blocked, bool mounted, bool inAir, Vector3 position,
-        Vector3? npc, bool waitForParty, bool partyHere)
+        Vector3? npc, bool waitForParty, bool partyHere, bool interacts = true)
     {
         if(Failed)return EntranceStep.Failed;
         if(loading || zone==0 || !float.IsFinite(position.LengthSquared()))
@@ -95,7 +101,9 @@ internal sealed class EntranceRouteState
         }
         _stableZone??=now;
         var target=npc??route.Origin;
-        if(npc.HasValue && EntranceRoute.Near(position,target) && !mounted && !inAir)
+        bool localArrival = enabled && interacts && !HandedOff
+            ? EntranceRoute.AtInteractionDistance(position, target) : EntranceRoute.Near(position, target);
+        if(npc.HasValue && localArrival && !mounted && !inAir)
         {
             _arrival??=now;
             if(now-_arrival.Value<400)return EntranceStep.Verify;

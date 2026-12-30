@@ -57,6 +57,7 @@ internal sealed class DungeonEntryController : IDisposable
 	private long _nextReadAt;
 
 	private long _lastNativeRequestAt = long.MinValue;
+    private long _nextNpcTrace;
 
 	private long _panelsAbsentSince;
 
@@ -159,6 +160,17 @@ internal sealed class DungeonEntryController : IDisposable
 			return Result;
 		}
 		EntryUiObservation entryUiObservation = EntryUiReader.Read(_text, SourceFloor);
+        bool retryEligible = EntranceNpcRetry.Eligible(entryUiObservation.Kind, entryUiObservation.QueuePending,
+            _verifyOnly, _bound.HasValue, _expectList || _saveSelectionSent, _dispatch.Pending.HasValue);
+        if (!retryEligible && context.Entrance.NpcRetry.Attempts > 0)
+        {
+            context.RecordDiagnostic?.Invoke("entrance-interaction", new {
+                area = _dungeon.DutyDungeonId, floor = SourceFloor, stage = "ui-observed",
+                ui = entryUiObservation.Kind.ToString(), queued = entryUiObservation.QueuePending,
+                attempts = context.Entrance.NpcRetry.Attempts
+            });
+            context.Entrance.NpcRetry.ClearAttempts();
+        }
         if (SaveEventCompat.Strict)
         {
             var actor=CreatedSaveProof.Current();
@@ -368,7 +380,7 @@ internal sealed class DungeonEntryController : IDisposable
 			{
 				return Result;
 			}
-			ApproachNpc(tickCount);
+			ApproachNpc(tickCount, retryEligible);
 			return Result;
 		}
 		_approach.Reset();
@@ -513,15 +525,19 @@ internal sealed class DungeonEntryController : IDisposable
 		return false;
 	}
 
-	private void ApproachNpc(long now)
+	private void ApproachNpc(long now, bool retryEligible)
 	{
 		IGameObject gameObject = NpcInteractionGuard.FindByBaseId(_dungeon.NpcDataId);
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
+        var entrance = _context!.Entrance;
+        var retry = entrance.NpcRetry;
         if (!_verifyOnly && (gameObject == null || localPlayer == null ||
-            !NpcInteractionGuard.InteractionRange.HasArrived(localPlayer.Position,gameObject.Position)) &&
-            _context?.Entrance.RecheckApproach()==true)
+            !EntranceRoute.AtInteractionDistance(localPlayer.Position,gameObject.Position)) &&
+            entrance.RecheckApproach())
         {
             _approach.Reset();
+            TraceNpc(now, "recheck", gameObject == null || localPlayer == null ? null :
+                NpcInteractionGuard.InteractionRange.Distance(localPlayer.Position, gameObject.Position), false, 0);
             SetStatus(L10n.Text("重新确认入口位置","Checking the entrance again"));
             return;
         }
@@ -575,16 +591,38 @@ internal sealed class DungeonEntryController : IDisposable
 			}
 			return;
 		}
-		bool flag = NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, "PT entry", out string status);
+		float distance = NpcInteractionGuard.InteractionRange.Distance(localPlayer.Position, gameObject.Position);
+        bool canWalk = retryEligible && entrance.CanWalkCloser && _context.Configuration.AutoTravelToEntrance;
+        if (retry.Begin(gameObject.GameObjectId, now, distance, canWalk))
+        {
+            TraceNpc(now, "walk-start", distance, false, retry.Attempts);
+            return;
+        }
+        bool flag = NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, "PT entry", out string status,
+            out ulong interacted, gameObject.GameObjectId);
 		_dispatch.RecordDispatch(now);
 		if (flag)
 		{
 			_lastNativeRequestAt = now;
+            if (canWalk) retry.Sent(interacted, now);
 		}
+        TraceNpc(now, "interact", distance, flag, retry.Attempts);
 		SetStatus(status);
 	}
 
-	// Guidance only. A matching floor never proves that this run owns a save.
+	private void TraceNpc(long now, string stage, float? distance, bool sent, int attempts)
+    {
+        if (now < _nextNpcTrace && stage != "walk-start" && !(sent && attempts == 2)) return;
+        if (distance is { } meters && !float.IsFinite(meters)) distance = null;
+        _nextNpcTrace = now + 5000;
+        _context?.RecordDiagnostic?.Invoke("entrance-interaction", new {
+            area = _dungeon.DutyDungeonId, floor = SourceFloor, stage, distance, sent, attempts,
+            arrival = NpcInteractionGuard.InteractionRange.StoppingRadius,
+            interaction = NpcInteractionGuard.MaxInteractDistance
+        });
+    }
+
+    // Guidance only. A matching floor never proves that this run owns a save.
 	internal static string NoFreeSlotReason(FarmingPlan plan, int requestedFloor, IReadOnlyList<SaveSlotSnapshot> slots)
 	{
 		if (plan is { Mode: FarmingMode.DeepProgression, IsTeam: false, EmergencyTakeover: false })

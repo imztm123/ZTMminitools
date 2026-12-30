@@ -20,6 +20,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 internal sealed class EntranceTravel : IDisposable
 {
     private EntranceRouteState _state=new();
+    internal EntranceNpcRetry NpcRetry { get; private set; } = new();
+    internal bool CanWalkCloser => _enabled && !_skip && Ready && _state.HandedOff && !_disposed;
     private PreparedEntranceCleanup _preparedCleanup=new();
     private string? _blockReason;
     private int _entryFloor;
@@ -41,7 +43,7 @@ internal sealed class EntranceTravel : IDisposable
     internal void Commenced() => _commencedUntil=Environment.TickCount64+60000;
     private bool _queueObserved;
     internal bool KeepHandshake => _state.HandedOff &&
-        (_queueObserved && _last==EntranceStep.Load || Environment.TickCount64<_commencedUntil);
+        (NpcRetry.Walking || _queueObserved && _last==EntranceStep.Load || Environment.TickCount64<_commencedUntil);
     private long _started, _nextRead, _nextPartyCheck, _missingSince;
     private EntranceStep? _last;
     private string? _roster;
@@ -98,6 +100,7 @@ internal sealed class EntranceTravel : IDisposable
         _entryFloor=session.NextFloor;
         _origin=TeamLobbyStatus.Source(session);
         _state=new();
+        NpcRetry=new();
         _preparedCleanup=new();
         _blockReason=null;
         _verifiedNpc=null;
@@ -125,6 +128,7 @@ internal sealed class EntranceTravel : IDisposable
     internal bool RecheckApproach()
     {
         if(_skip || _disposed || !_enabled || !_state.HandedOff)return false;
+        NpcRetry.ClearAttempts();
         _state.Recheck();
         _flight=new();
         _flightProbeAt=0;
@@ -150,7 +154,12 @@ internal sealed class EntranceTravel : IDisposable
 
     internal bool Update(RunContext ctx,FarmingPlan plan)
     {
-        if(_disposed || ctx.Token.IsCancellationRequested || ctx.StatusIsError)return false;
+        if(_disposed || ctx.Token.IsCancellationRequested || ctx.StatusIsError)
+        {
+            if (NpcRetry.Walking) { Release(); NpcRetry.Finish(); }
+            return false;
+        }
+        if (NpcRetry.Walking && WalkCloser(ctx, plan)) return false;
         if(_skip || ctx.Duty.IsInDuty || Ready && !plan.FixedParty.Enabled)
         {
             Release();
@@ -292,7 +301,8 @@ internal sealed class EntranceTravel : IDisposable
                 // every frame would cancel the very flight we just requested.
                 if(_flightNavigationMode && _flightNavigationDecided && (mounted || airborne))
                 {
-                    bool arriving=npc.HasValue && EntranceRoute.Near(player.Position,npc.Value);
+                    bool arriving=npc.HasValue && (plan.TeamMember ? EntranceRoute.Near(player.Position,npc.Value)
+                        : EntranceRoute.AtInteractionDistance(player.Position,npc.Value));
                     if(!arriving || airborne)
                     {
                         if(flags[ConditionFlag.RidingPillion])return Wait(ctx,EntranceStep.Land,L10n.Text("请先下坐骑","Dismount first"));
@@ -313,7 +323,7 @@ internal sealed class EntranceTravel : IDisposable
                 }
             }
             var step=_state.Next(now,_route,zone,_enabled,false,blocked,mounted,
-                airborne || flags[ConditionFlag.RidingPillion],player.Position,npc,leader,_scan.Complete);
+                airborne || flags[ConditionFlag.RidingPillion],player.Position,npc,leader,_scan.Complete,interacts:!plan.TeamMember);
             if(step==EntranceStep.Ready)
             {
                 _verifiedNpc=npc;
@@ -360,6 +370,53 @@ internal sealed class EntranceTravel : IDisposable
             Service.Log.Warning("[Entrance] "+ex.GetType().Name);
             return Stop(ctx,L10n.Text("无法核验入口状态，已停止。请导出日志。","Could not verify the entrance. Export the run log."));
         }
+    }
+
+    // The normal entry flow already verified this NPC and the group. Walk on
+    // the ground mesh only. Do not restart travel, open a menu or select a save.
+    private bool WalkCloser(RunContext ctx, FarmingPlan plan)
+    {
+        float? distance=null;
+        string? reason;
+        try { reason=AdvanceCloser(ctx,plan,out distance); }
+        catch (Exception ex) { reason=ex.GetType().Name; }
+        if (reason==null)
+        {
+            ctx.StatusLine=L10n.Text("入口未响应，正在靠近 NPC","No response. Moving closer to the entrance NPC.");
+            return true;
+        }
+        var provider=_path.LastProvider;
+        Release();
+        NpcRetry.Finish();
+        ctx.RecordDiagnostic?.Invoke("entrance-interaction",new {
+            area=_route.Area,stage="walk-end",reason,distance,provider
+        });
+        return false;
+    }
+
+    private string? AdvanceCloser(RunContext ctx, FarmingPlan plan, out float? distance)
+    {
+        distance=null;
+        if (!CanWalkCloser || !ctx.Configuration.AutoTravelToEntrance || plan.TeamMember ||
+            plan.DungeonId!=_route.Area) return "disabled";
+        if (ctx.Duty.IsInDuty || ctx.Duty.IsTransitioning || ctx.Duty.StateReadFailed ||
+            DutyState.IsClientTransitioning || !Service.ClientState.IsLoggedIn ||
+            Service.ClientState.IsPvP || Service.ClientState.TerritoryType!=_route.Zone) return "transition";
+        if (Service.LocalPlayer is not { IsDead:false } player || player.ClassJob.RowId==0 ||
+            !SameMember(Service.PlayerState.ContentId,player.ClassJob.RowId)) return "actor";
+        var flags=Service.Condition;
+        if (flags[ConditionFlag.Mounted] || flags[ConditionFlag.InFlight] ||
+            flags[ConditionFlag.RidingPillion]) return "mounted";
+        if (flags[ConditionFlag.BoundByDuty] || flags[ConditionFlag.BoundByDuty56] ||
+            flags[ConditionFlag.BoundByDuty95] || flags[ConditionFlag.InDeepDungeon]) return "in-duty";
+        if (BlockReason() is { } block) return block;
+        if (EntryUiReader.HasWindowOrQueue()) return "window-or-queue";
+        var npc=NpcInteractionGuard.FindByBaseId(_route.Npc);
+        if (npc==null) return "missing";
+        float meters=Vector3.Distance(player.Position,npc.Position);
+        if (float.IsFinite(meters)) distance=meters;
+        return NpcRetry.Advance(Environment.TickCount64,npc.GameObjectId,player.Position,npc.Position,
+            npc.Rotation,_route,_path,ConfirmGroup(ctx));
     }
 
     // Revalidate on the actual entry action, even if the periodic lobby poll
@@ -508,6 +565,8 @@ internal sealed class EntranceTravel : IDisposable
         bool smartDive=UseSmartDiveTp(ctx.Configuration);
         bool flying=false;
 #if !DDH_TW
+        // A player in the old 5.4-5.5 m gap only needs the last walking step.
+        if(smartDive && npc.HasValue && EntranceRoute.Near(player,npc.Value)) _smartDiveAttempted=true;
         if(smartDive && !_smartDiveAttempted)
         {
             _smartDiveAttempted=true;

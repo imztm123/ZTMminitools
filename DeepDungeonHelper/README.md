@@ -2,20 +2,28 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.3**。 [国服安装包](DeepDungeonHelper-v1.0.4.3.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.4**。 [国服安装包](DeepDungeonHelper-v1.0.4.4.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 ## 署名与修改声明
 
 - 本项目基于开源项目 [`transparent-duck/NewFolder3`](https://github.com/transparent-duck/NewFolder3) 二次修改与扩展。
 - 原项目版权声明：`[待确认：transparent-duck/NewFolder3 的版权持有人及年份]`。现有工作区源码、上游 README 与 LICENSE 未提供明确的个人版权行，因此此处保留占位符，未编造版权信息。
 - 修改者：`LeftEarbud`
-- 最近修改日期：`2026-12-30`
+- 最近修改日期：`2026-12-31`
 - 主要改动：
   - 重做全中文界面与「说明」页；
   - 新增/调整深宫移动辅助、自动恢复药、感知宝藏到手即用等辅助功能；
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.4 更新
+
+- 修复四宫首次入场或每十层出本接续时，角色可能在入口 NPC 附近停住、需要手动往前走一步的问题。现在本机导航与交互使用相同的到达距离。
+- 开启自动前往后，连续两次点击同一入口 NPC 未出现菜单时，距离较远会沿地面导航路线再靠近一次。若出现对话框、进入排队或队员离开集合范围，立即停止补走。
+- 组队集合范围、队伍身份、入场握手和存档归属校验保持不变。入口诊断增加距离、交互发送和补走结果。
+
+安装包 SHA-256 `a46fe5f28eda623effef5d6a678fa7b2150e05f86be1a20f3b4befd2808d04e8`
 
 ## 1.0.4.3 更新
 

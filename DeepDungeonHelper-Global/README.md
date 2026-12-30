@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.4.4 · Dalamud API 15 · English game client**
+**Global build 1.0.4.5 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.4.5
+
+- Fixed a gap between navigation and interaction range that could leave the character standing just short of the entrance NPC, especially between sets of ten floors.
+- Automatic travel can move closer once along a ground route after two unanswered interactions. A dialog, a queue or a party member leaving the gathering area cancels this extra walk.
+- Party gathering, identity, readiness and save checks are unchanged. Exported logs now include entrance distance and interaction attempts.
 
 ## Changes in 1.0.4.4
 
@@ -82,7 +88,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.4.4-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.4.5-global.zip).
 
 ## Install
 
@@ -101,8 +107,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.4.3。新增四宫组队快速登顶。全员选同一模式，从各宫最高入口新建存档，沿用组队登顶道具规则，完成一轮后保档停止。修复组队换组核档关窗时序，补充握手与层段不匹配提示。优化远距离开箱冲刺、宝藏寻路及天宫多灯笼择优，减少舞者友方技能失败造成的站位误判。
+本次同步国服 1.0.4.4。修复四宫打完一组出本后偶尔停在入口，需要手动前进一步才会与 NPC 交互的问题。开启自动前往时，连续两次交互无响应会尝试沿导航路线靠近一次。保留组队集合、入场确认和存档归属校验。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `08fadaaaa1b7367bdfd20f3f9739c93c92f514cf004f87195e2440c6fdf50550`
+SHA-256 `448c9d7dac46b5197b0db4fd378de8bd94e0ba38dfd59634e77892240de54b16`
