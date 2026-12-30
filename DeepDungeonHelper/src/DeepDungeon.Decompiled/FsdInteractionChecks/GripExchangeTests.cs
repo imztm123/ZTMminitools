@@ -44,6 +44,9 @@ public class GripExchangeTests
 		labels[0] = labels[index];
 		Assert.False(v.MatchesMenu(labels));
 		labels[index] = "听取说明";
+        // The recipe is now unique at index zero. Never click the old catalog hint.
+        Assert.Equal(0,v.FindMenuIndex(labels));
+        labels[0]="制作其他聚魔柄";
 		Assert.False(v.MatchesMenu(labels));
 		string prompt = $"确定要制作“{name}”吗？\n※“聚魔装备（武器·盾）”和“聚魔装备（防具）”的强化值都会减少10。";
 		Assert.True(v.MatchesPrompt(prompt));

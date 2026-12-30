@@ -16,12 +16,15 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 // Owned by one RunContext. Nothing is restored from disk or shared across attempts.
 internal sealed partial class GripExchangeController : IDisposable
 {
-	private enum Phase { Idle, Baseline, Approach, Menu, Confirm, Receipt, Closing, Return, Done }
+	private enum Phase { Idle, Baseline, Approach, Menu, Confirm, Receipt, Closing, WaitClear, Return, Done }
 	private Phase _phase;
 	private readonly OutsideApproachController _approach = new();
 	private NavigationHelper? _nav;
 	private static bool EnglishDialogue => Service.DataManager.Language == global::Dalamud.Game.ClientLanguage.English;
 	private GripVendor _vendor;
+    private GripMenuIdentity? _identity;
+    private long _nextMenuTrace, _nextWaitTrace;
+    private (int Count, int Index, bool Disabled, bool Owner, bool CanClose)? _menuObservation;
     private uint _resolvedVendorItem;
 	private GripBatch? _batch;
 	private uint _dungeon;
@@ -58,7 +61,7 @@ internal sealed partial class GripExchangeController : IDisposable
 
     private int MenuIndex(string[] labels)
     {
-        int index=_vendor.MatchesMenu(labels, EnglishDialogue) ? _vendor.MenuIndex : -1;
+        int index=_vendor.FindMenuIndex(labels, EnglishDialogue);
         ResolveMenuIndex(labels,ref index);
         return index;
     }
@@ -74,6 +77,8 @@ internal sealed partial class GripExchangeController : IDisposable
         _since = _targetLost = _stableAt = _nextAction = _logAt = 0;
         _retries = 0;
         _vendorSpeaker = null;
+        _nextMenuTrace = _nextWaitTrace = 0;
+        _menuObservation = null;
         _receivedEarly = false;
         _sampleFloor = 0;
         _failedAt = null;
@@ -123,6 +128,7 @@ internal sealed partial class GripExchangeController : IDisposable
                 }
             }
             ResolveClientGrip();
+            _identity=GripMenuIdentity.Load(vendor.ItemId);
         }
 		_dungeon = plan.DungeonId;
 		_character = Service.PlayerState.ContentId;
@@ -146,15 +152,27 @@ internal sealed partial class GripExchangeController : IDisposable
 		return DeepDungeonLootTracker.TryGetItemCount(_vendor.ItemId, out count, out _) && count >= 0;
 	}
 
-	// true means control can return to the owning scenario. An unexpected dialog
-	// stops the run so entry/save controllers cannot answer it on the next tick.
+    // Never hand a live unknown prompt to the entry or save controllers.
+    // Skipping a purchase does not invalidate a completed floorset.
 	internal bool Update(RunContext ctx, DungeonData dungeon)
 	{
 		try { return Tick(ctx, dungeon); }
 		catch (Exception ex)
 		{
-			Service.Log.Error(ex, "[Grip] exchange stopped");
-			return Fail(ctx, L10n.Text("交互异常，请核对背包和对话框", "Interaction failed. Check inventory and dialogs."));
+            long now=Environment.TickCount64;
+            if (_phase==Phase.WaitClear)
+            {
+                _nextAction=now+1000;
+                if (now>=_nextWaitTrace)
+                {
+                    _nextWaitTrace=now+5000;
+                    ctx.RecordDiagnostic?.Invoke("grip-wait-error",new {error=ex.GetType().Name,Received});
+                }
+                return false;
+            }
+            Service.Log.Error(ex, "[Grip] skipping optional exchange");
+            ctx.RecordDiagnostic?.Invoke("grip-exception", new {phase=_phase.ToString(),error=ex.GetType().Name,Received});
+            return WaitClear(ctx,now);
 		}
 	}
 
@@ -190,11 +208,14 @@ internal sealed partial class GripExchangeController : IDisposable
 			Go(Phase.Baseline, now, 12000, 600);
 		}
 
-		if (ctx.Token.IsCancellationRequested || ctx.Duty.IsInDuty || ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning
-			|| Service.PlayerState.ContentId != _character || Service.LocalPlayer is not { } player || player.IsDead
-			|| Service.Condition[ConditionFlag.InCombat] || DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm"))
-			return Fail(ctx, L10n.Text("角色或副本状态已变更", "Character or duty changed."));
-		if (now < _nextAction) return false;
+        if (ctx.Token.IsCancellationRequested || ctx.Duty.IsInDuty ||
+            (_character!=0 && Service.PlayerState.ContentId!=0 && Service.PlayerState.ContentId!=_character))
+            return Fail(ctx, L10n.Text("角色或副本状态已变更", "Character or duty changed."));
+        if (now < _nextAction) return false;
+        if (ctx.Duty.IsTransitioning || DutyState.IsClientTransitioning || Service.PlayerState.ContentId==0 ||
+            Service.LocalPlayer is not { IsDead:false } player || Service.Condition[ConditionFlag.InCombat] ||
+            DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm"))
+            return WaitClear(ctx,now);
         bool prompt = DeepDungeonUi.TryGetVisibleAddon("SelectYesno", out var yes);
         bool menu = EntryUiReader.TryGetActiveAddon("SelectString", out var choices);
         bool talk = DeepDungeonUi.TryGetVisibleAddon("Talk", out var dialog);
@@ -205,6 +226,21 @@ internal sealed partial class GripExchangeController : IDisposable
         bool busy = layer != GripDialogLayer.None;
         AtkUnitBase* active = prompt ? yes : menu ? choices : talk ? dialog : eventDialog;
 
+        if (_phase == Phase.WaitClear)
+        {
+            _nextAction=now+250;
+            if (ResumeWhenClear(ctx,now,layer)) return false;
+            // A slow menu may become readable only after the initial close
+            // window. Retain the original per-layer budget, never send Yes.
+            if (layer==GripDialogLayer.Menu && _cleanup.MenuAttempts<3 && IsCurrentVendor())
+                TryDismiss(ctx,now,layer,active);
+            if (now>=_nextWaitTrace)
+            {
+                _nextWaitTrace=now+5000;
+                ctx.RecordDiagnostic?.Invoke("grip-wait-clear",new {layer=layer.ToString(),prompt,menu,talk,eventTalk,foreign,waitMs=now-_since});
+            }
+            return false;
+        }
         if (_phase == Phase.Closing)
         {
             switch (_cleanup.Poll(now, _deadline, layer))
@@ -216,7 +252,7 @@ internal sealed partial class GripExchangeController : IDisposable
                     ctx.RecordDiagnostic?.Invoke("grip-close-timeout", new { layer=layer.ToString(), prompt, menu, talk, eventTalk,
                         foreign, interacted=_vendorSpeaker != null, hasSpeaker=!string.IsNullOrEmpty(_vendorSpeaker),
                         _cleanup.PromptAttempts, _cleanup.MenuAttempts, _cleanup.TalkAttempts, Received });
-                    return Fail(ctx, L10n.Text("对话未关闭，请手动检查", "Dialog still open. Check it manually."));
+                    return WaitClear(ctx,now);
                 case GripCleanupStep.Inspect:
                     TryDismiss(ctx, now, layer, active);
                     break;
@@ -248,7 +284,7 @@ internal sealed partial class GripExchangeController : IDisposable
         {
             if (_phase == Phase.Return)
             {
-                if (busy) return Fail(ctx, L10n.Text("返回入口时对话未关闭", "Dialog still open while returning."));
+                if (busy) return WaitClear(ctx,now);
                 StopMovement();
                 Go(Phase.Done, now, 0);
                 return true;
@@ -276,9 +312,13 @@ internal sealed partial class GripExchangeController : IDisposable
 			ctx.RecordDiagnostic?.Invoke("grip-baseline", new { _vendor.ItemId, count, _batch.Levels, reserve, cost=Cost });
 			Go(Phase.Approach, now, 25000);
 		}
-        var npc = NpcInteractionGuard.FindByBaseId(_vendor.NpcId);
+        // A vendor may become untargetable once its menu opens. Resolve the
+        // object we actually interacted with, never a replacement of the same type.
+        var npc = busy && _interactedNpc!=0 ? Service.GameObjects.SearchById(_interactedNpc)
+            : NpcInteractionGuard.FindByBaseId(_vendor.NpcId);
         float? distance = npc == null ? null : NpcInteractionGuard.InteractionRange.Distance(player.Position, npc.Position);
         bool inRange = GripRecovery.InRange(_vendor.NpcId, npc?.BaseId, distance);
+        if (busy && _phase is (Phase.Menu or Phase.Confirm)) inRange &= IsCurrentVendor();
         if (now >= _logAt || (npc != null && npc.GameObjectId != _npc))
         {
             var selected = Service.TargetManager.Target;
@@ -414,11 +454,22 @@ internal sealed partial class GripExchangeController : IDisposable
 			if (!EntryUiReader.TryReadMenu(choices, out var labels, out var list))
             {
                 TwTrace.Emit("tw-grip",new {stage="menu-not-ready",_vendor.ItemId},"grip-menu","pending");
+                if (now>=_nextMenuTrace)
+                {
+                    _nextMenuTrace=now+3000;
+                    ctx.RecordDiagnostic?.Invoke("grip-menu-unreadable", new {_vendor.ItemId,_vendor.NpcId,
+                        ready=choices!=null && choices->IsAddonAndNodesReady(), elapsed=now-_since});
+                }
                 return false;
             }
-			int index=MenuIndex(labels);
-            if (index<0 || list->GetItemDisabledState(index))
-				return Skip(ctx, now, busy, L10n.Text("兑换菜单不符或尚未解锁", "Unexpected or locked exchange menu."));
+            int index=MenuIndex(labels);
+            bool disabled=index>=0 && list->GetItemDisabledState(index);
+            bool owner=IsCurrentVendor();
+            ObserveMenu(ctx,now,labels,index,disabled,owner);
+            if (!owner || index<0 || disabled)
+                return Skip(ctx, now, busy, disabled
+                    ? L10n.Text("制作选项不可用","The crafting option is disabled.")
+                    : L10n.Text("无法唯一确认兑换选项或 NPC","Could not verify the vendor or crafting option."));
 			if (!DeepDungeonUi.Fire(choices, index)) return Skip(ctx, now, busy, L10n.Text("选择制作选项失败", "Could not select crafting option."));
 			batch.RecordMenuSelection();
 			Go(Phase.Confirm, now, 12000, 350);
@@ -446,6 +497,33 @@ internal sealed partial class GripExchangeController : IDisposable
         return false;
     }
 
+    private bool IsCurrentVendor()
+    {
+        if (_interactedNpc==0 || Service.LocalPlayer is not { } player ||
+            Service.TargetManager.Target is { } selected && selected.GameObjectId!=_interactedNpc) return false;
+        var vendor=Service.GameObjects.SearchById(_interactedNpc);
+        return vendor is { Address:not 0 } && GripRecovery.SameVendor(_interactedNpc,vendor.GameObjectId,
+            _vendor.NpcId,vendor.BaseId,NpcInteractionGuard.InteractionRange.Distance(player.Position,vendor.Position),
+            _vendorSpeaker,PtEntryText.Normalize(vendor.Name.TextValue));
+    }
+
+    private bool ObserveMenu(RunContext ctx,long now,string[] labels,int index,bool disabled,bool owner)
+    {
+        bool close = GripMenuIdentity.MayClose(owner,index,labels,_identity);
+        var key=(labels.Length,index,disabled,owner,close);
+        if (_menuObservation!=key || now>=_nextMenuTrace)
+        {
+            _menuObservation=key;
+            _nextMenuTrace=now+3000;
+            ctx.RecordDiagnostic?.Invoke("grip-menu-check",new {
+                phase=_phase.ToString(),_vendor.NpcId,_vendor.ItemId,choices=labels.Length,
+                hint=_vendor.MenuIndex,index,disabled,owner,close,localized=_identity!=null,
+                language=Service.DataManager.Language.ToString()
+            });
+        }
+        return close;
+    }
+
     private unsafe void TryDismiss(RunContext ctx, long now, GripDialogLayer layer, AtkUnitBase* active)
     {
         // Only an actual interaction grants ownership. Do not close by name:
@@ -462,7 +540,9 @@ internal sealed partial class GripExchangeController : IDisposable
                 if (no == null || !no->IsEnabled) return;
                 break;
             case GripDialogLayer.Menu:
-                if (!EntryUiReader.TryReadMenu(active, out var labels, out _) || MenuIndex(labels)<0) return;
+                if (!EntryUiReader.TryReadMenu(active, out var labels, out var list)) return;
+                int index=MenuIndex(labels);
+                if (!ObserveMenu(ctx,now,labels,index,index>=0 && list->GetItemDisabledState(index),IsCurrentVendor())) return;
                 break;
             case GripDialogLayer.Talk:
             case GripDialogLayer.EventTalk:
@@ -479,8 +559,8 @@ internal sealed partial class GripExchangeController : IDisposable
                 sent = DeepDungeonUi.Fire(active, 1); // No
                 break;
             case GripDialogLayer.Menu:
-                active->FireCloseCallback();
-                sent = true;
+                if (attempt==1) { active->FireCloseCallback(); sent=true; }
+                else sent=active->Close(fireCallback:true);
                 break;
             case GripDialogLayer.Talk:
             case GripDialogLayer.EventTalk:
@@ -524,6 +604,30 @@ internal sealed partial class GripExchangeController : IDisposable
 		return false;
 	}
 
+    internal bool ResumeWhenClear(RunContext ctx,long now,GripDialogLayer layer)
+    {
+        if (_phase!=Phase.WaitClear || _cleanup.Poll(now,long.MaxValue,layer)!=GripCleanupStep.Return)
+            return false;
+        ctx.RecordDiagnostic?.Invoke("grip-resume",new {Received,waitMs=now-_since, pending=_batch?.Pending??false});
+        Go(Phase.Return,now,25000);
+        return true;
+    }
+
+    internal bool WaitClear(RunContext ctx,long now)
+    {
+        if (_phase!=Phase.WaitClear)
+        {
+            StopMovement();
+            Go(Phase.WaitClear,now,0);
+            ctx.StatusLine=L10n.Text("已跳过兑换。请关闭未识别的对话，解除占用后将自动继续。",
+                "Exchange skipped. Close any remaining dialog. Exploration will resume when free.");
+            ctx.RecordDiagnostic?.Invoke("grip-wait-begin",new { layer=_lastLayer.ToString(), Received, pending=_batch?.Pending??false });
+            Service.Chat?.Print("[DDH] "+ctx.StatusLine);
+        }
+        _nextAction=now+500;
+        return false;
+    }
+
 	private bool Skip(RunContext ctx, long now, bool busy, string reason)
     {
         StopMovement();
@@ -550,6 +654,7 @@ internal sealed partial class GripExchangeController : IDisposable
         }
         if (next == Phase.Menu)
         {
+            _menuObservation=null;
             _receivedEarly = false;
             _cleanup.Reset();
         }

@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.1**。 [国服安装包](DeepDungeonHelper-v1.0.4.1.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.2**。 [国服安装包](DeepDungeonHelper-v1.0.4.2.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 ## 署名与修改声明
 
@@ -16,6 +16,12 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.2 更新
+
+- 四宫聚魔柄兑换按唯一选项名称识别，无法兑换时跳过本轮并继续探索。宝藏发现成就、强化／陶片模式会在入口检查残留对话，补充等待原因和恢复日志。
+
+安装包 SHA-256 `6dc2e16a3882d53be98dcaa160148fdf00642e14a3a88ef477b9301568e77c65`
 
 ## 1.0.4.1 更新
 

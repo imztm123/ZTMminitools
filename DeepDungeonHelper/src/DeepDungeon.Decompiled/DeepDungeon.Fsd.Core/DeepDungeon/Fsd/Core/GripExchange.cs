@@ -34,13 +34,24 @@ public readonly record struct GripVendor(uint NpcId, int MenuIndex, uint ItemId,
 		_ => null
 	};
 
-	public bool MatchesMenu(IReadOnlyList<string> labels, bool english = false)
-	{
-		if (english && EnglishAction == null) return false;
-		string expected = english ? Normalize(EnglishAction + ".") : "制作" + Normalize(Name);
-		return MenuIndex >= 0 && MenuIndex < labels.Count && Normalize(labels[MenuIndex]) == expected
-			&& labels.Count(label => Normalize(label) == expected) == 1;
-	}
+    // MenuIndex is only a catalog hint. Progress and optional exchanges can
+    // change the displayed order. Never fall back to a guessed index.
+    public int FindMenuIndex(IReadOnlyList<string> labels, bool english = false)
+    {
+        if (EnglishAction == null || string.IsNullOrWhiteSpace(Name)) return -1;
+        string expected = english ? Normalize(EnglishAction + ".") : "制作" + Normalize(Name);
+        int found = -1;
+        for (int i=0; i<labels.Count; i++)
+        {
+            if (Normalize(labels[i]) != expected) continue;
+            if (found >= 0) return -1;
+            found=i;
+        }
+        return found;
+    }
+
+    public bool MatchesMenu(IReadOnlyList<string> labels, bool english = false) =>
+        FindMenuIndex(labels, english) >= 0;
 
     // CtsDdd1Reward_00823:13, CtsDdd2Reward_00826:12, CtsDdd3Reward_00819:16, CtsDdd4Reward_00944:16.
     public string ExpectedPrompt(bool english)

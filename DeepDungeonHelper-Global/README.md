@@ -1,8 +1,12 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.4.2 · Dalamud API 15 · English game client**
+**Global build 1.0.4.3 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.4.3
+
+- All four dungeons now match grip recipes by unique label and skip unavailable exchanges. Hoard Discovery and Aetherpool runs check for stale entrance dialogs before moving. Added wait and recovery diagnostics.
 
 ## Changes in 1.0.4.2
 
@@ -72,7 +76,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.4.2-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.4.3-global.zip).
 
 ## Install
 
@@ -91,8 +95,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.4.1。修复四宫组队登顶、挖宝和固定队练级卡在入口集合的问题，入场前重新核对全员位置。改进首领通关退本窗口识别，超时提醒接管。修正灵极魂等自身技能被误判为攻击，增加战斗中输出停滞恢复。
+本次同步国服 1.0.4.2。四宫聚魔柄兑换按唯一选项名称识别，无法兑换时跳过本轮并继续探索。宝藏发现成就、强化／陶片模式会在入口检查残留对话，补充等待原因和恢复日志。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `d2ee492586e17735757ae0f758a01263eb1119b64f8dccecaf167171fec5518a`
+SHA-256 `fd8d31393a7bbb79715abe7166b6ddef17f72f81381b06cfbd2327ca931c09b0`

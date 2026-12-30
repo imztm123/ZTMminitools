@@ -20,6 +20,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 internal sealed class EntranceTravel : IDisposable
 {
     private EntranceRouteState _state=new();
+    private PreparedEntranceCleanup _preparedCleanup=new();
+    private string? _blockReason;
     private EntranceFlight _flight=new();
     private readonly OrthosEntranceTransfer _transfer=new();
     private long _flightProbeAt, _guideLoadAt;
@@ -92,6 +94,8 @@ internal sealed class EntranceTravel : IDisposable
     {
         var plan=session.Plan;
         _state=new();
+        _preparedCleanup=new();
+        _blockReason=null;
         _verifiedNpc=null;
         _nextRead=_nextPartyCheck=_commencedUntil=_missingSince=_nextTrace=0;
         _queueObserved=Ready=false;
@@ -257,7 +261,14 @@ internal sealed class EntranceTravel : IDisposable
                 _verifiedNpc is { } known && EntranceRoute.Near(player.Position,known))npc=known;
             if(leader && mustCheck)
                 _scan=npc.HasValue ? CheckParty(actual,plan.Mode,npc.Value) : EntrancePartyScan.Pending("npc-unavailable");
-            bool blocked=Blocked();
+            _blockReason=BlockReason();
+            if (PreparedEntranceCleanup.Applies(plan,_state.HandedOff,_transfer.Pending,zone,_route,player.Position) &&
+                _blockReason is null or "occupied" or "quest" or "event" or "confirmation")
+            {
+                _blockReason=_preparedCleanup.Inspect(ctx,_route,player.Position,npc,now) ?? _blockReason;
+                if (_blockReason!=null) return WaitForMovement(ctx,_blockReason);
+            }
+            bool blocked=_blockReason!=null;
             if(flags[ConditionFlag.InCombat])
                 return Wait(ctx,EntranceStep.Wait,L10n.Text("等待战斗结束","Waiting for combat"));
             bool mounted=flags[ConditionFlag.Mounted];
@@ -335,7 +346,7 @@ internal sealed class EntranceTravel : IDisposable
                 case EntranceStep.Failed:
                     return Stop(ctx,L10n.Text("传送超时或地图不符，已停止。请手动前往入口。","Travel timed out or map changed. Move to the entrance manually."));
                 case EntranceStep.Wait:
-                    return Wait(ctx,step,L10n.Text("等待角色可移动","Waiting to move"));
+                    return WaitForMovement(ctx,_blockReason??"busy");
                 default:
                     return Wait(ctx,step,L10n.Text("等待地图和入口 NPC","Loading entrance"));
             }
@@ -409,18 +420,43 @@ internal sealed class EntranceTravel : IDisposable
         return EntrancePartyScan.Inspect(roster,_roster,party.Length,mode,_route,npc,members);
     }
 
-    private static bool Blocked()
+    private static bool Blocked()=>BlockReason()!=null;
+
+    private static string? BlockReason()
     {
         var c=Service.Condition;
-        return c[ConditionFlag.InCombat] || c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] ||
-            c[ConditionFlag.Occupied] || c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] ||
-            c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] ||
-            c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.Jumping] || c[ConditionFlag.LoggingOut] ||
-            c[ConditionFlag.TradeOpen] || c[ConditionFlag.Crafting] || c[ConditionFlag.Gathering] ||
-            c[ConditionFlag.MountOrOrnamentTransition] || c[ConditionFlag.BeingMoved] ||
-            c[ConditionFlag.InDutyQueue] || c[ConditionFlag.WaitingForDuty] ||
-            Service.LocalPlayer?.IsCasting==true || DeepDungeonUi.IsAddonVisible("SelectYesno") ||
-            DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm");
+        if(c[ConditionFlag.InCombat])return "combat";
+        if(c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] || Service.LocalPlayer?.IsCasting==true)return "casting";
+        if(c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] ||
+            c[ConditionFlag.WatchingCutscene78])return "cutscene";
+        if(c[ConditionFlag.Jumping] || c[ConditionFlag.MountOrOrnamentTransition] ||
+            c[ConditionFlag.BeingMoved])return "moving";
+        if(c[ConditionFlag.LoggingOut])return "logout";
+        if(c[ConditionFlag.TradeOpen] || c[ConditionFlag.Crafting] || c[ConditionFlag.Gathering])return "trade";
+        if(c[ConditionFlag.InDutyQueue] || c[ConditionFlag.WaitingForDuty] ||
+            DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm"))return "queue";
+        if(DeepDungeonUi.IsAddonVisible("SelectYesno"))return "confirmation";
+        if(c[ConditionFlag.OccupiedInQuestEvent])return "quest";
+        if(c[ConditionFlag.OccupiedInEvent])return "event";
+        return c[ConditionFlag.Occupied] ? "occupied" : null;
+    }
+
+    private bool WaitForMovement(RunContext ctx,string reason)
+    {
+        var message=reason switch
+        {
+            "entry-dialog" => L10n.Text("清理上次入口对话","Closing previous entrance dialog"),
+            "dialog-loading" => L10n.Text("等待入口窗口加载","Loading entrance dialog"),
+            "queue" => L10n.Text("等待已有排队结束","Waiting for current queue"),
+            "cutscene" => L10n.Text("等待过场结束","Waiting for cutscene"),
+            "casting" => L10n.Text("等待施法结束","Waiting for cast"),
+            "trade" => L10n.Text("等待交易、制作或采集结束","Waiting for trade, crafting or gathering"),
+            "close-limit" or "confirmation" or "other-dialog" or "entry-text" =>
+                L10n.Text("请手动关闭当前对话","Please close the current dialog"),
+            "event" or "quest" or "occupied" => L10n.Text("等待交互结束，请检查对话框","Waiting for interaction. Check open dialogs."),
+            _ => L10n.Text("等待角色可移动","Waiting to move")
+        };
+        return Wait(ctx,EntranceStep.Wait,message,phase:reason);
     }
 
     private unsafe bool SendTeleport(RunContext ctx,uint originalZone)
@@ -456,7 +492,7 @@ internal sealed class EntranceTravel : IDisposable
             ctx.Duty.IsInDuty || DutyState.IsClientTransitioning || Service.PlayerState.ContentId!=_owner ||
             (!_flightNavigationMode && (Service.Condition[ConditionFlag.Mounted] ||
                 Service.Condition[ConditionFlag.InFlight])) || Blocked())
-            return Wait(ctx,EntranceStep.Wait,L10n.Text("等待角色可移动","Waiting to move"));
+            return WaitForMovement(ctx,BlockReason()??"travel-state");
 
         bool smartDive=UseSmartDiveTp(ctx.Configuration);
         bool flying=false;
@@ -721,12 +757,14 @@ internal sealed class EntranceTravel : IDisposable
         };
         var key=(step,phase,_actual,_expected,_scan);
         long now=Environment.TickCount64;
-        if(_logState==key && (step==EntranceStep.Ready || !party || now<_nextTrace))return;
+        if(_logState==key && (step==EntranceStep.Ready || !party && step!=EntranceStep.Wait || now<_nextTrace))return;
         _logState=key;
         _nextTrace=now+5000;
         ctx.RecordDiagnostic?.Invoke("entrance-travel",new {area=_route.Area,step=step.ToString(),phase,
             target=_route.Zone,crystal=_route.Crystal,enabled=_enabled,elapsed=now-_started,
             mode=plan?.Mode.ToString(),role=party?plan!.FixedParty.Role.ToString():"Solo",
+            zone=Service.ClientState.TerritoryType,prepared=plan?.ReusesSave,handedOff=_state.HandedOff,
+            blockedBy=step==EntranceStep.Wait?phase:null,
             actual=party && _actual>=0?_actual:(int?)null,total=_expected,repliesRequired=Math.Max(0,_expected-1),
             nearby=_scan.Nearby,scanned=_scan.Nearby.HasValue,missingSlot=_scan.MissingSlot,reason=_scan.Reason});
     }
