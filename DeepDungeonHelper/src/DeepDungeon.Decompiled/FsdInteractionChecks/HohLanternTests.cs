@@ -175,4 +175,49 @@ public sealed class HohLanternTests
         ordinary.Loaded(2,98,1800,Record);
         Assert.False(ordinary.Counterexample);
     }
+
+    [Theory]
+    [InlineData(false, 2, 5, 1000, 0x502, false)]
+    [InlineData(true, 2, 6, 1000, 0x502, false)]
+    [InlineData(true, 2, 5, 30000, 0x502, false)]
+    [InlineData(true, 2, 5, 1000, 0x402, false)]
+    [InlineData(true, 1, 5, 1000, 0x502, false)]
+    [InlineData(true, 2, 5, 1000, 0x502, true)]
+    public void Transfer_evidence_is_local_to_the_session(bool stable, uint area, byte floor, long ms, uint arg, bool confirmed)
+    {
+        var session = new HohLanternSession();
+        session.Stepped(4, 12, arg, stable, 50, (_,_)=>{});
+        session.Loaded(area, floor, ms+50, (_,_)=>{});
+        Assert.Equal(confirmed, session.ExitConfirmed);
+        session.Forget();
+        Assert.False(session.ExitConfirmed);
+        Assert.False(new HohLanternSession().ExitConfirmed);
+    }
+
+    [Fact]
+    public async Task Initially_sampling_client_can_rank_two_lamps_after_a_local_transfer_and_still_fall_back()
+    {
+        var session = new HohLanternSession();
+        void Record(string _, object data) { }
+        session.Stepped(96, 42, 0x502, true, 100, Record);
+        session.Loaded(2, 97, 1100, Record);
+        using var survey = new HohLanternSurvey(97,session,false,Record);
+        Map map = new(false);
+        Option[] lamps = [Near,Far];
+        survey.Observe(Frame(1,lamps),map,1200);
+        var second = Frame(2,lamps);
+        survey.Observe(second,map,1300);
+        PassageGoal Pick(long t) => survey.Choose(Original,lamps,Vector3.Zero,false,false,false,t);
+        Assert.Equal(Original,Pick(1300));
+        for (int i=0; i<400; ++i)
+        {
+            if (survey.Observe(second,map,1310+i*4)) break;
+            await Task.Delay(3);
+        }
+        Assert.Equal(2UL,Pick(3100).ActorId);
+        session.Stepped(97,2,0x502,true,3200,Record);
+        session.False(97,2,0x502,Record);
+        Assert.True(session.Counterexample);
+        Assert.Equal(Original,Pick(3300));
+    }
 }

@@ -28,6 +28,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 	private DungeonExitController? _exit;
 
 	private GenericDeleteSaveFlow? _delete;
+    private bool _reportedDecision;
 
 	private bool _creatingSave;
 
@@ -443,6 +444,17 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				return;
 			}
 			FarmingSessionDecision decision = FarmingSessionPolicy.Decide(session.Plan, in result, session.ConsecutiveFailures);
+            if (SaveEventCompat.Strict && !_reportedDecision)
+            {
+                _reportedDecision = true;
+                TwTrace.Emit("tw-save-cleanup", new
+                {
+                    step = "decision", dungeon = session.Plan.DungeonId, mode = session.Plan.Mode.ToString(),
+                    entry = _entryFloor, slot = session.OwnedSlot, owned = CreatedSaveProof.Get(session) != null,
+                    result.DutyCompleted, result.DutyFailed, result.Aborted, decision.DeleteOwnedSave,
+                    decision.CountCycle, decision.NextFloor, decision.RecoverFailure, error = decision.Error.Length != 0
+                });
+            }
 			IReadOnlyList<SaveSlotSnapshot>? justBound = null;
 			if (session.Plan.TeamMember && session.OwnedSlot < 0 && decision.Error.Length == 0
 				&& (decision.DeleteOwnedSave || !decision.CountCycle) && !BindMember(context, decision.NextFloor, decision.DeleteOwnedSave, out justBound))
@@ -485,12 +497,13 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			{
 				bool skipManualDelete = false;
 				bool reuseOpenedManualSaveList = _memberBound != null;
-				if (SaveEventCompat.Strict && CreatedSaveProof.Get(session)==null)
+				if (SaveEventCompat.Strict && !CreatedSaveProof.CanPollCleanup(session, _delete))
                 {
                     context.StatusLine="無法核對本次新建的存檔。已停止並保留存檔，請手動確認。";
                     context.StatusIsError=true;
                     _complete=true;
                     TwTrace.Emit("tw-duty-transition",new {step="cleanup-refused-unowned"});
+                    TwTrace.Emit("tw-save-cleanup",new {step="unowned", slot=session.OwnedSlot, inProgress=_delete!=null});
                     return;
                 }
                 if (session.OwnedSlot < 0 && fixedLeader)
@@ -558,7 +571,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 					_complete = true;
 					return;
 				}
-				session.ConfirmOwnedSaveDeleted();
+				TwTrace.Emit("tw-save-cleanup", new {step="finished", slot=session.OwnedSlot, dungeon=session.Plan.DungeonId, decision.CountCycle, decision.NextFloor});
+                session.ConfirmOwnedSaveDeleted();
 			}
 			CountsAsCycle = decision.CountCycle;
 			_recoverFailure = decision.RecoverFailure;
@@ -829,7 +843,12 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			ctx.StatusIsError = true;
 			return false;
 		}
-		if(SaveEventCompat.Strict && _creatingSave && _entry.Proof!=null)CreatedSaveProof.Remember(session,_entry.Proof);
+		if (SaveEventCompat.Strict && _creatingSave && _entry.Proof!=null)
+        {
+            CreatedSaveProof.Remember(session,_entry.Proof);
+            TwTrace.Emit("tw-save-cleanup", new { step="bound", dungeon=session.Plan.DungeonId,
+                slot=session.OwnedSlot, entry=entryResult.Floor, owned=CreatedSaveProof.Get(session)!=null });
+        }
         Func<string> confirmResume = session.ConfirmResume;
 		if (confirmResume != null)
 		{

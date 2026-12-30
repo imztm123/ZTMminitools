@@ -599,7 +599,7 @@ internal sealed class FloorExplorationController : IDisposable
 		_siteDriver.SetNavigationMap(_navBitmap);
 		if (UsesSiteCoordination && _ctx != null)
 		{
-			_siteDriver.ConfigureWork(_ctx.DetailedMap, _ctx.Knowledge, () => FloorWorkPolicyBuilder.Build(_ctx.FarmingPlan, SnapshotRunOptions()), RecordReplayEvent, CanClearChestOvercap);
+			_siteDriver.ConfigureWork(_ctx.DetailedMap, _ctx.Knowledge, () => FloorWorkPolicyBuilder.Build(_ctx.FarmingPlan, SnapshotRunOptions(), _ctx.Configuration.Farming.FinishSelectedHoardCoffers), RecordReplayEvent, CanClearChestOvercap);
 		}
 		_siteSearch = new SiteSearchBoundary(_siteDriver, () => _scopeDd, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => ObjectEvidence.Current);
 		_navigation?.Cancel();

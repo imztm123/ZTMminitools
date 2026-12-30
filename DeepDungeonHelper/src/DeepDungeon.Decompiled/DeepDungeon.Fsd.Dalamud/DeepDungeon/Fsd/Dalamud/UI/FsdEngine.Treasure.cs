@@ -74,6 +74,19 @@ internal partial class FsdEngine
 			_configuration.Save();
 			_farmingError = null;
 		}
+		if (farmingMode == FarmingMode.Hoard)
+		{
+			bool sweep = assigned || _configuration.Farming.FinishSelectedHoardCoffers;
+			if (ImGui.Checkbox(L10n.Text("开完本层所选宝箱再传送", "Open selected coffers before moving on"), ref sweep))
+			{
+				_configuration.Farming.FinishSelectedHoardCoffers = sweep;
+				_configuration.Save();
+			}
+			WrapColor(MutedText, assigned
+				? L10n.Text("组队挖宝按原有分工巡房开箱。", "In a party, coffer duties follow assigned roles.")
+				: L10n.Text("单人挖宝会巡查可达房间，只开勾选的箱型。满仓无法处理、不可达或重试耗尽的箱子会跳过。",
+					"Solo hoard runs check reachable rooms for selected coffers. Full, unreachable or repeatedly failed coffers are skipped."));
+		}
 		Section(L10n.Text("开箱交互", "Interaction"));
 		ImGui.BeginDisabled(farmingMode == FarmingMode.HoardDiscovery);
 		bool v5 = _configuration.AggressiveChestInteraction;

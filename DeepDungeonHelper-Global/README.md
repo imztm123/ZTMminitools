@@ -1,8 +1,15 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.4.5 · Dalamud API 15 · English game client**
+**Global build 1.0.4.6 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.4.6
+
+- Use Settings → Screenshot mode to hide player names, titles, free company tags and native chat. Wait for a redraw. Check your party list, target bar and other overlays before sharing.
+- Solo hoard runs can sweep reachable rooms for selected coffers before leaving. Existing skip limits and party roles still apply.
+- Assist → Automatic movement is optional for manual boss fights. You control pulls and attacks. Automated runs use their own movement and preserve your preference.
+- Added plugin recommendations and Special thanks. [Support DDH on Patreon](https://www.patreon.com/17395251/join).
 
 ## Changes in 1.0.4.5
 
@@ -88,13 +95,13 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.4.5-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.4.6-global.zip).
 
 ## Install
 
 1. Add this URL under Dalamud Settings → Experimental → Custom Plugin Repositories.
    `https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json`
-2. Install **DeepDungeonHelper（深宫引路人国际服版）**. The global and CN builds use the same internal ID. Enable only one repository and one version in each launcher profile.
+2. Install **DeepDungeonHelper（深宫引路人国际服版）**. The global, TW and CN builds share an internal ID. Enable only one repository and one version in each launcher profile.
 3. Enter `/ddh`. Check the Guide tab for Palantir and rotation requirements. Use `/ddh stop` to stop. Use the language button next to Lock theme to choose English, Simplified Chinese or Traditional Chinese.
 
 Navigation prefers Navex, then vnavmesh, then supported direct movements. Direct movement cannot route around obstacles. In Eureka Orthos, enable both automatic and dynamic offset and stay nearby.
@@ -107,8 +114,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.4.4。修复四宫打完一组出本后偶尔停在入口，需要手动前进一步才会与 NPC 交互的问题。开启自动前往时，连续两次交互无响应会尝试沿导航路线靠近一次。保留组队集合、入场确认和存档归属校验。
+本次同步国服 1.0.4.5。新增截图模式，可用快捷键隐藏玩家头顶文字和原生聊天框。单人挖宝可在开完本层勾选的宝箱后再传送。手打时可单独开启 Boss 战自动走位，仍由玩家开怪和输出。出发前审查增加插件推荐，说明页新增特别鸣谢。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `448c9d7dac46b5197b0db4fd378de8bd94e0ba38dfd59634e77892240de54b16`
+SHA-256 `58f8380a602df2cdc682b8430445486dd2cc23a387d5847d98da410bb1cbeb7a`

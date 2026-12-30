@@ -348,7 +348,9 @@ internal sealed class DungeonEntryController : IDisposable
 				SaveSlotSnapshot[] array = entryUiObservation.Slots.Where((SaveSlotSnapshot slot) => slot.Empty && slot.Enterable).ToArray();
 				if (array.Length == 0)
 				{
-					return Fail(NoFreeSlotReason(context.FarmingPlan, _requestedFloor, entryUiObservation.Slots));
+					TwTrace.Emit("tw-save-cleanup", new { step="no-free-slot", dungeon=_dungeon.DutyDungeonId,
+                        requested=_requestedFloor, slots=entryUiObservation.Slots.Select(s=>new {s.Index,s.Empty,s.Enterable,s.StartFloor}).ToArray() });
+                    return Fail(NoFreeSlotReason(context.FarmingPlan, _requestedFloor, entryUiObservation.Slots));
 				}
 				_bound = array.FirstOrDefault((SaveSlotSnapshot slot) => slot.Index == _preferredSlot, array[0]);
 			}
@@ -635,7 +637,11 @@ internal sealed class DungeonEntryController : IDisposable
 					$"No free slot for a new run from floor {requestedFloor}. Saves preserved. Choose Climb from save and select floor {floor}.");
 			}
 		}
-		return L10n.Text("存档列表没有可用空槽，无法新建。", "No free slot for a new save.");
+		if (SaveEventCompat.Strict && plan is { Mode: FarmingMode.Hoard, SaveUse: SaveUse.Create })
+            return L10n.Traditional ? "沒有可新建的空槽。只會自動清理本輪建立的存檔，請核對並手動留出空槽後再開始。" :
+                L10n.Text("没有可新建的空槽。只会自动清理本轮建立的存档，请核对并手动留出空槽后再开始。",
+                    "No free slot. Only saves created in this run can be cleared automatically. Check your saves and free a slot before starting.");
+        return L10n.Text("存档列表没有可用空槽，无法新建。", "No free slot for a new save.");
 	}
 
 	private EntryResult Fail(string reason, bool sourceConflict = false)

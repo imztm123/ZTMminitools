@@ -678,13 +678,15 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 				{
 					ownedEncounter.Update(framework);
 				}
-				else if (ownedEncounter.IsAvailable || ownedEncounter.LastError != null)
+				else if (!_module.ManualEncounterActive && (ownedEncounter.IsAvailable || ownedEncounter.LastError != null))
 				{
 					ownedEncounter.Reset();
 				}
 			}
 			_spin.Update();
 			_module.Update(framework);
+			if (ownedEncounter != null && !IsRunActive)
+				_module.UpdateManualBoss(framework, ownedEncounter, _spin.IsActive);
 			_losDebug?.Update();
 		}
 		catch

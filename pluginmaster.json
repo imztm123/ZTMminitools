@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.4.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.4.zip",
-        "LastUpdate": "1798648878",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.5.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.5.zip",
+        "LastUpdate": "1798656593",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.4.4",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.4.zip",
-        "Changelog": "修复四宫打完一组出本后偶尔停在入口，需要手动前进一步才会与 NPC 交互的问题。开启自动前往时，连续两次交互无响应会尝试沿导航路线靠近一次。保留组队集合、入场确认和存档归属校验。",
+        "AssemblyVersion": "1.0.4.5",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.5.zip",
+        "Changelog": "新增截图模式，可用快捷键隐藏玩家头顶文字和原生聊天框。单人挖宝可在开完本层勾选的宝箱后再传送。手打时可单独开启 Boss 战自动走位，仍由玩家开怪和输出。出发前审查增加插件推荐，说明页新增特别鸣谢。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

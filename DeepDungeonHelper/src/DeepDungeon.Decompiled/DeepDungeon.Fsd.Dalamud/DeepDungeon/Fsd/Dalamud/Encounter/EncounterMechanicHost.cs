@@ -298,8 +298,14 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		}
 	}
 
-	public void Update(IFramework _)
+	public void Update(IFramework _) => UpdateFrame(false);
+
+	internal bool ManualMovementLocked { get; private set; }
+	internal void UpdateMovementOnly(IFramework _) => UpdateFrame(true);
+
+	private void UpdateFrame(bool movementOnly)
 	{
+		ManualMovementLocked = true;
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		EnsureSession();
 		if (_initFailed || _session == null || _feed == null)
@@ -377,7 +383,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_session.Update();
 			UpdateZoneModuleCapture();
 			UpdateForbiddenZones(tuple.Item1, tuple.Item2);
-			UpdateExecutionRestrictions(tuple.Item1, tuple.Item2);
+			UpdateExecutionRestrictions(tuple.Item1, tuple.Item2, movementOnly);
 			IsAvailable = true;
             if (!_firstFrameObserved)
             {
@@ -1033,7 +1039,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 		}
 	}
 
-	private void UpdateExecutionRestrictions(uint dungeon, byte floor)
+	private void UpdateExecutionRestrictions(uint dungeon, byte floor, bool movementOnly)
 	{
 		ExecutionRestrictions executionRestrictions = ExecutionRestrictions.None;
 		DateTime utcNow = DateTime.UtcNow;
@@ -1047,6 +1053,14 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			}
 			executionRestrictions |= _session.GetExecutionRestrictions(actor);
 			executionRestrictions |= MechanicExecutionState.FromHints(_aiHints, utcNow);
+		}
+		// A manual fight observes the same restrictions but has no action interceptor.
+		if (movementOnly)
+		{
+			ManualMovementLocked = actor == null || actor.IsDead || _session == null ||
+				_session.World.CurrentZone != (ushort)Service.ClientState.TerritoryType ||
+				(executionRestrictions & ExecutionRestrictions.Movement) != 0;
+			return;
 		}
         if (actor == null || actor.IsDead || _session == null || dungeon is < 1 or > 4 ||
             _session.World.CurrentZone != (ushort)Service.ClientState.TerritoryType ||

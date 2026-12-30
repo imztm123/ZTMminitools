@@ -111,6 +111,8 @@ public sealed class LegacyConfigurationTests : IDisposable
         var cfg=Load(out bool pending);
         Assert.False(pending);
         Assert.True(cfg.AutoYAxisAdjustment);
+        Assert.Equal(0, cfg.ScreenshotKey);
+        Assert.Equal(0, cfg.ScreenshotModifiers);
         Assert.True(cfg.Fsd.AutoSprint);
         Assert.Equal(3u,cfg.Fsd.Farming.DungeonId);
         Assert.Equal(71,cfg.Fsd.RecoveryPotionHpThresholdPercent);

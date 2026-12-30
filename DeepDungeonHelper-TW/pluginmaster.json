@@ -1,0 +1,31 @@
+[
+  {
+    "Author": "LeftEarbud",
+    "Name": "DeepDungeonHelper（深宮引路人台服版）",
+    "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
+    "InternalName": "DeepDungeonHelper",
+    "AssemblyVersion": "1.0.3.7",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 13,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "Description": "台服專用。使用 /ddh 開啟主介面、/ddh mini 切換迷你狀態列、/ddh start 開始探索、/ddh stop 停止探索、/ddh status 查看進度、/ddh help 查看說明。自動探索需要 Palantir 和支援的輸出外掛。前往入口請選常規移動，台服暫不支援快速傳送。請勿混裝其他區服版本。",
+    "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
+    "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.3.7-tw.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.3.7-tw.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.3.7-tw.zip",
+    "LastUpdate": "1798656593",
+    "Tags": [
+      "深宮",
+      "深層迷宮",
+      "DDH",
+      "台服"
+    ],
+    "CategoryTags": [
+      "utility"
+    ],
+    "Changelog": "新增台服專用安裝源。截圖模式可隱藏玩家頭頂文字及原生聊天框。單人挖寶可開完本層勾選的寶箱再傳送。手動遊玩時可開啟首領戰自動走位，開怪和輸出由玩家控制。同步組隊快速登頂、衝刺、入口接續與天之御柱燈籠判斷。台服請使用常規移動，暫不支援快速傳送。"
+  }
+]

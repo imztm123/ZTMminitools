@@ -69,6 +69,7 @@ internal partial class FsdEngine
         ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X - Em, 3*Em),
             ImGuiCond.Appearing, new Vector2(1,0));
         ImGui.SetNextWindowSize(new Vector2(Math.Min(27*Em,viewport.WorkSize.X-2*Em),0),ImGuiCond.Always);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(0, 5*Em), new Vector2(viewport.WorkSize.X,Math.Max(5*Em,viewport.WorkSize.Y-5*Em)));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,new Vector2(1.1f,.8f)*Em);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding,Light ? 0 : Em*.5f);
         bool open = true;
@@ -125,7 +126,10 @@ internal partial class FsdEngine
                 ImGui.TextWrapped(L10n.Text("请在 ACR 中确认已开启非战斗时主动攻击，否则可能选中怪物却不出手。","Enable out-of-combat pulls in your rotation plugin or you may target enemies without attacking."));
             Section(L10n.Text("移动建议","Movement tips"));
             ImGui.TextWrapped(L10n.Text("可按需开启强制移动和防击退。担心超时可适当提高移速，建议单开一个存档，逐步测试当前环境能稳定使用的最高移速。","Use forced movement and knockback prevention as needed. If time is tight, test speed increases gradually on a separate save to find your highest stable speed."));
-            if (Bevel("##reviewDone",L10n.Text("知道了","Dismiss"),ImGui.GetContentRegionAvail().X,true)) open = false;
+            Section(L10n.Text("推荐搭配","Recommended plugins"));
+        ImGui.TextWrapped(L10n.Text("推荐导航：Navex，轻量高效。","Navigation: Navex for lightweight routing."));
+        ImGui.TextWrapped(L10n.Text("推荐自动输出：AE4，特化防溅射。","Rotation: AE4 for splash damage avoidance."));
+        if (Bevel("##reviewDone",L10n.Text("知道了","Dismiss"),ImGui.GetContentRegionAvail().X,true)) open = false;
         }
         finally
         {

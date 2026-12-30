@@ -294,28 +294,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		if (persist) _configuration.Save(_configuration.Fsd);
 	}
 
-	private int _captureFrame = -10;
-
-	private static int Modifiers()
-	{
-		var io = ImGui.GetIO();
-		return (io.KeyCtrl ? 1 : 0) | (io.KeyShift ? 2 : 0) | (io.KeyAlt ? 4 : 0);
-	}
-
-	private static bool Bindable(ImGuiKey key) =>
-		key is >= ImGuiKey.LeftArrow and <= ImGuiKey.Delete or >= ImGuiKey.Key0 and <= ImGuiKey.GraveAccent
-			or >= ImGuiKey.Keypad0 and <= ImGuiKey.KeypadEqual;
-
-	private static string KeyLabel(ImGuiKey key, int mods)
-	{
-		if (!Bindable(key)) return L10n.Text("点击绑定", "Bind");
-		string name = key.ToString();
-		if (key is >= ImGuiKey.Key0 and <= ImGuiKey.Key9) name = name[3..];
-		return ((mods & 1) != 0 ? "Ctrl+" : "") + ((mods & 2) != 0 ? "Shift+" : "") +
-			((mods & 4) != 0 ? "Alt+" : "") + name;
-	}
-
-	private void DrawHeightBinding(float width, float em)
+	private void DrawHeightBinding(float width, float em, GuideShortcuts shortcuts)
 	{
 		if (width >= 36 * em) ImGui.SameLine();
 		ImGui.TextUnformatted(L10n.Text("快捷偏移", "Quick offset"));
@@ -328,46 +307,17 @@ internal sealed class YAxisAdjustController : IDisposable
 			_configuration.Save(_configuration.Fsd);
 		}
 		ImGui.SameLine();
-		int frame = ImGui.GetFrameCount();
-		bool capture = frame - _captureFrame <= 1;
-		string label = capture ? L10n.Text("请按键…", "Press a key…") : KeyLabel((ImGuiKey)_configuration.HeightKey, _configuration.HeightModifiers);
-		if (ImGui.Button(label + "###heightBind")) capture = !capture;
-		if (ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("支持组合键，Esc 取消，右键解除绑定", "Key combos supported. Esc cancels. Right-click to clear."));
-		if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
-		{
-			_configuration.HeightKey = _configuration.HeightModifiers = 0;
-			_configuration.Save(_configuration.Fsd);
-			capture = false;
-		}
-		if (capture && ImGui.IsKeyPressed(ImGuiKey.Escape, false)) capture = false;
-		if (capture)
-		{
-			for (var key = ImGuiKey.LeftArrow; key <= ImGuiKey.KeypadEqual; key++)
-			{
-				if (!Bindable(key) || !ImGui.IsKeyPressed(key, false)) continue;
-				_configuration.HeightKey = (int)key;
-				_configuration.HeightModifiers = Modifiers();
-				_configuration.Save(_configuration.Fsd);
-				capture = false;
-				break;
-			}
-		}
-		_captureFrame = capture ? frame : -10;
+		shortcuts.DrawBinding(GuideShortcut.Height);
 	}
 
-	private void CheckHeightBinding()
+	internal void ApplyHeightShortcut()
 	{
-		var key = (ImGuiKey)_configuration.HeightKey;
-		if (!Bindable(key) || ImGui.GetFrameCount() - _captureFrame <= 1 ||
-			ImGui.GetIO().WantTextInput || ImGui.IsAnyItemActive() || !ImGui.IsKeyPressed(key, false)
-			|| Modifiers() != _configuration.HeightModifiers || _objects.LocalPlayer == null
-			|| !float.IsFinite(_configuration.PresetHeight)) return;
+		if (!MayApplyOffset || _objects.LocalPlayer == null || !float.IsFinite(_configuration.PresetHeight)) return;
 		SetOffset(_configuration.PresetHeight, persist: true);
 	}
 
 	public void DrawOverlay()
 	{
-		if (MayApplyOffset) CheckHeightBinding();
 		float movementYSubtract = ActualYOffset;
 		if (_disposed || !YAxisOverlayPolicy.ShouldDraw(movementYSubtract, MayApplyOffset, _temporaryZeroOffsetActive))
 		{
@@ -386,7 +336,7 @@ internal sealed class YAxisAdjustController : IDisposable
 		}
 	}
 
-	public void DrawSettings(Action<uint> drawIcon)
+	public void DrawSettings(Action<uint> drawIcon, GuideShortcuts shortcuts)
 	{
 		GuideTheme.Section(L10n.Text("高度偏移", "Height offset"));
 		bool allowed = MayApplyOffset;
@@ -444,7 +394,7 @@ internal sealed class YAxisAdjustController : IDisposable
 			_lastPolicyRevision = -1L;
 			_configuration.Save(_configuration.Fsd);
 		}
-		DrawHeightBinding(width, em);
+		DrawHeightBinding(width, em, shortcuts);
 		ImGui.BeginDisabled(!v2);
 		ImGui.Indent();
 		drawIcon(GuideIcons.GroundParty);

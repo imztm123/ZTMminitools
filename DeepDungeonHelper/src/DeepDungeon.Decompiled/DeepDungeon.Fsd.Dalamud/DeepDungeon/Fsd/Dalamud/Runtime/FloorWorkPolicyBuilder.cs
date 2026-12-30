@@ -9,7 +9,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 
 internal static class FloorWorkPolicyBuilder
 {
-	internal static FloorWorkPolicy Build(FarmingPlan? plan, RunOptions options)
+	internal static FloorWorkPolicy Build(FarmingPlan? plan, RunOptions options, bool finishSelectedHoardCoffers = false)
 	{
 		if (plan?.IsTeam == true)
 		{
@@ -28,7 +28,12 @@ internal static class FloorWorkPolicyBuilder
 		bool speedLevelingHarvestChests = farmingMode == FarmingMode.SpeedLeveling && (openGold || openSilver || openBronze);
 		bool harvestChests = farmingMode == FarmingMode.Aetherpool || options.HarvestChestsRequired || speedLevelingHarvestChests;
 		bool searchHoard = options.BandedEnabled && !harvestChests && farmingMode != FarmingMode.DeepProgression && farmingMode != FarmingMode.SpeedLeveling;
-		bool allowBandedOnHarvest = farmingMode != FarmingMode.SpeedLeveling;
+		// Sweep is additive. Inferring SearchHoard after enabling harvest would
+		// drop the Intuition and buried treasure work on exactly these floors.
+		bool sweep = finishSelectedHoardCoffers && plan?.Mode == FarmingMode.Hoard && !discoveryOnly &&
+			(openGold || openSilver || openBronze);
+		bool allowBandedOnHarvest = farmingMode != FarmingMode.SpeedLeveling && (!sweep || options.BandedEnabled);
+		harvestChests |= sweep;
 		return new FloorWorkPolicy(searchHoard, discoveryOnly, harvestChests, openGold, openSilver, openBronze, allowBandedOnHarvest)
         {
             CollectRevealed = plan != null && !discoveryOnly && farmingMode != FarmingMode.Hoard,

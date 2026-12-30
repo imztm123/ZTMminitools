@@ -43,6 +43,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 
 	private readonly Func<float> _movementSpeed;
 	internal Eo30HeadTracker DragonHeads { get; set; }
+	internal bool YieldToManualInput { init => _direct.CancelOnManualInput = value; }
 	private Eo30WingRoute _wingRoute;
 
 	private readonly Action<string, object> _record;

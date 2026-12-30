@@ -4,19 +4,19 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.4.5",
+    "AssemblyVersion": "1.0.4.6",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
     "LoadSync": false,
-    "CanUnloadAsync": false,
+    "CanUnloadAsync": true,
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.5-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.5-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.5-global.zip",
-    "LastUpdate": "1798648878",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.6-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.6-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.6-global.zip",
+    "LastUpdate": "1798656593",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Fixes a stall near the entrance NPC after a set of floors in all four deep dungeons. With automatic travel enabled, DDH can take one short walk closer after two unanswered interactions. Party gathering, entry confirmation and save checks remain in place."
+    "Changelog": "Screenshot mode hides player nameplates and game chat. Solo hoard runs can finish selected coffers before taking the passage. Manual boss movement can dodge during combat while you control pulls and attacks. Added setup recommendations and special thanks."
   }
 ]

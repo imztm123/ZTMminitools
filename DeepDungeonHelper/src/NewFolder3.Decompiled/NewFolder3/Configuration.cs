@@ -29,6 +29,10 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 
 	public int HeightModifiers { get; set; }
 
+	public int ScreenshotKey { get; set; }
+
+	public int ScreenshotModifiers { get; set; }
+
 	public bool AutoYAxisAdjustment { get; set; }
 
 	public bool MovementYDisableInParty { get; set; }

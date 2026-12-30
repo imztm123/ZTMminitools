@@ -400,7 +400,7 @@ public sealed class DeepDungeonUi
 		}
 	}
 
-	private static bool HasVisibleEntryModal()
+	internal static bool HasVisibleEntryModal()
 	{
 		if (!IsAddonVisible("SelectString") && !IsAddonVisible("SelectYesno") && !IsAddonVisible("Talk") && !IsAddonVisible("EventTalk"))
 		{

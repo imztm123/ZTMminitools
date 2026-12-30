@@ -1,15 +1,15 @@
 {
   "Author": "LeftEarbud",
-  "Name": "DeepDungeonHelper（深宮引路人台服測試版）",
-  "Punchline": "深層迷宮探索助手",
+  "Name": "DeepDungeonHelper（深宮引路人台服版）",
+  "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
   "InternalName": "DeepDungeonHelper",
-  "AssemblyVersion": "1.0.3.6",
+  "AssemblyVersion": "1.0.3.7",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 13,
   "LoadRequiredState": 0,
   "LoadSync": false,
   "CanUnloadAsync": false,
-  "Description": "僅供台服 API 13 相容性測試。尚未完成原生依賴驗證。",
+  "Description": "台服專用。使用 /ddh 開啟主介面、/ddh mini 切換迷你狀態列、/ddh start 開始探索、/ddh stop 停止探索、/ddh status 查看進度、/ddh help 查看說明。自動探索需要 Palantir 和支援的輸出外掛。前往入口請選常規移動，台服暫不支援快速傳送。請勿混裝其他區服版本。",
   "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
-  "RepoUrl": "https://github.com/imztm123/ZTMminitools"
+  "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW"
 }

@@ -28,6 +28,7 @@ internal partial class FsdEngine
 	private void DrawAssistant(bool includeIntuition)
 	{
 		DrawRefreshCompanions();
+		DrawBossMovementAssist();
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		try
 		{
@@ -59,6 +60,24 @@ internal partial class FsdEngine
 			if (includeIntuition) DrawIntuition();
 		}
 		finally { ImGui.EndDisabled(); }
+	}
+
+	private void DrawBossMovementAssist()
+	{
+		Section(L10n.Text("自动位移","Automatic movement"));
+		bool running = IsRunActive;
+		bool enabled = running || _configuration.ManualBossMovement;
+		ImGui.BeginDisabled(running);
+		if (ImGui.Checkbox(L10n.Text("自动位移##bossOnly", "Automatic movement##bossOnly"), ref enabled) && !IsRunActive)
+		{
+			_configuration.ManualBossMovement = enabled;
+			_configuration.Save();
+		}
+		ImGui.EndDisabled();
+		WrapColor(MutedText, running
+			? L10n.Text("自动探索期间始终开启。停止后恢复手打设置。","Automatic runs use movement. Your manual setting returns when the run ends.")
+			: L10n.Text("手打时只在 Boss 层进战后辅助走位。请自行开怪、输出，普通层由你控制。手动移动时优先听从你的输入。",
+				"Manual play: dodge only during boss fights. You pull, attack and play regular floors. Your movement takes priority."));
 	}
 
 	private void DrawFoodOptions()
@@ -238,6 +257,9 @@ internal partial class FsdEngine
 		if (ImGui.Checkbox(L10n.Text("自动冲刺（无冷却）", "Auto-sprint (no cooldown)"), ref v6))
 		{
 			movement.AutoSprint = v6;
+            TwTrace.Emit("tw-assist-edit",new { setting="AutoSprint", enabled=v6, separate,
+                editedArea=separate ? _movementEditor+1 : 0, liveArea=_currentDeepDungeonState.DungeonId,
+                active=_configuration.InspectMovement().Selected.AutoSprint });
 			_configuration.Save();
 		}
 		ImGui.SameLine();
@@ -310,6 +332,9 @@ internal partial class FsdEngine
 		if (ImGui.Checkbox(L10n.Text("强制移动", "Forced movement"), ref forceMovement))
 		{
 			movement.ForceMovementEnabled = forceMovement;
+            TwTrace.Emit("tw-assist-edit",new { setting="ForceMovementEnabled", enabled=forceMovement, separate,
+                editedArea=separate ? _movementEditor+1 : 0, liveArea=_currentDeepDungeonState.DungeonId,
+                active=_configuration.InspectMovement().Selected.ForceMovementEnabled });
 			_configuration.Save();
 		}
 		ImGui.SameLine();

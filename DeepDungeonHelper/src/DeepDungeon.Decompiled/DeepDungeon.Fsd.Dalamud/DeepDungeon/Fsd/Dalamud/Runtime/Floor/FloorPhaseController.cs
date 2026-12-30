@@ -186,7 +186,9 @@ public sealed class FloorPhaseController
 		return _floorRuntime?.GetActivityProjection(_phase);
 	}
 
-	internal bool ForceMovementInteractionProtected => _floorRuntime != null && !_floorRuntime.IsDisposed && _floorRuntime.ForceMovementInteractionProtected;
+	internal PendingFloorItemUse? PendingMovementItem => _floorRuntime is { IsDisposed: false } active ? active.ItemUse.Pending : null;
+
+    internal bool ForceMovementInteractionProtected => _floorRuntime != null && !_floorRuntime.IsDisposed && _floorRuntime.ForceMovementInteractionProtected;
 
 	internal SprintFloorPriority SprintPriority(DateTime now) =>
 		_floorRuntime is { IsDisposed: false } active ? active.SprintPriority(now) : default;

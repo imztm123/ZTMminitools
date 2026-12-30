@@ -129,8 +129,14 @@ public sealed class Batch12StartupAndCommandsTests
 	[Fact]
 	public void Host_manifest_description_lists_only_common_commands()
 	{
-		string manifestPath = Path.Combine(AppContext.BaseDirectory, "DeepDungeonHelper.json");
+		// The console runner may have its own manifest in AppContext.BaseDirectory.
+		var host = typeof(NewFolder3.Configuration).Assembly;
+		string manifestPath = Path.Combine(Path.GetDirectoryName(host.Location)!, "DeepDungeonHelper.json");
 		using JsonDocument document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+		Assert.Equal(host.GetName().Version?.ToString(), document.RootElement.GetProperty("AssemblyVersion").GetString());
+		Assert.Equal("DeepDungeonHelper", document.RootElement.GetProperty("InternalName").GetString());
+		Assert.Equal(typeof(Dalamud.Plugin.IDalamudPluginInterface).Assembly.GetName().Version!.Major,
+			document.RootElement.GetProperty("DalamudApiLevel").GetInt32());
 		string description = document.RootElement.GetProperty("Description").GetString() ?? string.Empty;
 		Assert.Contains("/ddh", description);
 		Assert.Contains("/ddh mini", description);

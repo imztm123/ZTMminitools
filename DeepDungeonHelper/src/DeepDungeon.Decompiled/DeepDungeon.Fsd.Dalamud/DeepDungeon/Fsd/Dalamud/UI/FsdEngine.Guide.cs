@@ -266,5 +266,6 @@ internal partial class FsdEngine
 			ImGui.TextWrapped(L10n.Text("独立仓库：https://github.com/imztm123/DeepDungeonHelper", "Standalone https://github.com/imztm123/DeepDungeonHelper"));
 			ImGui.PopTextWrapPos();
 		}
+		DrawSupporters();
 	}
 }

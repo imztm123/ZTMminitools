@@ -46,6 +46,63 @@ public class TwPortChecks
         Assert.False(MobPullPolicy.CanInitiate(FarmingMode.SpeedLeveling, 3, 1, 0, "亞靈智慧之靈"));
     }
 
+#if DDH_TW
+    [Fact]
+    public void OptionalSaveLabelsCannotCreateAnEmptyOrEnabledSlot()
+    {
+        Assert.False(SaveSlotUiPolicy.IsBlockingMessage("機工士", null, null));
+        Assert.True(SaveSlotUiPolicy.IsBlockingMessage("完成", null, "完成"));
+        Assert.True(SaveSlotUiPolicy.TryParse(0, "第11層", "無存檔", "", false, out var slot, out _));
+        Assert.False(slot.Empty);
+        Assert.False(slot.Enterable);
+        Assert.False(SaveSlotUiPolicy.TryParse(0, "未讀取", "無存檔", "", true, out _, out _));
+        Assert.False(SaveSlotUiPolicy.TryParse(0, "第11層", null, "", true, out _, out _));
+    }
+
+    private sealed class Grid : INavigationGrid
+    {
+        public int Width => 256;
+        public int Height => 256;
+        public (int x,int y) WorldToGrid(Vector3 p) => ((int)(p.X*2+128),(int)(p.Z*2+128));
+        public Vector3 GridToWorld(int x,int y) => new((x-128)*0.5f+0.25f,0,(y-128)*0.5f+0.25f);
+        public bool IsFree(int x,int y) => x>=0 && x<Width && y>=0 && y<Height;
+        public bool CanStand(Vector3 p) => Math.Abs(p.X)<64 && Math.Abs(p.Z)<64;
+        public bool CanTraverse(Vector3 from,Vector3 to) => CanStand(from)&&CanStand(to);
+    }
+
+
+    [Fact]
+    public void SightTrapsRejectShortcutsAndCorrectionsButAllowLeaving()
+    {
+        Assert.True(FloorObjectEvidenceTracker.IsSightTrapIndicatorBaseId(3, 2013284));
+        Assert.False(FloorObjectEvidenceTracker.IsSightTrapIndicatorBaseId(2, 2013284));
+        Assert.False(FloorObjectEvidenceTracker.IsSightTrapIndicatorBaseId(3, 2007542));
+        var grid = new SightTrapGrid(new Grid(), [Vector2.Zero]);
+        Assert.False(grid.CanStand(Vector3.Zero));
+        Assert.False(grid.CanTraverse(new(-5,0,0), new(5,0,0)));
+        Assert.True(grid.CanTraverse(new(-5,0,2), new(5,0,2)));
+        Assert.True(grid.CanTraverse(new(0.5f,0,0), new(3,0,0)));
+        Assert.False(grid.Allows(new(-3,0),new(NavigationCommandKind.Wait,default,new(3,0))));
+        var q = new NavigationRequest(DateTime.UtcNow, new(-5,0), new(5,0), 0.3f, 6, grid);
+        var route = new NavigationPlanner().Plan(q, default);
+        Assert.Equal(EncounterRouteKind.Ready,route.Kind);
+        Assert.True(route.Points.Length > 2);
+        for (int i=1; i<route.Points.Length; i++)
+            Assert.True(grid.Clear(route.Points[i-1].Position,route.Points[i].Position));
+    }
+
+    [Fact]
+    public void ReentrantNativeLogComparisonPreservesAllParameters()
+    {
+        var a = new NativeDeepDungeonLogMessage(123, 1, 2, 3) { Value3 = 7 };
+        Assert.True(NativeDeepDungeonLogMessageSource.SamePayload(a, a));
+        Assert.False(NativeDeepDungeonLogMessageSource.SamePayload(a, a with { Value3 = 8 }));
+        var text = new NativeDeepDungeonLogMessage(123, 0, 0, 1) { HasString = true, StringBytes = "甲"u8.ToArray() };
+        Assert.False(NativeDeepDungeonLogMessageSource.SamePayload(text, text with { StringBytes = "乙"u8.ToArray() }));
+        Assert.False(NativeDeepDungeonLogMessageSource.SamePayload(text, text with { HasString = false }));
+    }
+#endif
+
     [Theory]
     [InlineData(12322)]
     [InlineData(12323)]

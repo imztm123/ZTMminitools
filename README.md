@@ -24,11 +24,13 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.4.4
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.4.4.zip)
-- [国际服英文客户端版 v1.0.4.5](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- 两版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
+- 国服当前版本为 v1.0.4.5
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.4.5.zip)
+- [国际服英文客户端版 v1.0.4.6](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- [台服版 v1.0.3.7](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-31
+- **1.0.4.5 国服更新** 新增截图模式，可用快捷键隐藏玩家头顶文字和原生聊天框。单人挖宝可在开完本层勾选的宝箱后再传送。手打时可单独开启 Boss 战自动走位，仍由玩家开怪和输出。出发前审查增加插件推荐，说明页新增特别鸣谢。 [更新说明](DeepDungeonHelper/README.md#1045-更新)
 - **1.0.4.4 国服更新** 修复四宫打完一组出本后偶尔停在入口，需要手动前进一步才会与 NPC 交互的问题。开启自动前往时，连续两次交互无响应会尝试沿导航路线靠近一次。保留组队集合、入场确认和存档归属校验。 [更新说明](DeepDungeonHelper/README.md#1044-更新)
 - **1.0.4.3 国服更新** 新增四宫组队快速登顶。全员选同一模式，从各宫最高入口新建存档，沿用组队登顶道具规则，完成一轮后保档停止。修复组队换组核档关窗时序，补充握手与层段不匹配提示。优化远距离开箱冲刺、宝藏寻路及天宫多灯笼择优，减少舞者友方技能失败造成的站位误判。 [更新说明](DeepDungeonHelper/README.md#1043-更新)
 - **1.0.4.1 国服更新** 修复四宫组队登顶、挖宝和固定队练级卡在入口集合的问题，入场前重新核对全员位置。改进首领通关退本窗口识别，超时提醒接管。修正灵极魂等自身技能被误判为攻击，增加战斗中输出停滞恢复。 [更新说明](DeepDungeonHelper/README.md#1041-更新)

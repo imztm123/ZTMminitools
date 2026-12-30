@@ -95,6 +95,9 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 	private readonly FsdApplication _application;
 
 	private readonly YAxisAdjustController _yAxis;
+	private readonly GuideShortcuts _shortcuts;
+	private readonly ScreenshotMode _screenshotMode;
+	private readonly ScreenshotControls _screenshots;
 
 	private readonly FsdWindow _window;
 
@@ -216,7 +219,10 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			application = FsdApplication.CreateStandalone(pluginInterface, _configuration, ProductIdentity.HostIdentity, text, NewFolder3BuildProfile.CreateDetailedMapHostOptions(), () => yAxisController.ActualYOffset, _communityEvidenceCollector, runTelemetryObserver2, _accessGate.TryAuthorizeFsdStart, () => _accessGate.FsdStartDenialNotice, null, yAxisController.BeginTemporaryZeroOffset, yAxisController.EndTemporaryZeroOffset, ProductIdentity.ReleaseDate, _configuration.Notifications, () => _configuration.SaveNotifications());
 			_application = application;
 			application.WriteTwStartupDiagnostics(pluginLog, gameData);
-			_window = new FsdWindow(_application, _yAxis, () => _windowCoordinator?.ToggleFromMain());
+			_shortcuts = new GuideShortcuts(_configuration);
+			_screenshotMode = ScreenshotMode.Create(pluginInterface, pluginLog);
+			_screenshots = new ScreenshotControls(_screenshotMode, _shortcuts);
+			_window = new FsdWindow(_application, _yAxis, _shortcuts, _screenshots, () => _windowCoordinator?.ToggleFromMain());
 			_miniWindow = new FsdMiniWindow(_application, () => _windowCoordinator?.ToggleFromMini());
 			_windowCoordinator = new FsdWindowModeCoordinator(new WindowOpenState(_window), new WindowOpenState(_miniWindow));
 			_windows.AddWindow(_window);
@@ -259,6 +265,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 					_pluginInterface.UiBuilder.Draw -= Draw;
 				}
 			}, list);
+			RollBack(() => _screenshotMode?.Dispose(), list);
 			RollBack(RemoveCommands, list);
 			RollBack(_windows.RemoveAllWindows, list);
 			RollBack(() =>
@@ -357,6 +364,12 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 		_application.DrawRunSummary();
 		_application.DrawStartupReport(_configuration.AutoYAxisAdjustment, _yAxis.PartyOffsetDisabled,
 			_yAxis.GroundedByRole, _yAxis.ActualYOffset);
+		switch (_shortcuts.Poll())
+		{
+			case GuideShortcut.Height: _yAxis.ApplyHeightShortcut(); break;
+			case GuideShortcut.Screenshot: _screenshots.Toggle(); break;
+		}
+		_screenshots.DrawNotice();
 	}
 
 	private void OnFrameworkUpdate(IFramework framework)
@@ -367,6 +380,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			_legacyNoticePending = false;
 			_application.PrintCommandMessage(ConfigurationUpgrade.FallbackNotice(L10n.Current));
 		}
+		_screenshotMode.Update();
 		_yAxis.UpdateTemporaryZeroOffsetSafety(_application.CurrentDeepDungeonState);
 		_application.Update(framework);
 		_yAxis.Update(_application.CurrentDeepDungeonState);
@@ -409,6 +423,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 	{
 		if (!_disposed)
 		{
+			_screenshotMode.Dispose();
 			_framework.Update -= OnFrameworkUpdate;
 			_pluginInterface.UiBuilder.OpenConfigUi -= OpenWindow;
 			_pluginInterface.UiBuilder.Draw -= Draw;

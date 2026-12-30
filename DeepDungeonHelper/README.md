@@ -2,7 +2,9 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.4**。 [国服安装包](DeepDungeonHelper-v1.0.4.4.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.5**。 [国服安装包](DeepDungeonHelper-v1.0.4.5.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+
+[台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
 ## 署名与修改声明
 
@@ -16,6 +18,15 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.5 更新
+
+- 设置页新增截图模式。可以绑定组合键，同时隐藏玩家姓名、称号、部队简称和原生聊天框，再按恢复。请等画面刷新，分享前另行检查队伍、目标栏和第三方界面。
+- 单人挖宝可在「寻宝 → 宝箱选择」开启「开完本层所选宝箱再传送」。只收勾选的箱型，满仓无法处理、不可达或重试耗尽时跳过。组队挖宝沿用职责分工。
+- 辅助页新增「自动位移」。手打时只在 Boss 进战后辅助躲避，普通层、开怪和输出由玩家处理。自动探索中始终开启，停止后恢复个人设置。
+- 启动审查加入 Navex 与 AE4 推荐，说明页新增「特别鸣谢」。
+
+安装包 SHA-256 `928e08758a6a23db58c9c76a660a3ed18f08a93a8d8e62c5be75e4295d7a85c3`
 
 ## 1.0.4.4 更新
 

@@ -53,6 +53,7 @@ internal partial class FsdEngine : IDisposable
 {
     partial void ApplyBossRoomSpeedPolicy(ref bool suppress);
     partial void ObserveRoomMovement(bool orbitCombat,bool suppress);
+    partial void ObserveAssistFrame(bool priority);
     partial void DrawAssistEvidence(bool selected);
 	private sealed record ProgressionCheckpoint(ulong Character, FarmingPlan Plan, SaveSlotSnapshot Slot, int CompletedCycles, int Failures, string SettingsFingerprint, string? InvalidSourceReason = null);
 
@@ -1666,6 +1667,7 @@ internal partial class FsdEngine : IDisposable
 
 	internal void SuspendBossMovement()
 	{
+		_manualBoss.Stop();
 		_ddHost?.FloorController.SuspendBossMovement();
 	}
 
@@ -1784,7 +1786,7 @@ internal partial class FsdEngine : IDisposable
 		if (_executionLease.IsHeld)
 		{
 			RunHost? ddHost2 = _ddHost;
-			if (ddHost2 == null || !ddHost2.FsdActive)
+			if (!ManualEncounterActive && (ddHost2 == null || !ddHost2.FsdActive))
 			{
 				_executionLease.Release();
 			}
@@ -1843,6 +1845,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			_autoSprint?.ReportException(ex, "sprint-diagnostic");
 		}
+        ObserveAssistFrame(priorityOperationActive);
 		NavDebug.Tick();
 		PublishActivitySnapshot();
 		SampleFloorPanel();
@@ -2041,7 +2044,8 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
-			ChatEvents.Message -= ObserveTrap;
+		_manualBoss.Stop();
+		ChatEvents.Message -= ObserveTrap;
 		VNav.Reset();
 		Utilities.DirectMovementController.StopOffsetSyncPulse();
 		FixedPartyOffsetBridge.ForceRelease(FixedPartyOffsetBridge.CombatRaiseLease);
@@ -2557,6 +2561,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		try
 		{
+			_manualBoss.Stop();
 			_executionLease.Acquire();
 			if (_ddHost == null)
 			{

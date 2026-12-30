@@ -17,6 +17,9 @@ internal sealed class HohLanternSession
 {
     private (byte Floor, ulong Actor, uint? Arg, bool Stable, long At)? _touch;
     internal bool Counterexample { get; private set; }
+    // API 13 initially samples only. A stable local lamp and the immediately
+    // following floor in this run corroborate the hint without trusting a raw offset alone.
+    internal bool ExitConfirmed { get; private set; }
 
     internal void Stepped(byte floor, ulong actor, uint? arg, bool stable, long now,
         Action<string,object> record)
@@ -42,14 +45,20 @@ internal sealed class HohLanternSession
         _touch = null;
         bool verified = area==2 && floor==t.Floor+1 && now>=t.At && now-t.At<30000;
         if (verified && t.Stable && HohLanternPolicy.Risk(t.Arg)) Counterexample=true;
+        if (verified && t.Actor != 0 && t.Stable && HohLanternPolicy.Applies(area,t.Floor) &&
+            HohLanternPolicy.Preferred(t.Arg) && !Counterexample) ExitConfirmed=true;
         record("hoh-lantern-outcome",new { floor=t.Floor,t.Actor,t.Arg,next=floor,
-            result=verified?"transfer":"unknown",disabled=Counterexample });
+            result=verified?"transfer":"unknown",disabled=Counterexample,exitConfirmed=ExitConfirmed });
     }
 
-    internal void Forget() => _touch = null;
+    internal void Forget()
+    {
+        _touch = null;
+        ExitConfirmed = false;
+    }
 }
 
-internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bool enabled,
+internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bool trustedClient,
     Action<string,object> record) : IDisposable
 {
     internal sealed record Route(Vector3[] Points, float Length);
@@ -220,6 +229,7 @@ internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bo
         if (!combat && !committed && !partyWaiting) Request(player, choices, now);
         var chosen=baseline;
         string reason="unchanged";
+        bool enabled = trustedClient || session.ExitConfirmed;
         if (!enabled) reason="sample-only";
         else if (_fallback || session.Counterexample) reason="disabled";
         else if (committed || partyWaiting) reason="committed";

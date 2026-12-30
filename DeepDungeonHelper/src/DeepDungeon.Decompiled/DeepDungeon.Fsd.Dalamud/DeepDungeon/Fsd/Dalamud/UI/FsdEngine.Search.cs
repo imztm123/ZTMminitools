@@ -20,7 +20,7 @@ internal partial class FsdEngine
         new(Page.Explore,"循环探索","Repeat","暂停 继续 启动 停止 日志 历史日志 导出日志 战绩 收获统计 历史 探索记录 导出 CSV 效率 start stop pause history stats logs"),
         new(Page.Map,"楼层地图与特殊道具","Deep dungeon map and items","房间 地图 手动 道具 魔石 魔陶器 map items"),
         new(Page.Treasure,"埋藏的宝藏","Accursed Hoard","盲踩 隐藏宝藏 感知宝藏 挖宝 直觉 intuition"),
-        new(Page.Treasure,"宝箱选择","Coffers","金箱 银箱 铜箱 开箱 chest"),
+        new(Page.Treasure,"宝箱选择","Coffers","金箱 银箱 铜箱 开箱 chest 挖宝 开完本层所选宝箱再传送 全开 清箱 摸箱 sweep coffers"),
         new(Page.Treasure,"开箱交互","Interaction","开箱 交互 重试 retry"),
         new(Page.Treasure,"探索结算","Run summary","结算面板 战绩 统计 记录 stats"),
         new(Page.Treasure,"固定队协作","Fixed party","组队 队员 队长 实时状态 面板 集合 team"),
@@ -31,16 +31,19 @@ internal partial class FsdEngine
         new(Page.Assist,"恢复药剂","Potions","回血 恢复药 预设 库存 预警 阈值 复活 不死鸟 血量 藥水 healing preset"),
         new(Page.Assist,"探索策略","Run strategy","魔陶器 原型 保留 优先级 道具决策 决策日志 远程威胁 item decisions 使用条件 自动使用 传送门 魔香 魔石 亚灵体 增加宝箱 改变敌人 解除诅咒 提高掉落 形态变化 Witching 感知宝藏 怪物名单 黑名单 白名单 预设 模板 简介 趣味 时间管理大师 残血战神 玻璃大炮 赌狗永不为奴 召唤师体验卡 分享 导入 导出 实况条件 styles description time health 魔法效果解除 强化攻击 强化防御 全景 咒印解除 大漩涡 缓速 恐慌装甲 减少敌人 重生 preset pomander serenity magicite incense demiclone blacklist whitelist"),
         new(Page.Assist,"自动进食","Food","食物 自动吃食物 吃饭 eat meal"),
+        new(Page.Assist,"自动位移","Automatic movement","自动走位 手动 手打 首领 Boss 躲避 走位 dodge manual"),
         new(Page.Assist,"移动辅助","Movement","分宫 四宫 冲刺 跳过状态 防击退 强制移动 防擊退 強制移動 提高移动速度 加速 移速 sprint knockback speed"),
         new(Page.Settings,"探索设置","Run settings","自动前往深宫（入口） 自動前往深宮（入口） 自动前往迷宫入口 自動前往迷宮入口 出行方式 常规移动 常規移動 快速传送 快速傳送 智能潜水 智能潛水 飞行导航 飛行導航 travel mode normal travel quick travel smart dive fly flying 自动步行 步行 寻路 导航 Navex vnavmesh walk navigation 传送 传送费用 水晶 乙太之光 傳送 集合 组队 入口 NPC teleport tp travel party gather entrance aetheryte"),
         new(Page.Settings,"界面主题","Theme","随机 固定主题 切换语言 简体中文 繁体中文 英语 英文 語言 語系 介面 language english"),
         new(Page.Settings,"桌面悬浮窗","Desktop overlay","后台 窗口 透明 穿透 置顶 迷你状态条 mini background"),
+        new(Page.Settings,"截图模式","Screenshot mode","截图 截圖 姓名板 玩家ID 玩家姓名 隐藏名字 隱藏名字 隐藏玩家姓名 隱藏玩家姓名 隐藏聊天框 隱藏聊天框 hide chat 热键 熱鍵 快捷键 快捷鍵 截屏 隐私 隱私 稱號 称号 部队简称 screenshot nameplate privacy hotkey hide player names"),
         new(Page.Settings,"高度偏移","Height offset","自动偏移 灵活动态偏移 遁地 热键 快捷键 y axis hotkey"),
         new(Page.Settings,"地图设置","Map settings","内建 详细地图 底图 palantir"),
         new(Page.Settings,"快捷指令","Commands","命令 ddh"),
         new(Page.Settings,"消息提醒","Notifications","声音 提示音 闪烁 提醒测试 sound"),
         new(Page.Settings,"远程消息提醒","Remote notifications","微信 推送 密钥 discord webhook PushPlus Server酱 指定楼层 重生 测试消息 通知 push"),
         new(Page.Help,"深宫引路人","Deep Dungeon Helper","说明 反馈 社区 Discord"),
+        new(Page.Help,"特别鸣谢","Special thanks","赞助 支持者 太阳 月亮 星星 transparent-duck supporters"),
         new(Page.Help,"探索配套","Companion plugins","自动输出 导航 Navex vnavmesh Palantir ACR AEAssist4 RSR")
     ];
 
@@ -79,6 +82,7 @@ internal partial class FsdEngine
                 {
                     _guidePage = item.Page;
                     ScrollToSection = label;
+                _focusThanks = item.Page == Page.Help && item.Zh == "特别鸣谢";
                     _focusGroup = item.Page==Page.Assist ? item.Zh : null;
                     _searchQuery = "";
                     return;

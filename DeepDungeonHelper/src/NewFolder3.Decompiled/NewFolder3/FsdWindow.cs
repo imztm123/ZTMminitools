@@ -12,24 +12,36 @@ namespace NewFolder3;
 
 internal sealed class FsdWindow : Window
 {
+#if DDH_GLOBAL || DDH_TW
+	internal const string SupportUrl = "https://www.patreon.com/17395251/join";
+	internal static string SupportTooltip => L10n.Text("在 Patreon 支持 LeftEarbud", "Support LeftEarbud on Patreon");
+#else
+	internal const string SupportUrl = "https://ifdian.net/a/LeftEarbud";
+	internal static string SupportTooltip => L10n.Text("在爱发电支持 LeftEarbud", "Support LeftEarbud on Afdian");
+#endif
 	private readonly FsdApplication _application;
 	private readonly Action<Action<uint>> _drawHeight;
 
-	public FsdWindow(FsdApplication application, YAxisAdjustController yAxis, Action toggleMini = null)
+	public FsdWindow(FsdApplication application, YAxisAdjustController yAxis, GuideShortcuts shortcuts, ScreenshotControls screenshots, Action toggleMini = null)
 		: base(ProductIdentity.DisplayName + "###" + ProductIdentity.InternalName, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
 	{
 		_application = application ?? throw new ArgumentNullException(nameof(application));
-		_drawHeight = (yAxis ?? throw new ArgumentNullException(nameof(yAxis))).DrawSettings;
+		ArgumentNullException.ThrowIfNull(yAxis);
+		_drawHeight = icon =>
+		{
+			screenshots.DrawSettings();
+			yAxis.DrawSettings(icon, shortcuts);
+		};
 		Size = new Vector2(720, 650);
 		SizeCondition = ImGuiCond.FirstUseEver;
 		TitleBarButtons.Add(new TitleBarButton
 		{
 			Icon = Dalamud.Interface.FontAwesomeIcon.Heart,
-			ShowTooltip = () => ImGui.SetTooltip(L10n.Text("在爱发电支持 LeftEarbud", "Support LeftEarbud on Afdian")),
+			ShowTooltip = () => ImGui.SetTooltip(SupportTooltip),
 			Click = button =>
 			{
 				if (button == ImGuiMouseButton.Left)
-					Dalamud.Utility.Util.OpenLink("https://ifdian.net/a/LeftEarbud");
+					Dalamud.Utility.Util.OpenLink(SupportUrl);
 			}
 		});
 		TitleBarButtons.Add(new TitleBarButton

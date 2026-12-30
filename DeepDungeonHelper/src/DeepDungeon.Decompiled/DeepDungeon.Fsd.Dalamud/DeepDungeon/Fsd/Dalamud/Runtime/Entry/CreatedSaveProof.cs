@@ -62,6 +62,16 @@ internal sealed class CreatedSaveProof
     internal static CreatedSaveProof? Get(FarmingSession session) =>
         Claims.TryGetValue(session,out var proof) && !proof.Consumed && session.OwnedSlot==proof._slot ? proof : null;
 
+    // Consumed receipts cannot authorize another selection. The exact flow that
+    // verified the empty slot must still be allowed to finish closing its windows.
+    internal static bool CanPollCleanup(FarmingSession session, GenericDeleteSaveFlow? flow)
+    {
+        if (!Claims.TryGetValue(session, out var claim) || session.OwnedSlot != claim._slot ||
+            session.Plan.DungeonId != claim._dungeon || !claim._entered) return false;
+        if (flow == null) return !claim.Consumed;
+        return ReferenceEquals(flow.Proof, claim) && flow.VerifiedEmpty == claim.Consumed;
+    }
+
     internal static void Pause(FarmingSession session,object checkpoint)
     {
         if (Get(session) is { _entered:true } proof && session.Source.Pinned is { } pinned &&

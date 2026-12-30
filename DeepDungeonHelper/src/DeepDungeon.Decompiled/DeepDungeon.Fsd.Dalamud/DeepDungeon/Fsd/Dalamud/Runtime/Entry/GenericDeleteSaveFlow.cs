@@ -16,8 +16,13 @@ using DeepDungeon.Fsd.Dalamud.moveHelper;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
-public sealed class GenericDeleteSaveFlow
+public sealed partial class GenericDeleteSaveFlow
 {
+    // Implemented only by the strict API 13 adapter. No adapter, no authorization.
+    partial void ResetDeleteConsent();
+    unsafe partial void ReviewDeleteConsent(nint dialog, ref bool ready, ref string? refusal);
+    partial void CheckConsentContinuity(bool visible, ref bool lost);
+
 	private EntranceWindowCleanup _cleanup = new EntranceWindowCleanup();
 
 	private RunContext? _ctx;
@@ -63,6 +68,46 @@ public sealed class GenericDeleteSaveFlow
 	private long? _deleteSubmittedAt;
 
 	private bool _targetSlotObservedEmptyAfterDelete;
+    private long _verifiedAt;
+    private string _lastWait = "";
+    private nint _verifiedWindow;
+    private ushort _verifiedWindowId;
+    internal bool VerifiedEmpty => _targetSlotObservedEmptyAfterDelete;
+
+    internal static bool SameRequestedSave(CreatedSaveProof? proof,uint dungeon,int slot,
+        IReadOnlyList<SaveSlotSnapshot> requested,IReadOnlyList<SaveSlotSnapshot> current,(ulong Actor,uint Job) who) =>
+        proof!=null && proof.CanSelect(dungeon,slot,current,who) && current.SequenceEqual(requested);
+
+    internal bool AcceptEmpty(IReadOnlyList<SaveSlotSnapshot> rows, (ulong Actor,uint Job) who, long now)
+    {
+        if (VerifiedEmpty || Proof == null || !Proof.Matches(_dungeon.DutyDungeonId, _slotIndex, rows, who) ||
+            !rows[_slotIndex].Empty || rows[_slotIndex].StartFloor != 0) return false;
+        Proof.Consume();
+        _verifiedAt = now;
+        _targetSlotObservedEmptyAfterDelete = true;
+        TraceCleanup("empty");
+        return true;
+    }
+
+    internal enum ClosingStep { Wait, CloseList, CloseMenu, Done, Stop }
+    internal static ClosingStep Closing(long elapsed, bool dialog, bool list, bool sameList, bool menu)
+    {
+        if (!dialog && !list && !menu && elapsed >= 400) return ClosingStep.Done;
+        if (elapsed < 0 || elapsed >= 10000) return ClosingStep.Stop;
+        if (dialog) return ClosingStep.Wait;
+        if (list) return sameList ? ClosingStep.CloseList : ClosingStep.Stop;
+        if (menu) return ClosingStep.CloseMenu;
+        return ClosingStep.Wait;
+    }
+
+    private void TraceCleanup(string step, string reason = "")
+    {
+        TwTrace.Emit("tw-save-cleanup", new
+        {
+            step, reason, lastWait = _lastWait, dungeon = _dungeon.DutyDungeonId, slot = _slotIndex, proof = Proof != null,
+            selected = _deleteSlotClickSent, submitted = _deleteSubmittedAt.HasValue, verified = VerifiedEmpty
+        });
+    }
 
 	private bool _freshListRequested;
 
@@ -93,7 +138,13 @@ public sealed class GenericDeleteSaveFlow
 	public void Prepare(RunContext context)
 	{
 		_ctx = context;
-        if(SaveEventCompat.Strict)SaveEventCompat.ResetRead();
+        if(SaveEventCompat.Strict)
+        {
+            ResetDeleteConsent();
+            SaveEventCompat.ResetRead();
+            _requestWait.Clear();
+            _requestedRows = null;
+        }
 		_cleanup = new EntranceWindowCleanup();
 		_cooldowns.Clear();
 		_seenSince.Clear();
@@ -106,6 +157,8 @@ public sealed class GenericDeleteSaveFlow
 		_deleteSlotClickSent = false;
 		_deleteSubmittedAt = null;
 		_targetSlotObservedEmptyAfterDelete = false;
+        _lastWait = "entrance";
+        TraceCleanup("prepare");
 		_freshListRequested = false;
 		_npcNavHelper = new NavigationHelper(context.Navigator);
 		if (_ctx != null)
@@ -135,9 +188,37 @@ public sealed class GenericDeleteSaveFlow
 		if (SaveEventCompat.Strict && !_targetSlotObservedEmptyAfterDelete)
         {
             if (Proof==null || Proof.Consumed)
-                return Fail("無法證明存檔為本次探索新建，保留存檔。");
+                return Fail("無法證明存檔為本次探索新建，保留存檔。", "receipt");
             if ((_freshListRequested || _deleteSlotClickSent || _deleteSubmittedAt.HasValue) && _requestWait.Expired(Environment.TickCount64))
-                return Fail("等待刪除清單或確認結果逾時。請手動檢查存檔，未重送指令。");
+                return Fail("等待刪除清單或確認結果逾時。請手動檢查存檔，未重送指令。", "request-timeout");
+        }
+        // No path back to selection, confirmation or NPC requests after verification.
+        if (SaveEventCompat.Strict && VerifiedEmpty)
+        {
+            if (DateTime.Now < _nextTry) return false;
+            bool list = DeepDungeonUi.TryGetVisibleAddon("DeepDungeonSaveData", out var window);
+            bool ready = list && DeepDungeonUi.TryGetAddon("DeepDungeonSaveData", out var loaded) && loaded == window;
+            bool sameList = ready && (nint)window == _verifiedWindow &&
+                window->Id == _verifiedWindowId && DeepDungeonUi.IsSaveListForDeletion(window);
+            var step = Closing(Environment.TickCount64 - _verifiedAt, (list && !ready) || DeepDungeonUi.HasVisibleEntryModal(),
+                list, sameList, DeepDungeonUi.TryGetVisibleAddon("DeepDungeonMenu", out _));
+            _lastWait = "closing";
+            switch (step)
+            {
+                case ClosingStep.Done:
+                    _approach.Reset();
+                    _npcNavHelper?.Cancel();
+                    SetStatus(_dungeon.Name + " Del: finished");
+                    return true;
+                case ClosingStep.Stop:
+                    return Fail("已核對空槽，但入口視窗未正常關閉。請檢查後重新開始。", "close-unverified");
+                case ClosingStep.CloseList:
+                case ClosingStep.CloseMenu:
+                    DeepDungeonUi.TryCloseAddon(step == ClosingStep.CloseList ? "DeepDungeonSaveData" : "DeepDungeonMenu");
+                    _nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
+                    break;
+            }
+            return false;
         }
         RefreshCloseNpcApproach();
 		if (DateTime.Now < _nextTry)
@@ -157,12 +238,26 @@ public sealed class GenericDeleteSaveFlow
 		bool flag = DeepDungeonUi.TryGetSelectYesNo(out var addon);
 		bool flag2 = DeepDungeonUi.TryGetAddon("DeepDungeonSaveData", out var addon2);
 		bool flag3 = DeepDungeonUi.TryGetAddon("DeepDungeonMenu", out var _);
-		MarkPresence("yesno", flag);
+        if (SaveEventCompat.Strict)
+            _lastWait = flag ? "confirmation" : flag2 ? "save-list" : flag3 ? "menu" : "npc";
+        if (SaveEventCompat.Strict && _deleteSlotClickSent && !_deleteSubmittedAt.HasValue)
+        {
+            bool lost=false;
+            CheckConsentContinuity(flag,ref lost);
+            if (lost) return Fail("刪除確認視窗已關閉或變更，未送出確認。","consent-lost");
+        }
+        if (SaveEventCompat.Strict && !flag && DeepDungeonUi.HasVisibleEntryModal())
+        {
+            if (_requestWait.Expired(Environment.TickCount64))
+                return Fail("入口有其他對話，未繼續操作。", "modal-timeout");
+            return false;
+        }
+        MarkPresence("yesno", flag);
 		MarkPresence("save", flag2);
 		MarkPresence("menu", flag3);
 		bool flag4 = flag | flag2 | flag3;
         if (SaveEventCompat.Strict && flag4 && !_targetSlotObservedEmptyAfterDelete && _requestWait.Expired(Environment.TickCount64))
-            return Fail("存檔視窗未就緒，已停止。請匯出日誌，未重送指令。");
+            return Fail("存檔視窗未就緒，已停止。請匯出日誌，未重送指令。", "window-timeout");
 		UpdateNoWindow(flag4);
 		if (flag4)
 		{
@@ -175,7 +270,7 @@ public sealed class GenericDeleteSaveFlow
 			{
 				if (!_targetSlotObservedEmptyAfterDelete && DeleteVerificationExpired("yesno"))
 				{
-					return Fail($"已送出存档 {_slotIndex + 1} 的删除确认，但对话仍阻止重新读取该槽。删除结果未确认。");
+					return Fail($"已送出存档 {_slotIndex + 1} 的删除确认，但对话仍阻止重新读取该槽。删除结果未确认。", "yesno-timeout");
 				}
 				SetStatus(_dungeon.Name + " Del: waiting for the same slot's delete result");
 				return false;
@@ -189,32 +284,53 @@ public sealed class GenericDeleteSaveFlow
 				SetStatus(_dungeon.Name + " Del: waiting for confirmation with a known target slot");
 				return false;
 			}
-			if (!DeepDungeonUi.IsDeleteSaveConfirmationPrompt(addon, out string error))
+			if (!SaveEventCompat.Strict && !DeepDungeonUi.IsDeleteSaveConfirmationPrompt(addon, out string error))
 			{
-				TwTrace.Emit("tw-duty-transition",new {step="delete-prompt-not-verified",slot=_slotIndex},"delete-blocked","unexpected-prompt");
-                SetStatus(SaveEventCompat.Strict?"等待核對刪除確認，未操作。":_dungeon.Name + " Del: waiting for unrelated confirmation (" + error + ")");
+				_lastWait = "prompt-not-verified";
+                TwTrace.Emit("tw-duty-transition",new {step="delete-prompt-not-verified",slot=_slotIndex},"delete-blocked","unexpected-prompt");
+                SetStatus(_dungeon.Name + " Del: waiting for unrelated confirmation (" + error + ")");
 				return false;
 			}
 			if (SaveEventCompat.Strict)
             {
                 if (!flag2 || addon2==null || (nint)addon2!=_deleteWindow || addon2->Id!=_deleteWindowId ||
                     _requestedRows==null || Environment.TickCount64-_deleteClickAt>8000)
-                    return Fail("刪除確認的來源視窗已變更，未送出確認。");
+                    return Fail("刪除確認的來源視窗已變更，未送出確認。", "prompt-origin");
                 if (!SaveEventCompat.ReadConfirmation(_dungeon.DutyDungeonId,_slotIndex,out var current))
+                {
+                    _lastWait = "confirmation-read";
                     return false;
-                if (Proof==null || !Proof.CanSelect(_dungeon.DutyDungeonId,_slotIndex,current) ||
-                    !current.SequenceEqual(_requestedRows) || _validateSource?.Invoke(current)!=null)
-                    return Fail("刪除確認前存檔內容已變更，未送出確認。");
+                }
+                if (!SameRequestedSave(Proof,_dungeon.DutyDungeonId,_slotIndex,_requestedRows,current,
+                    CreatedSaveProof.Current()) || _validateSource?.Invoke(current)!=null)
+                    return Fail("刪除確認前存檔內容已變更，未送出確認。", "prompt-mismatch");
             }
             if (ConfirmOwner?.Invoke() == false)
-				return Fail(L10n.Text("超时后的存档归属已变化，未确认删除。", "Save ownership changed. Deletion was not confirmed."));
+				return Fail(L10n.Text("超时后的存档归属已变化，未确认删除。", "Save ownership changed. Deletion was not confirmed."), "timeout-ownership");
+            // The selected slot, sibling, owner and the original live window have
+            // all been re-read above. A checkbox action always ends this tick.
+            if (SaveEventCompat.Strict)
+            {
+                bool ready=false;
+                string? refusal=null;
+                ReviewDeleteConsent((nint)addon,ref ready,ref refusal);
+                if (refusal!=null)
+                    return Fail("無法安全核對重置存檔的確認視窗，未送出刪除指令。請匯出日誌。",refusal);
+                if (!ready)
+                {
+                    SetStatus("正在核對重置存檔的同意選項及確認按鈕。");
+                    _nextTry=DateTime.Now.AddMilliseconds(100);
+                    return false;
+                }
+            }
 			SetStatus(_dungeon.Name + " Del: confirming delete");
 			if (!DeepDungeonUi.Fire(addon, 0))
 			{
-				return Fail(_dungeon.Name + " Del: delete confirmation callback failed");
+				return Fail(_dungeon.Name + " Del: delete confirmation callback failed", "callback");
 			}
 			_deleteSubmittedAt = Environment.TickCount64;
             _requestWait.Clear();
+            TraceCleanup("submitted");
             TwTrace.Emit("tw-duty-transition",new {step="delete-submitted",slot=_slotIndex});
 			_freshListRequested = false;
 			SetCooldown("yesno", InteractionTiming.GetRetryInterval());
@@ -233,7 +349,8 @@ public sealed class GenericDeleteSaveFlow
 			}
 			if (!DeepDungeonUi.IsSaveListForDeletion(addon2))
 			{
-				SetStatus(_dungeon.Name + " Del: closing a non-delete save list");
+				_lastWait = "non-delete-list";
+                SetStatus(_dungeon.Name + " Del: closing a non-delete save list");
 				DeepDungeonUi.TryCloseAddon("DeepDungeonSaveData");
 				_nextTry = DateTime.Now.Add(InteractionTiming.GetRetryInterval());
 				return false;
@@ -242,7 +359,7 @@ public sealed class GenericDeleteSaveFlow
 			{
 				if (!_targetSlotObservedEmptyAfterDelete && DeleteVerificationExpired("save"))
 				{
-					return Fail($"已送出删除确认，但无法从重新开启的列表读取存档 {_slotIndex + 1}。删除结果未确认。");
+					return Fail($"已送出删除确认，但无法从重新开启的列表读取存档 {_slotIndex + 1}。删除结果未确认。", "verify-timeout");
 				}
 				SetStatus(_dungeon.Name + " Del: waiting for save slot state");
 				_nextTry = DateTime.Now.AddMilliseconds(250.0);
@@ -250,21 +367,25 @@ public sealed class GenericDeleteSaveFlow
 			}
 			if (SaveEventCompat.Strict && !_targetSlotObservedEmptyAfterDelete &&
                 (Proof==null || !Proof.Matches(_dungeon.DutyDungeonId,_slotIndex,slots,CreatedSaveProof.Current())))
-                return Fail("存檔來源、角色或另一槽位已變更，停止清理。");
+                return Fail("存檔來源、角色或另一槽位已變更，停止清理。", "slot-owner");
             if (slots.Single((SaveSlotSnapshot slot) => slot.Index == _slotIndex).Empty)
 			{
-				if (!_targetSlotObservedEmptyAfterDelete)
-					_ctx?.RecordDiagnostic?.Invoke("save-cleanup-verified", new
+				bool firstEmpty = !_targetSlotObservedEmptyAfterDelete;
+                if (SaveEventCompat.Strict)
+                {
+                    if (!AcceptEmpty(slots,CreatedSaveProof.Current(),Environment.TickCount64))
+                        return Fail("核對空槽時角色或存檔已變更，停止清理。", "empty-mismatch");
+                    _verifiedWindow=(nint)addon2;
+                    _verifiedWindowId=addon2->Id;
+                    TwTrace.Emit("tw-duty-transition",new {step="cleanup-empty",submitted=_deleteSubmittedAt.HasValue,slot=_slotIndex});
+                }
+                else _targetSlotObservedEmptyAfterDelete = true;
+                if (firstEmpty)
+                    _ctx?.RecordDiagnostic?.Invoke("save-cleanup-verified", new
 					{
 						slot = _slotIndex, submitted = _deleteSubmittedAt.HasValue,
 						slots = slots.Select(s => new { s.Index, s.Empty, s.Enterable, s.StartFloor }).ToArray()
 					});
-				if(SaveEventCompat.Strict && !_targetSlotObservedEmptyAfterDelete)
-                {
-                    Proof?.Consume();
-                    TwTrace.Emit("tw-duty-transition",new {step="cleanup-empty",submitted=_deleteSubmittedAt.HasValue,slot=_slotIndex});
-                }
-                _targetSlotObservedEmptyAfterDelete = true;
 				SetStatus($"{_dungeon.Name} Del: slot {_slotIndex + 1} verified empty");
 				DeepDungeonUi.TryCloseAddon("DeepDungeonSaveData");
 				_lastProgress = DateTime.Now;
@@ -278,23 +399,23 @@ public sealed class GenericDeleteSaveFlow
                     _nextTry=DateTime.Now.AddMilliseconds(250);
                     return false;
                 }
-                return Fail($"已送出删除确认，但重新读取后存档 {_slotIndex + 1} 仍非空，无法确认删除结果。");
+                return Fail($"已送出删除确认，但重新读取后存档 {_slotIndex + 1} 仍非空，无法确认删除结果。", "still-occupied");
 			}
 			if (SaveEventCompat.Strict)
             {
                 if (_deleteSlotClickSent)
                 {
                     if (Environment.TickCount64-_deleteClickAt>8000 || _requestedRows==null || !_requestedRows.SequenceEqual(slots))
-                        return Fail("未能確認同一筆刪除操作，已停止。");
+                        return Fail("未能確認同一筆刪除操作，已停止。", "selection-changed");
                     return false;
                 }
                 if (Proof==null || !Proof.CanSelect(_dungeon.DutyDungeonId,_slotIndex,slots))
-                    return Fail("無法核對本次建立的可操作存檔，保留原檔。");
+                    return Fail("無法核對本次建立的可操作存檔，保留原檔。", "unselectable");
             }
             string text = _validateSource?.Invoke(slots);
 			if (!string.IsNullOrEmpty(text))
 			{
-				return Fail(text);
+				return Fail(text, "validation");
 			}
 			SetStatus($"{_dungeon.Name} Del: clicking slot {_slotIndex + 1}");
 			if (!DeepDungeonUi.ClickSaveSlotForDelete(_slotIndex,_dungeon.DutyDungeonId,slots,Proof))
@@ -311,6 +432,7 @@ public sealed class GenericDeleteSaveFlow
                 _deleteWindow=(nint)addon2;
                 _deleteWindowId=addon2->Id;
                 _requestWait.Clear();
+                TraceCleanup("selected");
                 TwTrace.Emit("tw-duty-transition",new {step="delete-selected",slot=_slotIndex});
             }
 			SetCooldown("save-slot", InteractionTiming.GetRetryInterval());
@@ -325,7 +447,10 @@ public sealed class GenericDeleteSaveFlow
 		if (flag3 && SeenStable("menu", StabilityShort) && !_targetSlotObservedEmptyAfterDelete && !IsOnCooldown("menu-open-save") && DateTime.Now - _lastMenuFire >= InteractionTiming.GetRetryInterval())
 		{
 			SetStatus(_deleteSlotClickSent ? (_dungeon.Name + " Del: opening save data to verify slot") : (_dungeon.Name + " Del: opening save data via Agent"));
-			_freshListRequested = DeepDungeonUi.OpenDeleteSaveViaAgent(_dungeon.DutyDungeonId);
+			bool wasRequested = _freshListRequested;
+            _freshListRequested = DeepDungeonUi.OpenDeleteSaveViaAgent(_dungeon.DutyDungeonId);
+            if (!_freshListRequested) _lastWait = "menu-reset-unavailable";
+            if (SaveEventCompat.Strict && !wasRequested && _freshListRequested) TraceCleanup("list-requested");
 			_lastMenuFire = DateTime.Now;
 			SetCooldown("menu-open-save", InteractionTiming.GetRetryInterval());
 			_lastProgress = DateTime.Now;
@@ -382,8 +507,9 @@ public sealed class GenericDeleteSaveFlow
 			}
 			return false;
 		}
-		bool Fail(string s)
+		bool Fail(string s, string reason)
         {
+            TraceCleanup("stopped",reason);
             TwTrace.Emit("tw-duty-transition",new {step="cleanup-stopped",slot=_slotIndex,proof=Proof!=null,selected=_deleteSlotClickSent,submitted=_deleteSubmittedAt.HasValue});
 			_approach.Reset();
 			_npcNavHelper?.Cancel();

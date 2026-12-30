@@ -8,6 +8,18 @@ namespace FsdInteractionChecks;
 
 public sealed class SmartDiveTpTests
 {
+#if DDH_TW
+    // FsdCommandRouting and FsdApplication both exclude this command on API 13.
+    [Theory]
+    [InlineData("smart-tp x=12.5 y=-3.25 z=44.75 force=true")]
+    [InlineData("smart-tp status")]
+    [InlineData("smart-tp enabled=true")]
+    public void CommandParser_RejectsUnavailableTwCommand(string command)
+    {
+        Assert.False(FsdCommandParser.TryParse(command, out _, out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+#else
     [Fact]
     public void CommandParser_AcceptsSmartTpCoordinateOptions()
     {
@@ -31,6 +43,7 @@ public sealed class SmartDiveTpTests
         Assert.Equal(new[] { "smart-tp", "enabled=true" }, enabled.Arguments);
     }
 
+#endif
     [Fact]
     public void Policy_PreservesXtpGeometryThresholdsAndOverworldFallback()
     {

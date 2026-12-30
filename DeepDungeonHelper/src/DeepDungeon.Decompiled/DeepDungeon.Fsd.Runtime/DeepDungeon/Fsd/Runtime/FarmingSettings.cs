@@ -18,6 +18,8 @@ public sealed class FarmingSettings
 
 	public int HoardStartFloor { get; set; } = 21;
 
+	public bool FinishSelectedHoardCoffers { get; set; }
+
 	public bool DeepProgressionEmergencyTakeoverEnabled { get; set; }
 
 	public bool SummitRush { get; set; }

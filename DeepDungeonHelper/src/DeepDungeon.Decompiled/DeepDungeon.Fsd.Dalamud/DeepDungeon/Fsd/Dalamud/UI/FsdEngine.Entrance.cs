@@ -63,7 +63,11 @@ internal partial class FsdEngine
                 _configuration.SmartDiveTpEnabled=true;
                 _configuration.Save();
             }
-            if(!supported)ImGui.EndDisabled();
+            if(!supported)
+            {
+                ImGui.EndDisabled();
+                WrapColor(MutedText, L10n.Text("台服目前支持常规移动，使用水晶传送和导航前往入口。", "On TW, use normal travel with aetherytes and navigation."));
+            }
             if(EntranceTravel.SelectionError(_configuration,false) is { } issue)
                 WrapColor(WarningText,issue);
             else
