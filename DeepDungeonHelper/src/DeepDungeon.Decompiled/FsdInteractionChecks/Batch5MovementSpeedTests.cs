@@ -295,12 +295,16 @@ public sealed class Batch5MovementSpeedTests
 		}
 	}
 
-	[Fact]
-    public void Orthos_result_restores_speed_and_sprint_scope_but_not_height()
+    [Theory]
+    [InlineData(1u,200,607u)]
+    [InlineData(2u,100,785u)]
+    [InlineData(3u,100,1108u)]
+    [InlineData(4u,100,1290u)]
+    public void Result_restores_speed_and_sprint_scope_but_not_height(uint area, byte floor, uint territory)
     {
-        var state = State() with {DungeonId=3,Floor=100,FloorKind=DeepDungeonFloorKind.Result};
+        var state = State() with {DungeonId=area,Floor=floor,FloorKind=DeepDungeonFloorKind.Result};
         var settings=new FsdSettings {MovementSpeedEnabled=true,MovementSpeedIncrease=2.5f,AutoSprint=true};
-        using var service = new DeepDungeonScopeService(bindEvents:false,liveSource:new FakeLiveSource(state,1108));
+        using var service = new DeepDungeonScopeService(bindEvents:false,liveSource:new FakeLiveSource(state,territory));
         service.Update(state);
         service.RefreshHeightPermission(state);
         var hook=new FakeMovementSpeedHook();
@@ -308,10 +312,15 @@ public sealed class Batch5MovementSpeedTests
         using var sprint=new AutoSprintController(settings,null,service);
         var scope=(DeepDungeonScopeConsumer)typeof(AutoSprintController).GetField("_scopeConsumer",
             System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(sprint)!;
+        speed.Update(state, suppressBonus:true);
+        Assert.Null(hook.Permission);
+        Assert.Equal(0f,hook.SpeedIncrease);
         speed.Update(state);
-        Assert.True(speed.IsScopeAllowed && hook.Permission!());
+        bool canSprint=scope.TryEvaluate(state,out _,out var reason);
+        Assert.True(speed.IsScopeAllowed && hook.Permission!() && canSprint,
+            $"Area {area} floor {floor}: speed={speed.IsScopeAllowed}, sprint={canSprint}, reason={reason}");
         Assert.Equal(2.5f,hook.SpeedIncrease);
-        Assert.True(scope.TryEvaluate(state,out _,out _));
+        Assert.Equal(0f,DeepDungeonFloorClassifier.AutomaticYOffset(state));
         Assert.True(scope.TryAuthorizeManual(out _,out _));
         Assert.False(service.HeightOffsetAllowed);
         service.Invalidate("territory-changed");
@@ -359,8 +368,7 @@ public sealed class Batch5MovementSpeedTests
 		{
 			snapshot = _snapshot;
 			territoryId = _territoryId;
-			reason = _snapshot.IsValid ? string.Empty : "fake-live-invalid";
-			return _snapshot.IsValid;
+			return DeepDungeonScope.ValidateLiveSample(in snapshot,territoryId,out reason);
 		}
 	}
 

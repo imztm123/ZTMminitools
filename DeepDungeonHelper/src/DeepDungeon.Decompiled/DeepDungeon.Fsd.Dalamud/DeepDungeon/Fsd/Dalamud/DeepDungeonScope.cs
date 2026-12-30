@@ -79,7 +79,13 @@ internal static class DeepDungeonScope
 		return true;
 	}
 
-	internal static unsafe bool TryReadLive(out DeepDungeonStateSnapshot snapshot, out string reason)
+	internal static bool ValidateLiveSample(in DeepDungeonStateSnapshot snapshot, uint territoryId, out string reason) =>
+        ValidateSnapshot(in snapshot, territoryId, out reason, allowResultTravel: true);
+
+    // Direct callers (including timeout handling) stay on normal/boss floors.
+    // The scope gate must first be able to sample a result floor before it applies
+    // the per-consumer opt-in to BOTH engine and native snapshots.
+    internal static unsafe bool TryReadLive(out DeepDungeonStateSnapshot snapshot, out string reason, bool forScopeGate = false)
 	{
 		snapshot = default(DeepDungeonStateSnapshot);
 		try
@@ -112,7 +118,9 @@ internal static class DeepDungeonScope
 				reason = !loggedIn ? "not-logged-in" : (zoning ? "transitioning" : "live-scope-invalid");
 				return false;
 			}
-			return IsAllowed(in snapshot, out reason);
+			return forScopeGate
+                ? ValidateLiveSample(in snapshot, Service.ClientState.TerritoryType, out reason)
+                : IsAllowed(in snapshot, out reason);
 		}
 		catch (Exception ex)
 		{

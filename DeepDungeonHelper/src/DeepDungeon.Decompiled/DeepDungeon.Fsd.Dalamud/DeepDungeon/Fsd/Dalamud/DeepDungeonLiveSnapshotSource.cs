@@ -15,7 +15,7 @@ internal sealed class NativeDeepDungeonLiveSnapshotSource : IDeepDungeonLiveSnap
 		try
 		{
 			territoryId = Service.ClientState.TerritoryType;
-			return DeepDungeonScope.TryReadLive(out snapshot, out reason);
+			return DeepDungeonScope.TryReadLive(out snapshot, out reason, forScopeGate: true);
 		}
 		catch (System.Exception ex)
 		{

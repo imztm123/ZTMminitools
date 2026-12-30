@@ -14,7 +14,8 @@ public sealed class Batch5ScopeTests
         internal uint Zone=territory;
         public bool TryReadLive(out DeepDungeonStateSnapshot state,out uint id,out string reason)
         {
-            state=Live;id=Zone;reason="";return true;
+            state=Live;id=Zone;
+            return DeepDungeonScope.ValidateLiveSample(in state,id,out reason);
         }
     }
 
@@ -26,6 +27,8 @@ public sealed class Batch5ScopeTests
     public void Result_speed_and_sprint_use_fresh_scope_without_enabling_height_or_other_hooks(uint area,byte floor,uint territory)
     {
         var state=new DeepDungeonStateSnapshot(true,true,true,area,floor,DeepDungeonFloorKind.Result,false,10);
+        Assert.True(DeepDungeonScope.ValidateLiveSample(in state,territory,out _));
+        Assert.False(DeepDungeonScope.ValidateSnapshot(in state,territory,out _));
         var source=new ResultSource(state,territory);
         using var service=new DeepDungeonScopeService(bindEvents:false,liveSource:source);
         using var travel=service.AcquireConsumer("travel",allowResultTravel:true);
