@@ -7,13 +7,26 @@ using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.moveHelper;
 using DeepDungeon.Fsd.Runtime;
-#if !DDH_TW
 using DeepDungeon.SmartDiveTp;
-#endif
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+
+// One unsupported-quick-travel fallback is emitted per travel operation.
+// RecheckApproach starts another approach, not another travel operation.
+internal sealed class EntranceTravelFallbackGuard
+{
+    private bool _claimed;
+    internal bool Claimed => _claimed;
+    internal bool TryClaim(bool requested, bool supported)
+    {
+        if (_claimed || !requested || supported) return false;
+        _claimed=true;
+        return true;
+    }
+    internal void Reset() => _claimed=false;
+}
 
 // Scoped to the pre-entry part of a single run. No travel during a duty,
 // settlement, save cleanup or a trip back from a grip vendor.
@@ -56,10 +69,9 @@ internal sealed class EntranceTravel : IDisposable
     private bool _smartDiveAttempted, _smartDiveSent, _flightNavigationDecided, _flightNavigationMode;
     private long _smartDiveSentAt;
     private string? _smartDiveNote;
-#if !DDH_TW
+    private readonly EntranceTravelFallbackGuard _quickFallback=new();
     private DdhSmartDiveTpEnvironment? _smartDiveEnvironment;
     private SmartDiveTpService? _smartDiveService;
-#endif
     internal bool Ready {get;private set;}
     internal string? Mini {get;private set;}
 
@@ -67,31 +79,54 @@ internal sealed class EntranceTravel : IDisposable
     {
         get
         {
-#if DDH_TW
-            return false;
-#else
             return true;
-#endif
         }
     }
 
-    internal static bool UseSmartDiveTp(FsdSettings settings) =>
-        SmartDiveTpSupported &&
-        (settings.SmartDiveTpEnabled || settings.EntranceTravelMode == DeepDungeonTravelMode.SmartDiveTp);
+    internal static bool RequestsSmartDiveTp(FsdSettings settings) =>
+        settings.SmartDiveTpEnabled || settings.EntranceTravelMode == DeepDungeonTravelMode.SmartDiveTp;
 
-    // Unavailable on this client build or malformed mode values stop before
-    // any aetheryte fee is paid. Normal and supported SmartDiveTp values pass.
+    internal static bool QuickTravelFallbackRequested(FsdSettings settings) =>
+        RequestsSmartDiveTp(settings) && !SmartDiveTpSupported;
+
+    internal static bool UseSmartDiveTp(FsdSettings settings) =>
+        SmartDiveTpSupported && RequestsSmartDiveTp(settings);
+
+    // Known modes are always accepted: an unsupported quick-travel preference
+    // falls back to normal navigation once. Only malformed enum values stop
+    // before any aetheryte fee is paid. In-duty takeovers still bypass this.
     internal static string? SelectionError(FsdSettings settings, bool inDuty)
     {
-        if (inDuty || !settings.AutoTravelToEntrance || settings.EntranceTravelMode == DeepDungeonTravelMode.Normal)
+        if (inDuty || !settings.AutoTravelToEntrance) return null;
+        if (settings.EntranceTravelMode is DeepDungeonTravelMode.Normal or DeepDungeonTravelMode.SmartDiveTp)
             return null;
-        if (settings.EntranceTravelMode == DeepDungeonTravelMode.SmartDiveTp)
-            return SmartDiveTpSupported
-                ? null
-                : L10n.Text("当前客户端暂不支持快速传送。请在「设置 → 探索设置」选择常规移动，或关闭自动前往。",
-                    "Quick travel is unavailable on this client build. Select Normal travel in Settings → Run settings or turn off automatic travel.");
         return L10n.Text("无法识别出行方式。请在「设置 → 探索设置」重新选择，或关闭自动前往。",
             "Unknown travel mode. Choose a mode in Settings → Run settings or turn off automatic travel.");
+    }
+
+    internal static string? QuickTravelFallbackMessage(FsdSettings settings) =>
+        QuickTravelFallbackRequested(settings)
+            ? L10n.Text("台服目前不支援快速傳送，將自動改用常規導航（水晶傳送＋Navex/vnavmesh）。",
+                "Quick travel is unavailable on TW; DDH will use normal navigation (aetheryte travel + Navex/vnavmesh).")
+            : null;
+
+    private static string ModeName(DeepDungeonTravelMode mode) => mode switch
+    {
+        DeepDungeonTravelMode.Normal => "Normal",
+        DeepDungeonTravelMode.SmartDiveTp => "SmartDiveTp",
+        _ => ((int)mode).ToString()
+    };
+
+    private static string? TwBuild
+    {
+        get
+        {
+#if DDH_TW
+            return DeepDungeon.Fsd.Dalamud.TwTrace.BuildTag;
+#else
+            return null;
+#endif
+        }
     }
 
     internal void Begin(RunContext ctx,FarmingSession session)
@@ -112,6 +147,7 @@ internal sealed class EntranceTravel : IDisposable
         _actual=0;
         _scan=default;
         _enabled=ctx.Configuration.AutoTravelToEntrance;
+        _quickFallback.Reset();
         ResetSmartDiveAttempt();
         _skip=!EntranceRouteState.Applies(plan,ctx.Duty.IsInDuty) || (!_enabled && !plan.FixedParty.Enabled);
         if(_skip){Ready=true;return;}
@@ -275,6 +311,9 @@ internal sealed class EntranceTravel : IDisposable
             if(leader && mustCheck)
                 _scan=npc.HasValue ? CheckParty(actual,plan.Mode,npc.Value) : EntrancePartyScan.Pending("npc-unavailable");
             _blockReason=BlockReason();
+#if DDH_TW
+            TwEmitFallback(ctx,now,player.Position,npc,_blockReason);
+#endif
             if (PreparedEntranceCleanup.Applies(plan,_state.HandedOff,_transfer.Pending,zone,_route,player.Position) &&
                 _blockReason is null or "occupied" or "quest" or "event" or "confirmation")
             {
@@ -327,7 +366,13 @@ internal sealed class EntranceTravel : IDisposable
             if(step==EntranceStep.Ready)
             {
                 _verifiedNpc=npc;
-                if(!Ready){Release();Trace(ctx,step);}
+                if(!Ready)
+                {
+#if DDH_TW
+                    TwEmitResult(ctx,player.Position,true,null);
+#endif
+                    Release();Trace(ctx,step);
+                }
                 Ready=true;
                 Mini=null;
                 return true;
@@ -564,7 +609,6 @@ internal sealed class EntranceTravel : IDisposable
 
         bool smartDive=UseSmartDiveTp(ctx.Configuration);
         bool flying=false;
-#if !DDH_TW
         // A player in the old 5.4-5.5 m gap only needs the last walking step.
         if(smartDive && npc.HasValue && EntranceRoute.Near(player,npc.Value)) _smartDiveAttempted=true;
         if(smartDive && !_smartDiveAttempted)
@@ -601,7 +645,6 @@ internal sealed class EntranceTravel : IDisposable
                     L10n.Text("已发送野外智能潜水TP，等待落点稳定后核验距离。",
                         "Smart Dive TP sent; verifying position after the landing settles."));
         }
-#endif
 
         // Navigation is tiered by the remaining distance for every travel mode:
         // 75 m or less walks; more than 75 m flies. After a quick teleport the
@@ -680,7 +723,12 @@ internal sealed class EntranceTravel : IDisposable
                 player=new{player.X,player.Y,player.Z},goal=_path.Target is { } goal?new{goal.X,goal.Y,goal.Z}:null,
                 displacement=_path.Travelled,navex=_path.LastNavexProbe,
                 attempts=_path.Attempts,reason=_path.Reason,distance,flight=flying,
-                smartDiveSent=_smartDiveSent,smartDiveNote=_smartDiveNote
+                smartDiveSent=_smartDiveSent,smartDiveNote=_smartDiveNote,
+                elapsedMs=now-_started,build=TwBuild,
+                selectedMode=ModeName(ctx.Configuration.EntranceTravelMode),
+                effectiveMode=UseSmartDiveTp(ctx.Configuration)?"SmartDiveTp":"Normal",
+                legacyQuick=ctx.Configuration.SmartDiveTpEnabled,
+                quickFallback=QuickTravelFallbackRequested(ctx.Configuration)
             });
         }
         if(step==EntrancePath.Failed)
@@ -711,14 +759,12 @@ internal sealed class EntranceTravel : IDisposable
         return Wait(ctx,EntranceStep.Navigate,status,detail);
     }
 
-#if !DDH_TW
     private SmartDiveTeleportResult TrySmartDive(RunContext ctx,Vector3 target)
     {
         _smartDiveEnvironment??=new DdhSmartDiveTpEnvironment(ctx.Configuration);
         _smartDiveService??=new SmartDiveTpService(_smartDiveEnvironment,() => new SmartDiveTpOptions { Enabled=true });
         return _smartDiveService.TeleportByDivePacket(target);
     }
-#endif
 
     private bool GroundFallback(RunContext ctx,Vector3 player,long now,string reason)
     {
@@ -810,9 +856,63 @@ internal sealed class EntranceTravel : IDisposable
         if(_scan.Complete)_scan=EntrancePartyScan.Pending("stopped");
         ctx.StatusLine=reason;
         ctx.StatusIsError=true;
+#if DDH_TW
+        TwEmitResult(ctx,null,false,reason);
+#endif
         Trace(ctx,EntranceStep.Failed);
         return false;
     }
+
+#if DDH_TW
+    private void TwEmitFallback(RunContext ctx,long now,Vector3 player,Vector3? npc,string? blockedBy)
+    {
+        if(!_enabled || _state.HandedOff)return;
+        if(!_quickFallback.TryClaim(RequestsSmartDiveTp(ctx.Configuration),SmartDiveTpSupported))return;
+        _smartDiveNote=L10n.Text("台服目前不支援快速傳送，已自動改用常規導航。",
+            "Quick travel is unavailable on TW; using normal navigation.");
+        var data=new {
+            build=TwBuild,area=_route.Area,targetZone=_route.Zone,zone=Service.ClientState.TerritoryType,
+            npcId=_route.Npc,crystal=_route.Crystal,step="Navigate",phase="fallback",
+            selectedMode=ModeName(ctx.Configuration.EntranceTravelMode),
+            legacyQuick=ctx.Configuration.SmartDiveTpEnabled,
+            effectiveMode=UseSmartDiveTp(ctx.Configuration)?"SmartDiveTp":"Normal",
+            reason="quick-unavailable",fallback=true,arrived=false,
+            elapsedMs=now-_started,distance=Vector3.Distance(player,npc??_route.Origin),
+            displacement=0f,npcLoaded=npc.HasValue,blockedBy,
+            player=new{player.X,player.Y,player.Z},provider=(string?)null,attempts=0
+        };
+        DeepDungeon.Fsd.Dalamud.TwTrace.Emit("tw-entrance-travel-fallback",data,
+            "entrance-quick-fallback","quick-unavailable",sticky:true);
+    }
+
+    private void TwEmitResult(RunContext ctx,Vector3? position,bool arrived,string? reason)
+    {
+        try
+        {
+            var player=position??Service.LocalPlayer?.Position;
+            var data=new {
+                build=TwBuild,area=_route.Area,targetZone=_route.Zone,zone=Service.ClientState.TerritoryType,
+                npcId=_route.Npc,crystal=_route.Crystal,stage=arrived?"arrived":"stopped",arrived,
+                reason=reason??(arrived?"confirmed-arrival":"stopped"),
+                selectedMode=ModeName(ctx.Configuration.EntranceTravelMode),
+                legacyQuick=ctx.Configuration.SmartDiveTpEnabled,
+                effectiveMode=UseSmartDiveTp(ctx.Configuration)?"SmartDiveTp":"Normal",
+                fallback=QuickTravelFallbackRequested(ctx.Configuration),
+                elapsedMs=Environment.TickCount64-_started,
+                distance=player is { } p?Vector3.Distance(p,_route.Origin):(float?)null,
+                displacement=_path.Travelled,npcLoaded=NpcInteractionGuard.FindByBaseId(_route.Npc)!=null,
+                provider=_path.LastProvider,attempts=_path.Attempts,
+                player=player is { } at?new{at.X,at.Y,at.Z}:(object?)null
+            };
+            DeepDungeon.Fsd.Dalamud.TwTrace.Emit("tw-entrance-travel-result",data,
+                "entrance-result-"+_route.Area,arrived?"arrived":"stopped",sticky:true);
+        }
+        catch(Exception ex)
+        {
+            Service.Log.Debug("[Entrance][TW] outcome diagnostics failed: "+ex.GetType().Name);
+        }
+    }
+#endif
     private void Trace(RunContext ctx,EntranceStep step,string? phase=null)
     {
         _last=step;
@@ -839,7 +939,16 @@ internal sealed class EntranceTravel : IDisposable
             memberWindow=step==EntranceStep.Wait && plan?.TeamMember==true && phase is "quest" or "event" or "occupied"
                 ? FixedPartySaveWindowOpener.VisibleLayer() : null,
             actual=party && _actual>=0?_actual:(int?)null,total=_expected,repliesRequired=Math.Max(0,_expected-1),
-            nearby=_scan.Nearby,scanned=_scan.Nearby.HasValue,missingSlot=_scan.MissingSlot,reason=_scan.Reason});
+            nearby=_scan.Nearby,scanned=_scan.Nearby.HasValue,missingSlot=_scan.MissingSlot,reason=_scan.Reason,
+            outcome=step==EntranceStep.Ready?"arrived":step==EntranceStep.Failed?"stopped":null,
+            selectedMode=ModeName(ctx.Configuration.EntranceTravelMode),
+            effectiveMode=UseSmartDiveTp(ctx.Configuration)?"SmartDiveTp":"Normal",
+            legacyQuick=ctx.Configuration.SmartDiveTpEnabled,
+            quickFallback=QuickTravelFallbackRequested(ctx.Configuration),
+            fallbackReason=QuickTravelFallbackRequested(ctx.Configuration)?"quick-unavailable":_smartDiveNote,
+            provider=_path.LastProvider,npcLoaded=_route.Npc!=0&&NpcInteractionGuard.FindByBaseId(_route.Npc)!=null,
+            distance=Service.LocalPlayer is { } player?Vector3.Distance(player.Position,_route.Origin):(float?)null,
+            build=TwBuild});
     }
     private void Release()
     {

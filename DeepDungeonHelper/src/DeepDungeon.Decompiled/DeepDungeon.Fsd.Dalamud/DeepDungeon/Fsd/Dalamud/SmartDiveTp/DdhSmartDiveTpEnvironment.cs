@@ -1,4 +1,3 @@
-#if !DDH_TW
 using System;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -13,7 +12,7 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 /// <summary>
 /// DDH host adapter for the extracted XTP smart dive teleport.
-/// API15 (CN/Global) implementation; TW/API13 is intentionally not wired yet.
+/// API15 (CN/Global) and API13 (TW, via ZoneSendPacketCompat) implementation.
 /// </summary>
 internal sealed unsafe class DdhSmartDiveTpEnvironment : ISmartDiveTpEnvironment
 {
@@ -242,6 +241,15 @@ internal sealed unsafe class DdhSmartDiveTpEnvironment : ISmartDiveTpEnvironment
 
             // XTP 7.0.0.29 reads the ZoneClient pointer at NetworkModule + 2672.
             byte* networkModule = (byte*)framework->NetworkModuleProxy->NetworkModule;
+#if DDH_TW
+            nint zoneClient = (nint)(*(byte**)(networkModule + ZoneClientOffsetInNetworkModule));
+            if (zoneClient == nint.Zero)
+            {
+                error = "ZoneClient unavailable";
+                return false;
+            }
+            return ZoneSendPacketCompat.TrySend(zoneClient, packet, out error);
+#else
             ZoneClient* zoneClient = *(ZoneClient**)(networkModule + ZoneClientOffsetInNetworkModule);
             if (zoneClient == null)
             {
@@ -265,6 +273,7 @@ internal sealed unsafe class DdhSmartDiveTpEnvironment : ISmartDiveTpEnvironment
             }
 
             return sent;
+#endif
         }
         catch (Exception ex)
         {
@@ -402,4 +411,3 @@ internal sealed unsafe class DdhSmartDiveTpEnvironment : ISmartDiveTpEnvironment
         return float.IsFinite(point.X) && float.IsFinite(point.Y) && float.IsFinite(point.Z);
     }
 }
-#endif

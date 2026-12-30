@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Application.Network;
 using OmenTools.Interop.Game.Models;
@@ -39,5 +40,32 @@ public static unsafe class ZoneSendPacketCompat
         }
         error = _address == nint.Zero ? (_lastError ?? "signature not found") : null;
         return _address;
+    }
+
+    public static bool TrySend(nint zoneClient, byte[] packet, out string? error)
+    {
+        nint address = ResolveAddressForDiagnostics(out error);
+        if (address == nint.Zero)
+        {
+            error ??= "ZoneClient.SendPacket signature is unavailable on this client build.";
+            return false;
+        }
+
+        try
+        {
+            var send = Marshal.GetDelegateForFunctionPointer<ZoneSendPacketDelegate>(address);
+            fixed (byte* payload = packet)
+            {
+                bool sent = send((ZoneClient*)zoneClient, (nint)payload, 0u, 0u, false);
+                if (!sent) error = "ZoneClient.SendPacket returned false";
+                else error = null;
+                return sent;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+            return false;
+        }
     }
 }

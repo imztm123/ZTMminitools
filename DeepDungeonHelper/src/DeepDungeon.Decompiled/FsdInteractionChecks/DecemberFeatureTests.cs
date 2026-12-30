@@ -186,8 +186,9 @@ public sealed class DecemberFeatureTests
         var settings = new FsdSettings { AutoTravelToEntrance=true, SmartDiveTpEnabled=true };
         Assert.Equal(supported,EntranceTravel.UseSmartDiveTp(settings));
         Assert.Null(EntranceTravel.SelectionError(settings,false));
+        Assert.Equal(!supported,EntranceTravel.QuickTravelFallbackRequested(settings));
         settings.EntranceTravelMode=DeepDungeonTravelMode.SmartDiveTp;
-        Assert.Equal(supported, EntranceTravel.SelectionError(settings,false)==null);
+        Assert.Null(EntranceTravel.SelectionError(settings,false));
         for(uint i=1;i<=4;i++)
         {
             Assert.True(EntranceRoute.TryGet(i,out var route));

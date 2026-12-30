@@ -44,7 +44,7 @@ internal partial class FsdEngine
                 : L10n.Text("快速传送（不可用）","Quick travel (unavailable)");
             bool wide=ImGui.GetContentRegionAvail().X>TextW(normal)+TextW(fast)+Em*9;
             if(wide)ImGui.SameLine();
-            var mode=EntranceTravel.UseSmartDiveTp(_configuration)
+            var mode=EntranceTravel.RequestsSmartDiveTp(_configuration)
                 ? DeepDungeonTravelMode.SmartDiveTp
                 : _configuration.EntranceTravelMode;
             if(ImGui.RadioButton(normal+"###entranceNormal",mode==DeepDungeonTravelMode.Normal)
@@ -66,10 +66,13 @@ internal partial class FsdEngine
             if(!supported)
             {
                 ImGui.EndDisabled();
-                WrapColor(MutedText, L10n.Text("台服目前支持常规移动，使用水晶传送和导航前往入口。", "On TW, use normal travel with aetherytes and navigation."));
+                WrapColor(MutedText, L10n.Text("台服目前僅支援常規移動：水晶傳送＋Navex/vnavmesh 導航。",
+                    "On TW only normal travel is available: aetheryte travel plus Navex/vnavmesh navigation."));
             }
             if(EntranceTravel.SelectionError(_configuration,false) is { } issue)
                 WrapColor(WarningText,issue);
+            else if(EntranceTravel.QuickTravelFallbackMessage(_configuration) is { } fallback)
+                WrapColor(WarningText,fallback);
             else
                 WrapColor(MutedText,EntranceHintText);
         }
@@ -86,6 +89,7 @@ internal partial class FsdEngine
             Service.LocalPlayer is not { } player || !EntranceRoute.TryGet(_configuration.Farming.DungeonId,out var route))
             return null;
         if(EntranceTravel.SelectionError(_configuration,false) is { } issue)return issue;
+        if(EntranceTravel.QuickTravelFallbackMessage(_configuration) is { } fallback)return fallback;
         bool quick=EntranceTravel.UseSmartDiveTp(_configuration);
         if(Service.ClientState.TerritoryType!=route.Zone)
             return quick

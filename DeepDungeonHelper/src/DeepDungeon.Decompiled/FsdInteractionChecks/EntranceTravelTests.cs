@@ -163,7 +163,7 @@ public sealed class EntranceTravelTests
     [InlineData(true, DeepDungeonTravelMode.Normal)]
     [InlineData(true, DeepDungeonTravelMode.SmartDiveTp)]
     [InlineData(true, (DeepDungeonTravelMode)99)]
-    public void Travel_mode_roundtrips_and_unsupported_selections_stop_before_travel(bool enabled,DeepDungeonTravelMode mode)
+    public void Travel_mode_roundtrips_and_only_unknown_modes_are_rejected(bool enabled,DeepDungeonTravelMode mode)
     {
         var original=new FsdSettings { AutoTravelToEntrance=enabled, EntranceTravelMode=mode };
         var copy=JsonSerializer.Deserialize<FsdSettings>(JsonSerializer.Serialize(original))!;
@@ -171,9 +171,7 @@ public sealed class EntranceTravelTests
         Assert.Equal(mode,copy.EntranceTravelMode);
         Assert.Null(EntranceTravel.SelectionError(copy,true));
         string? error=EntranceTravel.SelectionError(copy,false);
-        if(enabled && mode!=(DeepDungeonTravelMode)99 && mode!=DeepDungeonTravelMode.Normal && !EntranceTravel.SmartDiveTpSupported)
-            Assert.False(string.IsNullOrWhiteSpace(error));
-        else if(enabled && mode==(DeepDungeonTravelMode)99)
+        if(enabled && mode==(DeepDungeonTravelMode)99)
             Assert.False(string.IsNullOrWhiteSpace(error));
         else
             Assert.Null(error);
@@ -182,21 +180,42 @@ public sealed class EntranceTravelTests
         Assert.Null(EntranceTravel.SelectionError(copy,false));
     }
 
+    [Theory]
+    [InlineData(DeepDungeonTravelMode.Normal,false,false)]
+    [InlineData(DeepDungeonTravelMode.SmartDiveTp,false,true)]
+    [InlineData(DeepDungeonTravelMode.Normal,true,true)]
+    [InlineData(DeepDungeonTravelMode.SmartDiveTp,true,true)]
+    public void Quick_travel_request_merges_mode_and_legacy_switch(DeepDungeonTravelMode mode,bool legacy,bool requested)
+    {
+        var settings=new FsdSettings { AutoTravelToEntrance=true, EntranceTravelMode=mode, SmartDiveTpEnabled=legacy };
+        Assert.Equal(requested,EntranceTravel.RequestsSmartDiveTp(settings));
+        Assert.Equal(requested&&EntranceTravel.SmartDiveTpSupported,EntranceTravel.UseSmartDiveTp(settings));
+        Assert.Equal(requested&&!EntranceTravel.SmartDiveTpSupported,EntranceTravel.QuickTravelFallbackRequested(settings));
+        Assert.Null(EntranceTravel.SelectionError(settings,false));
+    }
+
+    [Fact]
+    public void Unsupported_quick_fallback_is_claimed_once_per_travel()
+    {
+        var guard=new EntranceTravelFallbackGuard();
+        Assert.True(guard.TryClaim(requested:true,supported:false));
+        Assert.False(guard.TryClaim(requested:true,supported:false));
+        guard.Reset();
+        Assert.True(guard.TryClaim(requested:true,supported:false));
+        Assert.False(guard.TryClaim(requested:false,supported:false));
+        Assert.True(EntranceTravel.SmartDiveTpSupported);
+        Assert.False(new EntranceTravelFallbackGuard().TryClaim(requested:true,supported:true));
+    }
+
     [Fact]
     public void Smart_dive_tp_mode_and_distance_threshold_are_explicit()
     {
-#if DDH_TW
-        Assert.False(EntranceTravel.SmartDiveTpSupported);
-#else
         Assert.True(EntranceTravel.SmartDiveTpSupported);
-#endif
         Assert.Equal(75f,EntranceTravel.SmartDiveFlightThreshold);
         Assert.False(EntranceTravel.UseSmartDiveTp(new FsdSettings()));
-#if !DDH_TW
         Assert.True(EntranceTravel.UseSmartDiveTp(new FsdSettings { SmartDiveTpEnabled=true }));
         Assert.True(EntranceTravel.UseSmartDiveTp(new FsdSettings { EntranceTravelMode=DeepDungeonTravelMode.SmartDiveTp }));
         Assert.True(EntranceTravel.UseSmartDiveTp(new FsdSettings { AutoTravelToEntrance=false, SmartDiveTpEnabled=true }));
-#endif
     }
 
     [Theory]

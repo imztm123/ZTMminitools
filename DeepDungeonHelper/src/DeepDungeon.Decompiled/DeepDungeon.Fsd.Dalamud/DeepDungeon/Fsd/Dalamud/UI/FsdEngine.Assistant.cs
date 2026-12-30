@@ -353,9 +353,7 @@ internal partial class FsdEngine
 			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
         DrawAssistEvidence(!separate || (uint)(_movementEditor+1)==_currentDeepDungeonState.DungeonId);
-#if !DDH_TW
 		DrawSmartDiveTpOptions();
-#endif
 	}
 
 	private static void DrawHelpMarker(string tooltip)

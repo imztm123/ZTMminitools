@@ -15,6 +15,19 @@ namespace DeepDungeon.Fsd.Dalamud;
 internal static class TwTrace
 {
     internal static bool Enabled=>true;
+    internal static string BuildTag
+    {
+        get
+        {
+            try
+            {
+                var asm=typeof(TwTrace).Assembly;
+                return asm.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(x=>x.Key=="TwBuild")?.Value
+                    ?? asm.ManifestModule.ModuleVersionId.ToString("N");
+            }
+            catch { return "unstamped"; }
+        }
+    }
     private static readonly object Sync = new();
     private static Journal? _current;
     private sealed record Sample(DateTime timestampUtc,string eventType,object data);

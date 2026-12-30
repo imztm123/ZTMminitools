@@ -104,13 +104,18 @@ internal partial class FsdEngine
                                     "Quick travel can save time, but may cause position resets, disconnects or account penalties. If unsure, use normal travel."));
                         }
                         else
-                            WrapColor(MutedText,L10n.Text("当前版本仅支持常规移动。","Only normal travel is available in this build."));
+                            WrapColor(MutedText,EntranceTravel.RequestsSmartDiveTp(_configuration)
+                                ? L10n.Text("台服目前不支援快速傳送；既有偏好會保留，實際將使用常規移動。",
+                                    "Quick travel is unavailable on TW. Your preference is kept, but normal travel will be used.")
+                                : L10n.Text("当前版本仅支持常规移动。","Only normal travel is available in this build."));
                         ImGui.Spacing();
                         ImGui.Separator();
                         ImGui.Spacing();
                         bool quick=EntranceTravel.UseSmartDiveTp(_configuration);
-                        WrapColor(quick?WarningText:SuccessText,quick?
+                        bool requested=EntranceTravel.RequestsSmartDiveTp(_configuration);
+                        WrapColor(quick||requested?WarningText:SuccessText,quick?
                             L10n.Text("当前选择 · 快速传送","Selected · Quick travel"):
+                            requested?L10n.Text("当前选择 · 快速传送不可用，将使用常规移动","Selected · Quick travel unavailable; normal travel will be used"):
                             L10n.Text("当前选择 · 常规移动","Selected · Normal travel"));
                         WrapColor(MutedText,L10n.Traditional?"可在「設定」頁的「探索設定」調整出行方式。":
                             L10n.Text("可在「设置」页的「探索设置」调整出行方式。","Change travel mode under Run settings in Settings."));

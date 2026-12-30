@@ -1,4 +1,3 @@
-#if !DDH_TW
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -324,4 +323,3 @@ internal sealed class DdhSmartDiveTpFeature
         };
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if !DDH_TW
 namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
@@ -18,4 +17,3 @@ internal partial class FsdEngine
         return SmartDiveTp.HandleCommand(args);
     }
 }
-#endif

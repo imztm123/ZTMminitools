@@ -27,7 +27,7 @@
 - 国服当前版本为 v1.0.4.6
 - [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.4.6.zip)
 - [国际服英文客户端版 v1.0.4.7](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- [台服版 v1.0.3.8](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- [台服版 v1.0.3.9](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
 - 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-31
 - **1.0.4.6 国服热修** 修复四宫重新入场时可能重复选择同一存档的问题，降低菜单切换期间客户端崩溃的风险。确认窗口稳定后再操作，回应不明时停止并保留存档。正常失败重试及循环规则不变。 [更新说明](DeepDungeonHelper/README.md#1046-更新)

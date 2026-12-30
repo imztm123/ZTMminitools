@@ -3,7 +3,7 @@
     <DefineConstants Condition="'$(DDHGlobal)' == 'true'">$(DefineConstants);DDH_GLOBAL</DefineConstants>
     <AssemblyName>DeepDungeonHelper</AssemblyName>
     <Version>1.0.4.6</Version>
-    <Version Condition="'$(DDHRegion)' == 'TW'">1.0.3.8</Version>
+    <Version Condition="'$(DDHRegion)' == 'TW'">1.0.3.9</Version>
     <Version Condition="'$(DDHGlobal)' == 'true'">1.0.4.7</Version>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
     <TargetFramework>$(DDHNet)-windows7.0</TargetFramework>

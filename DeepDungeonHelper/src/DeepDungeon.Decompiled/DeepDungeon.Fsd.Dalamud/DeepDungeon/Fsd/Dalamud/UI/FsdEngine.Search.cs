@@ -33,7 +33,7 @@ internal partial class FsdEngine
         new(Page.Assist,"自动进食","Food","食物 自动吃食物 吃饭 eat meal"),
         new(Page.Assist,"自动位移","Automatic movement","自动走位 手动 手打 首领 Boss 躲避 走位 dodge manual"),
         new(Page.Assist,"移动辅助","Movement","分宫 四宫 冲刺 跳过状态 防击退 强制移动 防擊退 強制移動 提高移动速度 加速 移速 sprint knockback speed"),
-        new(Page.Settings,"探索设置","Run settings","自动前往深宫（入口） 自動前往深宮（入口） 自动前往迷宫入口 自動前往迷宮入口 出行方式 常规移动 常規移動 快速传送 快速傳送 智能潜水 智能潛水 飞行导航 飛行導航 travel mode normal travel quick travel smart dive fly flying 自动步行 步行 寻路 导航 Navex vnavmesh walk navigation 传送 传送费用 水晶 乙太之光 傳送 集合 组队 入口 NPC teleport tp travel party gather entrance aetheryte"),
+        new(Page.Settings,"探索设置","Run settings","自动前往深宫（入口） 自動前往深宮（入口） 自动前往迷宫入口 自動前往迷宮入口 出行方式 常规移动 常規移動 快速传送 快速傳送 智能潜水 智能潛水 飞行导航 飛行導航 不可用 回退 台服 travel mode normal travel quick travel smart dive fly flying unavailable fallback 自动步行 步行 寻路 导航 Navex vnavmesh walk navigation 传送 传送费用 水晶 乙太之光 傳送 集合 组队 入口 NPC teleport tp travel party gather entrance aetheryte"),
         new(Page.Settings,"界面主题","Theme","随机 固定主题 切换语言 简体中文 繁体中文 英语 英文 語言 語系 介面 language english"),
         new(Page.Settings,"桌面悬浮窗","Desktop overlay","后台 窗口 透明 穿透 置顶 迷你状态条 mini background"),
         new(Page.Settings,"截图模式","Screenshot mode","截图 截圖 姓名板 玩家ID 玩家姓名 隐藏名字 隱藏名字 隐藏玩家姓名 隱藏玩家姓名 隐藏聊天框 隱藏聊天框 hide chat 热键 熱鍵 快捷键 快捷鍵 截屏 隐私 隱私 稱號 称号 部队简称 screenshot nameplate privacy hotkey hide player names"),

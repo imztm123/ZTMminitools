@@ -166,6 +166,11 @@ public sealed class RunContext : IDisposable
 		EndTemporaryZeroOffset = endTemporaryZeroOffset;
 		CancellationSource = new CancellationTokenSource();
 		Duty = dutyState;
+#if DDH_TW
+		// The run recorder only starts once the duty floor runtime exists.
+		// Keep pre-entry entrance/fallback diagnostics in the exportable TW journal.
+		RecordDiagnostic = (type, data) => DeepDungeon.Fsd.Dalamud.TwTrace.Emit(type, data);
+#endif
 		CanSelectNewCombatTarget = IsNewCombatTargetAllowed;
 		Ui = new DeepDungeonUi();
 		SaveSlots = new SaveSlotManager();

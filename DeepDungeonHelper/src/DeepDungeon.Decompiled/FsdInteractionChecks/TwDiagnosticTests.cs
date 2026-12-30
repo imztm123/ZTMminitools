@@ -421,5 +421,20 @@ public sealed class TwDiagnosticTests : IDisposable
             Assert.Contains(expect,log);
         Assert.False(settings.AutoSprint);
     }
+
+    [Fact]
+    public async Task Entrance_fallback_event_is_exported_without_player_identity()
+    {
+        TwTrace.Emit("tw-entrance-travel-fallback",new {
+            build=TwTrace.BuildTag,stage="fallback",reason="quick-unavailable",area=3,targetZone=156,
+            distance=123.4f,displacement=0f,npcLoaded=false,provider="Navex",attempts=0,arrived=false
+        },"entrance-quick-fallback","quick-unavailable",sticky:true);
+        using var zip=ZipFile.OpenRead(await Export());
+        string log=Text(zip.GetEntry("TW/session-ddrun.jsonl")!);
+        Assert.Contains("tw-entrance-travel-fallback",log);
+        Assert.Contains("quick-unavailable",log);
+        Assert.DoesNotContain("ContentId",log);
+        Assert.NotEmpty(TwTrace.BuildTag);
+    }
 }
 #endif
