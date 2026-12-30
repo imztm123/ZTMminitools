@@ -50,7 +50,7 @@ internal sealed class DeepDungeonScopeGate
 		_hasEngineSnapshot = true;
 	}
 
-	internal bool TryEvaluate(in DeepDungeonStateSnapshot engineSnapshot, out DeepDungeonStateSnapshot liveSnapshot, out string reason)
+	internal bool TryEvaluate(in DeepDungeonStateSnapshot engineSnapshot, out DeepDungeonStateSnapshot liveSnapshot, out string reason, bool allowResultTravel = false)
 	{
 		liveSnapshot = default(DeepDungeonStateSnapshot);
 		if (!_hasEngineSnapshot)
@@ -63,10 +63,10 @@ internal sealed class DeepDungeonScopeGate
 			reason = "engine-snapshot-stale";
 			return false;
 		}
-		return TryEvaluateCurrent(out liveSnapshot, out reason);
+		return TryEvaluateCurrent(out liveSnapshot, out reason, allowResultTravel);
 	}
 
-	internal bool TryEvaluateCurrent(out DeepDungeonStateSnapshot liveSnapshot, out string reason)
+	internal bool TryEvaluateCurrent(out DeepDungeonStateSnapshot liveSnapshot, out string reason, bool allowResultTravel = false)
 	{
 		liveSnapshot = default(DeepDungeonStateSnapshot);
 		if (!_hasEngineSnapshot)
@@ -78,12 +78,12 @@ internal sealed class DeepDungeonScopeGate
 		{
 			return false;
 		}
-		return Evaluate(in _engineSnapshot, in liveSnapshot, territoryId, out reason);
+		return Evaluate(in _engineSnapshot, in liveSnapshot, territoryId, out reason, allowResultTravel);
 	}
 
-	internal bool TryAuthorizeManual(out DeepDungeonStateSnapshot liveSnapshot, out string reason)
+	internal bool TryAuthorizeManual(out DeepDungeonStateSnapshot liveSnapshot, out string reason, bool allowResultTravel = false)
 	{
-		return TryEvaluateCurrent(out liveSnapshot, out reason);
+		return TryEvaluateCurrent(out liveSnapshot, out reason, allowResultTravel);
 	}
 
 	internal bool Evaluate(in DeepDungeonStateSnapshot engineSnapshot, in DeepDungeonStateSnapshot liveSnapshot, out string reason)
@@ -91,9 +91,9 @@ internal sealed class DeepDungeonScopeGate
 		return Evaluate(in engineSnapshot, in liveSnapshot, Service.ClientState.TerritoryType, out reason);
 	}
 
-	internal bool Evaluate(in DeepDungeonStateSnapshot engineSnapshot, in DeepDungeonStateSnapshot liveSnapshot, uint territoryId, out string reason)
+	internal bool Evaluate(in DeepDungeonStateSnapshot engineSnapshot, in DeepDungeonStateSnapshot liveSnapshot, uint territoryId, out string reason, bool allowResultTravel = false)
 	{
-		if (!EvaluateReadOnly(in engineSnapshot, in liveSnapshot, territoryId, out reason))
+		if (!EvaluateReadOnly(in engineSnapshot, in liveSnapshot, territoryId, out reason, allowResultTravel))
 		{
 			return false;
 		}
@@ -107,18 +107,18 @@ internal sealed class DeepDungeonScopeGate
 		return true;
 	}
 
-	internal bool EvaluateReadOnly(in DeepDungeonStateSnapshot engineSnapshot, in DeepDungeonStateSnapshot liveSnapshot, uint territoryId, out string reason)
+	internal bool EvaluateReadOnly(in DeepDungeonStateSnapshot engineSnapshot, in DeepDungeonStateSnapshot liveSnapshot, uint territoryId, out string reason, bool allowResultTravel = false)
 	{
 		if (_invalidated && !_sessionEventAfterInvalidation)
 		{
 			reason = "invalidated:" + _invalidationReason;
 			return false;
 		}
-		if (!DeepDungeonScope.ValidateSnapshot(in engineSnapshot, territoryId, out reason))
+		if (!DeepDungeonScope.ValidateSnapshot(in engineSnapshot, territoryId, out reason, allowResultTravel))
 		{
 			return false;
 		}
-		if (!DeepDungeonScope.ValidateSnapshot(in liveSnapshot, territoryId, out reason))
+		if (!DeepDungeonScope.ValidateSnapshot(in liveSnapshot, territoryId, out reason, allowResultTravel))
 		{
 			return false;
 		}

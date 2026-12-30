@@ -64,6 +64,9 @@ internal sealed class ChestInteractionAttempt
 	internal bool SilverReopenDispatched;
 
 	internal Runtime.Floor.GoldReceipt Gold;
+    // A TW-only, unverified coffer is skipped for this floor, never marked looted.
+    internal bool GoldCapacityDeferred;
+    internal bool GoldSlotsKnownFree;
     internal bool NeedsGoldRetry=>Gold!=null && Gold.IsOwner(this) && Gold.Pending;
     internal bool NeedsCapacityRetry=>NeedsGoldRetry || NeedsSilverRetry;
     internal bool AwaitingReopen=>AwaitingSilverReopen || NeedsGoldRetry && Gold!.AwaitingReopen;

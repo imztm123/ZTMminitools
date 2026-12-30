@@ -33,9 +33,9 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
     private bool _projectedOnly;
     private IRouteDriver? _lastFailedMesh;
 
-    // A terminal route must use the same provider for projection and movement.
+    // Entrance and terminal routes use one mesh for both projection and movement.
     // After a rejection, try the other mesh first on the next fresh sample.
-    internal (IRouteDriver? First, IRouteDriver? Second) TerminalDrivers()
+    internal (IRouteDriver? First, IRouteDriver? Second) MeshDrivers()
     {
         if (_owner != null) return (_owner == direct ? null : _owner, null);
         var a = Available(navex) ? navex : null;
@@ -82,8 +82,8 @@ internal sealed class NavigationRouter(IRouteDriver navex, IRouteDriver mesh, IR
 
 	internal bool Start(Vector3 target, bool fly) => StartCore(target, fly, null);
 
-    internal bool StartProjected(Vector3 target, IRouteDriver provider)
-        => (provider == navex || provider == mesh) && StartCore(target, false, provider);
+    internal bool StartProjected(Vector3 target, IRouteDriver provider, bool fly = false)
+        => (provider == navex || provider == mesh) && StartCore(target, fly, provider);
 
     private bool StartCore(Vector3 target, bool fly, IRouteDriver? provider)
 	{

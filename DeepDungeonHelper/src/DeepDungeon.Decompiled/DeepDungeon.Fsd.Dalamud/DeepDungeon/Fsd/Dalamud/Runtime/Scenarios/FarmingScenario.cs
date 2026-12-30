@@ -32,6 +32,7 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 	private bool _creatingSave;
 
 	private bool _entered;
+    private bool _entranceReady;
 
 	private bool _settled;
 	private bool _restDone;
@@ -146,8 +147,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 			RequireValidatedAbandonPrompt = true
 		});
 		context.EntryReadyForDuty = false;
-		if (plan.IsTeam) _team = new TeamLobby(plan, session.NextFloor, context);
-		else if (plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Leader)
+		context.Entrance.Begin(context,session);
+        if (!plan.IsTeam && plan.FixedParty.Enabled && plan.FixedParty.Role == FixedPartyRole.Leader)
 		{
 			_leaderHandshake = new FixedPartyHandshakeState();
 			_leaderChat = new FixedPartyChatTransceiver(OnLeaderChat);
@@ -297,6 +298,23 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				Service.Log.Info($"[FixedParty] leader already in duty; bypass lobby gate dungeon={context.Duty.DungeonId} floor={context.Duty.Floor}");
 				BeginDuty(context, session.NextFloor);
 			}
+            if (!_entered && !context.Duty.IsInDuty && !context.Entrance.Update(context,session.Plan))
+            {
+                if (context.StatusIsError)
+                {
+                    _aborted = _complete = true;
+                    return;
+                }
+                if (context.Entrance.KeepHandshake) return;
+                // Never reuse a READY received before a party member left the entrance.
+                if (_team!=null) { _team.Dispose(); _team=null; }
+                if (_entranceReady) _leaderHandshake?.BeginRound();
+                _entranceReady=false;
+                return;
+            }
+            if (!_entered && !context.Duty.IsInDuty) _entranceReady=true;
+            if (session.Plan.IsTeam && !_entered)
+                _team ??= new TeamLobby(session.Plan,session.NextFloor,context);
 			if (fixedLeader && !_entered && !finishingAutomaticEntry)
 			{
 				if (DateTime.UtcNow < _leaderRetryAtUtc || !LeaderLobbyReady(DateTime.UtcNow, context))

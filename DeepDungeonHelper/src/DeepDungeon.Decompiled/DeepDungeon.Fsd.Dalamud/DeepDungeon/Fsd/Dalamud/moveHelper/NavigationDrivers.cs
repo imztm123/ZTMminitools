@@ -41,7 +41,14 @@ internal readonly record struct NavexProbe(NavexState State, string Detail = "")
 }
 
 // Navex 1.0.5.0 PluginIPC: Move.To returns a plan handle, not a success flag.
-internal sealed class NavexDriver : IRouteDriver, ITerminalGround
+internal enum FlightMesh { Unavailable, Loading, Ready }
+
+internal interface IFlightRouteDriver
+{
+    FlightMesh FlightAvailability { get; }
+}
+
+internal sealed class NavexDriver : IRouteDriver, ITerminalGround, IFlightRouteDriver
 {
 	private ulong _plan;
 	internal object? LastProbe { get; private set; }
@@ -96,6 +103,27 @@ internal sealed class NavexDriver : IRouteDriver, ITerminalGround
 		catch (Exception ex) { return new(NavexState.IpcError, ex.GetType().Name); }
 	}
 
+    internal static int NavigationMode(bool fly) => fly ? 2 : 1;
+
+    internal static FlightMesh FlightState(bool? supported,bool? ready) =>
+        supported!=true || ready==null ? FlightMesh.Unavailable :
+        ready==true ? FlightMesh.Ready : FlightMesh.Loading;
+
+    public FlightMesh FlightAvailability
+    {
+        get
+        {
+            try
+            {
+                var support=Api.GetIpcSubscriber<bool>("Navex.Nav.IsFlightSupported");
+                var ready=Api.GetIpcSubscriber<bool>("Navex.Nav.IsFlightReady");
+                return FlightState(support.HasFunction ? support.InvokeFunc() : null,
+                    ready.HasFunction ? ready.InvokeFunc() : null);
+            }
+            catch { return FlightMesh.Unavailable; }
+        }
+    }
+
 	public bool Ready => Probe().Ready;
 
 	public bool Busy
@@ -107,9 +135,11 @@ internal sealed class NavexDriver : IRouteDriver, ITerminalGround
 	{
 		try
 		{
-			_plan = Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To")
-				.InvokeFunc(destination, fly ? 0 : 1, 0.1f);
-			LastProbe = new { planId = _plan, phase = "submitted" };
+            if(fly && FlightAvailability!=FlightMesh.Ready)return false;
+            int mode=NavigationMode(fly);
+            _plan = Api.GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To")
+                .InvokeFunc(destination,mode,0.1f);
+            LastProbe = new { planId = _plan, phase = "submitted",mode };
 			return _plan != 0;
 		}
 		catch (Exception ex)

@@ -8,7 +8,7 @@ using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 
-internal enum TerminalLeg { Room, Altar, Chest, PtPortal, PtPassage, EoPassage, PotdStairs, PotdReward }
+internal enum TerminalLeg { Room, Altar, Chest, PtPortal, PtPassage, EoPassage, PotdStairs, PotdReward, OrthosDescent }
 internal enum TerminalStep { Waiting, Moving, Arrived, Expired }
 
 internal readonly record struct TerminalTarget(TerminalLeg Leg, uint BaseId, Vector3? Position,
@@ -34,7 +34,7 @@ internal sealed class TerminalNavigation : INavigator
     private string? _cancelReason;
     private float _moved;
     private readonly IRewardWalk? _walker;
-    private bool RewardLeg => TerminalRewardWalk.IsReward(_target);
+    private bool RewardLeg => TerminalRewardWalk.IsReward(_target) || _target.Leg==TerminalLeg.OrthosDescent;
     private bool _stepping;
     private int _steps;
     private DateTime _nextStep;
@@ -61,7 +61,7 @@ internal sealed class TerminalNavigation : INavigator
     internal string State { get; private set; } = "idle";
 
     internal TerminalNavigation(Action<string, object> record, RunContext context)
-        : this(VNav.TerminalRouter, VNav.NavmeshReady, VNav.Path.IsRunning, VNav.SimpleMove.PathfindInProgress,
+        : this(VNav.MeshRouter, VNav.NavmeshReady, VNav.Path.IsRunning, VNav.SimpleMove.PathfindInProgress,
             record, new TerminalRewardWalk(context)) { }
 
     internal TerminalNavigation(NavigationRouter router, Func<bool> ready, Func<bool> running,
@@ -136,7 +136,7 @@ internal sealed class TerminalNavigation : INavigator
 
     private bool Project(Vector3 actor)
     {
-        var (first, second) = _router.TerminalDrivers();
+        var (first, second) = _router.MeshDrivers();
         bool allowWider = _target.Leg is not (TerminalLeg.EoPassage or TerminalLeg.PtPassage);
         bool TryProvider(IRouteDriver? driver) =>
             Project(driver, actor, 0.25f) || (allowWider && Project(driver, actor, 2f));
@@ -212,7 +212,8 @@ internal sealed class TerminalNavigation : INavigator
             Log("manual-input");
             return TerminalStep.Expired;
         }
-        if (_target.Targetable != true || _target.ObjectId == 0 ||
+        bool descent = _target.Leg==TerminalLeg.OrthosDescent;
+        if ((descent ? !OrthosSummitApproach.IsLeg(_target) : _target.Targetable != true || _target.ObjectId == 0) ||
             !CombatPositionPolicy.IsFinite(actor) || !CombatPositionPolicy.IsFinite(_player))
             return Retry("invalid-reward-actor");
         var delta = _player - actor;
@@ -245,14 +246,14 @@ internal sealed class TerminalNavigation : INavigator
                 return TerminalStep.Waiting;
             }
         }
-        if (TryWalk())
+        if (!descent && TryWalk())
         {
             Log("native-reward-step");
             return TerminalStep.Moving;
         }
         if (!_meshReady) return Retry("mesh-not-ready");
         if (_router.Active) return Retry("route-busy");
-        var (a,b) = _router.TerminalDrivers();
+        var (a,b) = _router.MeshDrivers();
         if (a == _lastDriver && b != null) (a,b) = (b,a);
         if (a == null) (a,b) = (b,null);
         _walk = null;
@@ -282,7 +283,11 @@ internal sealed class TerminalNavigation : INavigator
             {
                 int k = (last.Next + i) % 7;
                 Vector3 probe = actor;
-                if (k == 2 || k == 5)
+                if (descent)
+            {
+                if(!OrthosSummitApproach.TryProbe(_player,k,out probe)) continue;
+            }
+            else if (k == 2 || k == 5)
                 {
                     if (horizontal < 6) continue;
                     probe = Vector3.Lerp(_player, actor, Math.Min(.65f, (k == 2 ? 12f : 24f) / horizontal));
@@ -295,7 +300,8 @@ internal sealed class TerminalNavigation : INavigator
                 if (!Project(driver,probe,.25f) && !Project(driver,probe,2f)) continue;
                 var point = _walk!.Value;
                 if (tried && Vector3.Distance(point,last.Point) < .6f) continue;
-                if (Vector3.Distance(point,_player) < .6f || (k != 2 && k != 5 && Math.Abs(point.Y-actor.Y)>1.5f))
+                if (Vector3.Distance(point,_player) < .6f ||
+                (descent ? Math.Abs(point.Y-probe.Y)>1.5f : k != 2 && k != 5 && Math.Abs(point.Y-actor.Y)>1.5f))
                     continue;
                 _candidate = k;
                 return true;
@@ -308,6 +314,7 @@ internal sealed class TerminalNavigation : INavigator
         string? waitReason = null)
     {
         if (_started == default || target.Leg != _target.Leg ||
+            (target.Leg==TerminalLeg.OrthosDescent && target.Position!=_target.Position) ||
             (target.Leg == TerminalLeg.Chest && target.ObjectId != _target.ObjectId) ||
             (TerminalRewardWalk.IsReward(target) && target.ObjectId != 0 && _target.ObjectId != 0 &&
              target.ObjectId != _target.ObjectId))

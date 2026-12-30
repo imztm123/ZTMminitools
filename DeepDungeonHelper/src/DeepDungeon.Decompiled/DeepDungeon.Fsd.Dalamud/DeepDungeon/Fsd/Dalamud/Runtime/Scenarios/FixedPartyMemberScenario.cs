@@ -64,6 +64,7 @@ internal sealed class FixedPartyMemberScenario : IScenario
 			RequireValidatedAbandonPrompt = true
 		});
 		context.EntryReadyForDuty = false;
+        context.Entrance.Begin(context,_session);
 		_chat = new FixedPartyChatTransceiver(OnChat);
 		RefreshParty();
 	}
@@ -107,7 +108,7 @@ internal sealed class FixedPartyMemberScenario : IScenario
 
 	private void SendReady(DateTime now)
 	{
-		if (_chat != null && _handshake.ShouldSendReady(now) && _chat.SendReady(now, Service.PlayerState.ContentId))
+		if (_context?.Entrance.Ready == true && _chat != null && _handshake.ShouldSendReady(now) && _chat.SendReady(now, Service.PlayerState.ContentId))
 		{
 			_handshake.MarkSelfReady(now);
 			SetStatus("队员已回报 [DDH:READY]，大厅待命");
@@ -138,6 +139,7 @@ internal sealed class FixedPartyMemberScenario : IScenario
 				SetStatus("固定队队员进入副本，开始复用现有探索/战斗逻辑");
 				return;
 			}
+            if (!context.Entrance.Update(context,_session.Plan)) return;
 			_confirm ??= new MemberDutyConfirmController(_dungeon.DutyDungeonId, _session.Plan.StartFloor);
 			_confirm.Update(context, now);
 			RefreshParty();
@@ -243,7 +245,7 @@ internal sealed class FixedPartyMemberScenario : IScenario
 		_delete = null;
 		_confirm?.Dispose();
 		_confirm = null;
-		SendReady(now);
+        // The new scenario will confirm arrival before announcing the next set.
 	}
 
 	public void Dispose()

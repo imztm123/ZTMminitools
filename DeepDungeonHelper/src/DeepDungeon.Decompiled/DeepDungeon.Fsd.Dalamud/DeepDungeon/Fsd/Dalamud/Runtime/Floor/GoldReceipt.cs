@@ -11,6 +11,12 @@ internal enum GoldStep { Wait, Spend, Reopen, Skip }
 internal sealed partial class GoldReceipt
 {
     private const long ReplyWindow=3000;
+    // Only the TW interaction service creates this tracker. A route change,
+    // combat interruption or new OpenChestOp must not erase issued attempts.
+    private readonly System.Collections.Generic.Dictionary<(uint,ulong),(long At,int Sends,bool Reopened)> _dispatches=new();
+    private const long MinimumReplyMs=1000;
+    partial void TraceGoldWindow();
+
     private readonly object _sync=new();
     private uint _area,_entity;
     private ulong _object;
@@ -36,6 +42,7 @@ internal sealed partial class GoldReceipt
         {
             _area=area; _floor=floor; _generation=generation;
             _attempt=null;
+            _dispatches.Clear();
             _notice=null;
             _slot=null;
             AwaitingReopen=Reopened=_sent=_calling=_conflict=_spent=false;
@@ -47,6 +54,21 @@ internal sealed partial class GoldReceipt
         lock(_sync)
         {
             if(entity==0 || attempt.EntityId!=0 && attempt.EntityId!=entity)return false;
+            if(attempt.GoldCapacityDeferred || _calling)return false;
+            bool authorisedReopen=IsOwner(attempt) && AwaitingReopen && _spent && !_conflict &&
+                _entity==entity && _object==objectId;
+            if(_dispatches.TryGetValue((entity,objectId),out var last) && !authorisedReopen)
+            {
+                if((!attempt.GoldSlotsKnownFree || last.Reopened) && now-last.At<MinimumReplyMs)return false;
+                if(last.Reopened || !attempt.GoldSlotsKnownFree && last.Sends>=2)
+                {
+                    attempt.GoldCapacityDeferred=true;
+                    TwTrace.Emit("tw-chest-result",new {stage="no-confirmation",area=_area,floor=_floor,
+                        entity,dispatches=last.Sends,reopened=last.Reopened,ageMs=now-last.At},
+                        "gold-no-confirmation",$"{_generation}/{entity}");
+                    return false;
+                }
+            }
             if(_attempt!=attempt)
             {
                 _observedSequence=0;
@@ -60,6 +82,7 @@ internal sealed partial class GoldReceipt
             else if(_entity!=entity || _object!=objectId || _notice!=null)return false;
             _object=objectId;
             _entity=entity;_sentAt=now;_sent=false;_calling=true;
+            TraceGoldWindow();
             return true;
         }
     }
@@ -70,6 +93,11 @@ internal sealed partial class GoldReceipt
             if(!_calling || !IsOwner(attempt))return;
             _calling=false;
             _sent=dispatched;
+            if(dispatched)
+            {
+                _dispatches.TryGetValue((_entity,_object),out var previous);
+                _dispatches[(_entity,_object)]=(_sentAt,previous.Sends+1,AwaitingReopen || previous.Reopened);
+            }
             if(!dispatched)
             {
                 _notice=null;_slot=null;

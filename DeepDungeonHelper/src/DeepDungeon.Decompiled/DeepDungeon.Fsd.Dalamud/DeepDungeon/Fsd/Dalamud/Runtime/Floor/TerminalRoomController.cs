@@ -391,11 +391,27 @@ internal sealed class TerminalRoomController
 			});
 			Service.Log.Info($"[ResultRoom] Dungeon {ctx.Duty.DungeonId} altar {profile.BaseId} item={profile.RewardItem} delta={_reward.Delta} confirmed by {profile.Evidence}; stayInDuty={flag}.");
 		}
-        else if (TerminalTiming.InteractionExpired(_resultStarted, _altarAccessibleAt, _altarDispatchedAt, now))
+        else if (profile.BaseId==ResultAltarPolicy.OrthosAltarBaseId
+            ? OrthosSummitApproach.Expired(_resultStarted, _altarAccessibleAt, _altarDispatchedAt, now)
+            : TerminalTiming.InteractionExpired(_resultStarted, _altarAccessibleAt, _altarDispatchedAt, now))
         {
             StopResultReview("100层祭坛导航／完成确认逾时；已保留现场。", now);
         }
-		else if (gameObject == null || !gameObject.IsTargetable || _resultAltarInteractedId != 0)
+		else if (gameObject==null && _boundAltar==0 && _resultAltarInteractedId==0 &&
+            OrthosSummitApproach.TryWaypoint(ctx.Duty.DungeonId,ctx.Duty.Floor,Service.ClientState.TerritoryType,
+                profile.BaseId,localPlayer.Position,ctx.DutyCompletionObserved,ctx.DutyFailureObserved,out var waypoint))
+        {
+            bool occupied=Service.Condition[ConditionFlag.OccupiedInEvent] ||
+                Service.Condition[ConditionFlag.OccupiedInQuestEvent] ||
+                Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] ||
+                Service.Condition[ConditionFlag.WatchingCutscene78] || DutyState.IsClientTransitioning;
+            Arrived(waypoint,now,localPlayer.Position,L10n.Text("正统神典石所在区域","Orthos reward area"),
+                occupied?"occupied":null);
+            if(!ctx.StatusIsError)
+                Status=ctx.StatusLine=occupied ? L10n.Text("等待终局过场结束","Waiting for the cutscene") :
+                    L10n.Text("100层：沿坡道接近正统神典石，等待物件加载","F100 · Descending toward the Orthos reward");
+        }
+        else if (gameObject == null || !gameObject.IsTargetable || _resultAltarInteractedId != 0)
 		{
 			Status = ctx.StatusLine = _resultAltarInteractedId == 0 ? "100层：等待终局物件"
 				: L10n.Text("等待奖励数量增加及完成凭据，未确认前不会退本。", "Waiting for the item increase and completion evidence. Staying in the duty.");

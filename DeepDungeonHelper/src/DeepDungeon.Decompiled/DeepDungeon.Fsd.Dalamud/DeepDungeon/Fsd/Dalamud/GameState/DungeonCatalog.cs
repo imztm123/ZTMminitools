@@ -11,6 +11,10 @@ public static class DungeonCatalog
 		Name = "Palace of the Dead",
 		DutyDungeonId = 1u,
 		NpcDataId = 1017323u,
+        TerritoryIdOutside = 153,
+        AetheryteId = 5u,
+        EntrancePosition = new(187.5513f, 7.208317f, -39.25242f),
+        EntranceFacing = -2.919088f,
 		FloorsetNeedleByStartFloor = new Dictionary<int, string>
 		{
 			{ 1, "1" },
@@ -111,6 +115,10 @@ public static class DungeonCatalog
 		Name = "Heaven-on-High",
 		DutyDungeonId = 2u,
 		NpcDataId = 1025846u,
+        TerritoryIdOutside = 613,
+        AetheryteId = 106u,
+        EntrancePosition = new(-2.001869f, 3.03082f, -611.3362f),
+        EntranceFacing = -0.068791f,
 		FloorsetNeedleByStartFloor = new Dictionary<int, string>
 		{
 			{ 1, "1" },
@@ -171,6 +179,10 @@ public static class DungeonCatalog
 		Name = "Eureka Orthos",
 		DutyDungeonId = 3u,
 		NpcDataId = 1044504u,
+        TerritoryIdOutside = 156,
+        AetheryteId = 24u,
+        EntrancePosition = new(670.0607f, -1.194895f, -112.0192f),
+        EntranceFacing = -1.585663f,
 		FloorsetNeedleByStartFloor = new Dictionary<int, string>(),
 		RecoveryPotionItemId = 38944u,
 		RecoveryPotionName = "Orthodox Recovery Potion",
@@ -227,6 +239,10 @@ public static class DungeonCatalog
 		Name = "Pilgrim's Traverse",
 		DutyDungeonId = 4u,
 		NpcDataId = 1054942u,
+        TerritoryIdOutside = 816,
+        AetheryteId = 146u,
+        EntrancePosition = new(424.1191f, 89.42914f, -772.2455f),
+        EntranceFacing = -1.517107f,
 		FloorsetNeedleByStartFloor = new Dictionary<int, string>
 		{
 			{ 1, "1" },

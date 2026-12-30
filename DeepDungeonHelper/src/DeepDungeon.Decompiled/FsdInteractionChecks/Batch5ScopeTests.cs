@@ -8,6 +8,50 @@ public sealed class Batch5ScopeTests
 {
 	private const uint PtFloors21To30 = 1283u;
 
+    private sealed class ResultSource(DeepDungeonStateSnapshot snapshot,uint territory) : IDeepDungeonLiveSnapshotSource
+    {
+        internal DeepDungeonStateSnapshot Live=snapshot;
+        internal uint Zone=territory;
+        public bool TryReadLive(out DeepDungeonStateSnapshot state,out uint id,out string reason)
+        {
+            state=Live;id=Zone;reason="";return true;
+        }
+    }
+
+    [Theory]
+    [InlineData(1u,200,607u)]
+    [InlineData(2u,100,785u)]
+    [InlineData(3u,100,1108u)]
+    [InlineData(4u,100,1290u)]
+    public void Result_speed_and_sprint_use_fresh_scope_without_enabling_height_or_other_hooks(uint area,byte floor,uint territory)
+    {
+        var state=new DeepDungeonStateSnapshot(true,true,true,area,floor,DeepDungeonFloorKind.Result,false,10);
+        var source=new ResultSource(state,territory);
+        using var service=new DeepDungeonScopeService(bindEvents:false,liveSource:source);
+        using var travel=service.AcquireConsumer("travel",allowResultTravel:true);
+        using var other=service.AcquireConsumer("normal");
+        service.Update(state);
+        service.RefreshHeightPermission(state);
+        Assert.False(service.HeightOffsetAllowed);
+        Assert.False(other.TryEvaluate(state,out _,out _));
+        Assert.False(other.TryAuthorizeManual(out _,out _));
+        Assert.True(travel.TryEvaluate(state,out _,out var why),why);
+        Assert.True(travel.TryEvaluateCurrent(out _,out _));
+        Assert.True(travel.TryAuthorizeManual(out _,out _));
+        source.Live=state with {IsTransitioning=true};
+        Assert.False(travel.TryEvaluateCurrent(out _,out _));
+        source.Live=state with {IsInDuty=false};
+        Assert.False(travel.TryAuthorizeManual(out _,out _));
+        source.Live=state with {Floor=(byte)(floor-1)};
+        Assert.False(travel.TryEvaluateCurrent(out _,out _));
+        source.Live=state;
+        source.Zone=1234;
+        Assert.False(travel.TryEvaluateCurrent(out _,out _));
+        source.Zone=territory;
+        service.Invalidate("logout");
+        Assert.False(travel.TryEvaluateCurrent(out _,out _));
+    }
+
 	[Fact]
 	public void Scope_allows_only_valid_ordinary_and_boss_floors_in_matching_territory()
 	{

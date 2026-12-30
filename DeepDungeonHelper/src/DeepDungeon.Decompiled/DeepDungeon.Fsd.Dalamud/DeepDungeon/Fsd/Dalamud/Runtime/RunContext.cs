@@ -20,6 +20,8 @@ public sealed class RunContext : IDisposable
 {
 	internal readonly Entry.GripExchangeController Grips = new();
 
+    internal readonly Entry.EntranceTravel Entrance = new();
+
 	public readonly FsdSettings Configuration;
 
 	public readonly IEncounterSource Encounters;
@@ -254,6 +256,7 @@ public sealed class RunContext : IDisposable
 		Cancel();
 		try
 		{
+			Entrance.Dispose();
 			Grips.Dispose();
 			(Navigator as IDisposable)?.Dispose();
 		}

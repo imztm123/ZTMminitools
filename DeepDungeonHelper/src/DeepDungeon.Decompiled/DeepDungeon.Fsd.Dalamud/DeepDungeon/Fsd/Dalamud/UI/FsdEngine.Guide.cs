@@ -37,7 +37,7 @@ internal partial class FsdEngine
 		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), Block ? 0xff606965u : Wild ? 0xff000000u : 0xff17121bu, Light ? 0 : 6);
 		GuideWordmark.Draw();
 		if (!Block) Ornament(L10n.Text("深层迷宫探索助手", "Deep Dungeon Assistant"), true);
-		DrawFeatureSearch();
+        DrawFeatureSearch();
 		float width = (ImGui.GetContentRegionAvail().X - 5) / 6;
 		for (int i = 0; i < Pages.Length; i++)
 		{
@@ -61,6 +61,7 @@ internal partial class FsdEngine
 						if (_guidePage == Page.Settings)
 						{
 							applySavedTheme = GuideTheme.ThemePicker(_configuration);
+                            DrawEntranceOptions();
 							DrawDesktopOptions();
 							drawHeight(DrawIcon);
 							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
@@ -78,7 +79,8 @@ internal partial class FsdEngine
 		}
 		finally { ImGui.EndChild(); ScrollToSection = null; }
 		Ornament(L10n.Text("愿你此行满载而归。", "May you return laden with treasure."), false);
-		if (applySavedTheme) GuideTheme.SelectTheme(_configuration.UiThemeId);
+		DrawEntranceNotice(ImGui.IsWindowAppearing(),_currentInDeepDungeon || IsRunActive);
+        if (applySavedTheme) GuideTheme.SelectTheme(_configuration.UiThemeId);
 	}
 
 	private void DrawIcon(uint icon)

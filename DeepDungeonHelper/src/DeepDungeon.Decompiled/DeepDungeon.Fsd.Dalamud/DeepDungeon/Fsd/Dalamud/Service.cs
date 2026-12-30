@@ -49,6 +49,9 @@ internal sealed class Service
 	[PluginService]
 	internal static IPartyList PartyList { get; private set; } = null;
 
+    [PluginService]
+    internal static IAetheryteList Aetherytes { get; private set; } = null;
+
 	[PluginService]
 	internal static ITargetManager TargetManager { get; private set; } = null;
 

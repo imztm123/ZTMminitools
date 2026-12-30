@@ -59,7 +59,7 @@ internal partial class FsdEngine
 			var frame = new DesktopFrame(now, _previewUntil, _desktopErrorUntil, Service.ClientState.IsLoggedIn,
 				activity.IsActive, s.DesktopBackgroundOnly, s.DesktopRunningOnly, s.DesktopClickThrough,
 				s.DesktopShowTime, s.DesktopShowRate, Math.Clamp(s.DesktopOpacity, 35, 100),
-				s.DesktopX, s.DesktopY, _desktopReset, CurrentId, area, FsdActivityPresenter.Label(activity), error,
+				s.DesktopX, s.DesktopY, _desktopReset, CurrentId, area, EntranceActivity ?? FsdActivityPresenter.Label(activity), error,
 				last?.Found ?? stats?.HoardsAcquired ?? 0, last?.Skipped ?? stats?.HoardsSkipped ?? 0,
 				last?.Loops ?? _ddHost?.CompletedLoops ?? 0,
 				last?.Clock ?? $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}",

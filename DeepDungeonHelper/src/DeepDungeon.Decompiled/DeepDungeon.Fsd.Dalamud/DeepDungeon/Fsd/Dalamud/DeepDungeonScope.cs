@@ -14,7 +14,7 @@ internal static class DeepDungeonScope
 		return ValidateSnapshot(in state, Service.ClientState.TerritoryType, out reason);
 	}
 
-	internal static bool ValidateSnapshot(in DeepDungeonStateSnapshot state, uint territoryId, out string reason)
+	internal static bool ValidateSnapshot(in DeepDungeonStateSnapshot state, uint territoryId, out string reason, bool allowResultTravel = false)
 	{
 		if (!state.IsValid)
 		{
@@ -57,7 +57,10 @@ internal static class DeepDungeonScope
 			reason = "floor-kind-mismatch";
 			return false;
 		}
-		if (classified != DeepDungeonFloorKind.Mob && classified != DeepDungeonFloorKind.Boss)
+		// Result floors are valid only for the two opt-in travel consumers.
+        // They must still pass every live territory, floor and session check.
+        if (classified != DeepDungeonFloorKind.Mob && classified != DeepDungeonFloorKind.Boss &&
+            !(allowResultTravel && classified == DeepDungeonFloorKind.Result))
 		{
 			reason = "floor-kind-not-allowed";
 			return false;

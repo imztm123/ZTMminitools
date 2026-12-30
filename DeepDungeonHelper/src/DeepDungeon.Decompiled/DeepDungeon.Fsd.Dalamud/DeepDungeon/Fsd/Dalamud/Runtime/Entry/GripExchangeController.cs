@@ -14,7 +14,7 @@ using OmenTools.Extensions;
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
 // Owned by one RunContext. Nothing is restored from disk or shared across attempts.
-internal sealed class GripExchangeController : IDisposable
+internal sealed partial class GripExchangeController : IDisposable
 {
 	private enum Phase { Idle, Baseline, Approach, Menu, Confirm, Receipt, Closing, Return, Done }
 	private Phase _phase;
@@ -51,6 +51,18 @@ internal sealed class GripExchangeController : IDisposable
 	private long _nextRead, _deadline, _nextAction, _sampleTime;
 	private bool _enabledAtSample;
     private RunContext? _owner;
+    partial void ResolveClientGrip();
+    partial void ResolveMenuIndex(string[] labels,ref int index);
+    partial void VerifyClientPrompt(string prompt,ref bool valid);
+    partial void ObserveGripBudget(RunContext context,GripLevels levels);
+
+    private int MenuIndex(string[] labels)
+    {
+        int index=_vendor.MatchesMenu(labels, EnglishDialogue) ? _vendor.MenuIndex : -1;
+        ResolveMenuIndex(labels,ref index);
+        return index;
+    }
+
     internal void BeginAttempt()
     {
         if (Active) return; // Never clear an outstanding receipt to restart the same trade.
@@ -91,6 +103,7 @@ internal sealed class GripExchangeController : IDisposable
 		var dd = framework->GetInstanceContentDeepDungeon();
 		if (dd == null || dd->DeepDungeonId != plan.DungeonId || dd->Floor == 0) return;
 		var levels = new GripLevels(dd->WeaponLevel, dd->ArmorLevel);
+        ObserveGripBudget(ctx,levels);
 		if (!levels.Valid || Service.PlayerState.ContentId == 0) return;
 		if (_resolvedVendorItem != vendor.ItemId)
         {
@@ -109,6 +122,7 @@ internal sealed class GripExchangeController : IDisposable
                     Service.Log.Warning($"[Grip] Item {vendor.ItemId} unavailable ({ex.GetType().Name}), exact fallback dialogue required");
                 }
             }
+            ResolveClientGrip();
         }
 		_dungeon = plan.DungeonId;
 		_character = Service.PlayerState.ContentId;
@@ -328,6 +342,7 @@ internal sealed class GripExchangeController : IDisposable
                 _promptId = yes->Id;
                 _prompt = text;
                 _promptValid = _vendor.MatchesPrompt(text, EnglishDialogue);
+                VerifyClientPrompt(text,ref _promptValid);
                 ctx.RecordDiagnostic?.Invoke(_promptValid ? "grip-confirm-seen" : "grip-confirm-mismatch",
                     new { rawText=text, normalizedText=GripVendor.Normalize(text), expected=_vendor.ExpectedPrompt(EnglishDialogue),
                         EnglishDialogue, _vendor.ItemId, _vendor.Name, expectedCost=Cost, count, batch.Received, valid=_promptValid });
@@ -396,10 +411,15 @@ internal sealed class GripExchangeController : IDisposable
         }
 		if (_phase == Phase.Menu && menu)
 		{
-			if (!EntryUiReader.TryReadMenu(choices, out var labels, out var list)) return false;
-			if (!_vendor.MatchesMenu(labels, EnglishDialogue) || list->GetItemDisabledState(_vendor.MenuIndex))
+			if (!EntryUiReader.TryReadMenu(choices, out var labels, out var list))
+            {
+                TwTrace.Emit("tw-grip",new {stage="menu-not-ready",_vendor.ItemId},"grip-menu","pending");
+                return false;
+            }
+			int index=MenuIndex(labels);
+            if (index<0 || list->GetItemDisabledState(index))
 				return Skip(ctx, now, busy, L10n.Text("兑换菜单不符或尚未解锁", "Unexpected or locked exchange menu."));
-			if (!DeepDungeonUi.Fire(choices, _vendor.MenuIndex)) return Skip(ctx, now, busy, L10n.Text("选择制作选项失败", "Could not select crafting option."));
+			if (!DeepDungeonUi.Fire(choices, index)) return Skip(ctx, now, busy, L10n.Text("选择制作选项失败", "Could not select crafting option."));
 			batch.RecordMenuSelection();
 			Go(Phase.Confirm, now, 12000, 350);
 			ctx.RecordDiagnostic?.Invoke("grip-menu-selected", new { _vendor.NpcId, _vendor.ItemId, count, batch.Received });
@@ -436,12 +456,13 @@ internal sealed class GripExchangeController : IDisposable
             case GripDialogLayer.Prompt:
                 if (_phase != Phase.Closing ||
                     !DeepDungeonUi.TryGetConfirmationPromptText(active, out var current, out _, plainText:true) ||
-                    !GripDialogCleanup.CanDecline(_vendor, EnglishDialogue, _promptId, _prompt, active->Id, current)) return;
+                    !GripDialogCleanup.CanDecline(_vendor, EnglishDialogue, _promptId, _prompt, active->Id, current) &&
+                    !(TwTrace.Enabled && _promptValid && active->Id==_promptId && current==_prompt)) return;
                 var no = ((AddonSelectYesno*)active)->NoButton;
                 if (no == null || !no->IsEnabled) return;
                 break;
             case GripDialogLayer.Menu:
-                if (!EntryUiReader.TryReadMenu(active, out var labels, out _) || !_vendor.MatchesMenu(labels, EnglishDialogue)) return;
+                if (!EntryUiReader.TryReadMenu(active, out var labels, out _) || MenuIndex(labels)<0) return;
                 break;
             case GripDialogLayer.Talk:
             case GripDialogLayer.EventTalk:

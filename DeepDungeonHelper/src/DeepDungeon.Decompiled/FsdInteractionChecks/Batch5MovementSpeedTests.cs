@@ -296,6 +296,30 @@ public sealed class Batch5MovementSpeedTests
 	}
 
 	[Fact]
+    public void Orthos_result_restores_speed_and_sprint_scope_but_not_height()
+    {
+        var state = State() with {DungeonId=3,Floor=100,FloorKind=DeepDungeonFloorKind.Result};
+        var settings=new FsdSettings {MovementSpeedEnabled=true,MovementSpeedIncrease=2.5f,AutoSprint=true};
+        using var service = new DeepDungeonScopeService(bindEvents:false,liveSource:new FakeLiveSource(state,1108));
+        service.Update(state);
+        service.RefreshHeightPermission(state);
+        var hook=new FakeMovementSpeedHook();
+        using var speed=new MovementSpeedController(settings,service,()=>hook);
+        using var sprint=new AutoSprintController(settings,null,service);
+        var scope=(DeepDungeonScopeConsumer)typeof(AutoSprintController).GetField("_scopeConsumer",
+            System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(sprint)!;
+        speed.Update(state);
+        Assert.True(speed.IsScopeAllowed && hook.Permission!());
+        Assert.Equal(2.5f,hook.SpeedIncrease);
+        Assert.True(scope.TryEvaluate(state,out _,out _));
+        Assert.True(scope.TryAuthorizeManual(out _,out _));
+        Assert.False(service.HeightOffsetAllowed);
+        service.Invalidate("territory-changed");
+        Assert.False(hook.Permission!());
+        Assert.False(scope.TryAuthorizeManual(out _,out _));
+    }
+
+    [Fact]
     public void Onra_suppresses_bonus_without_losing_current_setting()
     {
         var settings = new FsdSettings { MovementSpeedEnabled=true, MovementSpeedIncrease=1.4f };

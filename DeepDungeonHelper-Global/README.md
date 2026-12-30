@@ -1,8 +1,15 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.3.9 · Dalamud API 15 · English game client**
+**Global build 1.0.3.10 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.3.10
+
+- Automatic entrance travel defaults to standard navigation and can be disabled. Fast travel is optional and carries risk.
+- Added first-use guidance and live travel status. Party leaders wait for everyone at the entrance.
+- Improved mounted travel and Mor Dhona transfers. Fixed waiting for the reward object to load on Orthos floor 100.
+- Restored configured movement speed and auto-sprint on final reward floors while keeping height offset off. Automatic exit still requires a verified reward increase.
 
 ## Changes in 1.0.3.9
 
@@ -57,7 +64,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.3.9-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.3.10-global.zip).
 
 ## Install
 
@@ -76,8 +83,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.3.8。修复深宫外高度偏移、满仓反复开银箱及旧配置导入失败导致的启动问题。优化四宫视线技能和高层避障。单人自动新档确认超时并核对归属后可按原规则重试。正统大漩涡的自定义规则可设置仇恨怪数量和使用间隔。
+本次同步国服 1.0.3.9。新增四宫自动前往入口、组队集合与首次出行提示，支持常规导航和可选快速传送。优化骑乘飞行、摩杜纳接驳和正统优雷卡 100 层神典石导航，恢复四宫终局层加速及自动冲刺。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `d04aba9ae7d049e39be9cadd983c205704b5d3c069ddc979fd6dce7d0cb225e0`
+SHA-256 `814aecd8c127512ef02a363e027be495fe07d8f629d8a3ad3de29681ecb67bfe`

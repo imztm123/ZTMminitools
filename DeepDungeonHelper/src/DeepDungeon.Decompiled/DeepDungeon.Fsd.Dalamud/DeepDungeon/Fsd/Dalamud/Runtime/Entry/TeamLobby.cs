@@ -19,7 +19,7 @@ internal readonly record struct TeamRoster(string Key, int Index, int Count, ulo
 	internal const string LoadingJob = "正在等待队员职业信息加载。";
 	internal const string LoadingParty = "请组成 2–4 人固定队，等待队伍与职业信息加载完成。";
 
-	internal static bool TryRead(FarmingMode mode, FixedPartyRole role, out TeamRoster roster, out string error)
+	internal static bool TryRead(FarmingMode mode, FixedPartyRole role, out TeamRoster roster, out string error, bool allowUnloadedJobs = false)
 	{
 		roster = default;
 		error = LoadingParty;
@@ -39,7 +39,12 @@ internal readonly record struct TeamRoster(string Key, int Index, int Count, ulo
 			if (p == null || p.ContentId == 0 || ids.Contains((ulong)p.ContentId)) return false;
 			ids.Add((ulong)p.ContentId);
 			uint job = (ulong)p.ContentId == self ? Service.LocalPlayer.ClassJob.RowId : p.ClassJob.RowId;
-			if (job == 0 && mode == FarmingMode.DeepProgression)
+			// A remote party member's job may not be populated across zones.
+            // Only travel can start with that field missing. TeamLobby still
+            // performs the full check after arrival and again on duty entry.
+            if (mode == FarmingMode.SpeedLeveling) continue;
+            if (job == 0 && mode == FarmingMode.DeepProgression && allowUnloadedJobs && (ulong)p.ContentId != self) continue;
+            if (job == 0 && mode == FarmingMode.DeepProgression)
 			{
 				error = LoadingJob;
 				return false;
@@ -161,7 +166,13 @@ internal sealed class TeamLobby : IDisposable
 		};
 
 	private DateTime _lastCheck;
-	private readonly DateTime _start = DateTime.UtcNow;
+	private DateTime _start = DateTime.UtcNow;
+    private bool _challengeReceived;
+    // A party member already at the entrance can be waiting for a much
+    // longer walk from another crystal. Do not extend the READY lifetime.
+    internal static TimeSpan LobbyTimeout(bool waitingForLeader, bool automatic) =>
+        waitingForLeader && automatic ? TimeSpan.FromMilliseconds(EntranceRouteState.TravelTimeoutMs)
+            : TimeSpan.FromMinutes(3);
 	private bool _accepted;
 	private DateTime _checkingEntry;
 	private bool _closed;
@@ -251,7 +262,7 @@ internal sealed class TeamLobby : IDisposable
 			_lastCheck = now;
 		}
 		if (_accepted && !_plan.TeamMember) return true;
-		if ((now - _start).TotalMinutes > 3)
+		if (now - _start > LobbyTimeout(_plan.TeamMember && !_challengeReceived,context.Configuration.AutoTravelToEntrance))
 		{
 			Trace("timeout", _lastIssue);
 			return Stop(context, _lastIssue ?? "组队确认超时，请检查队伍、职责、模式和起始层段。");
@@ -347,7 +358,9 @@ internal sealed class TeamLobby : IDisposable
 			if (_plan.TeamMember)
 			{
 				_challenge = payload[2..];
-				_received = DateTime.UtcNow;
+                _received = DateTime.UtcNow;
+                if(!_challengeReceived && _context.Configuration.AutoTravelToEntrance)_start=_received;
+                _challengeReceived=true;
 				Trace("ping-received", source);
 			}
 			else if (RegisterReply(_ready, payload, id, current.Leader, _nonce, DateTime.UtcNow))

@@ -84,7 +84,7 @@ internal sealed class DeepDungeonScopeService : IDisposable
 		_eventsBound = true;
 	}
 
-	internal DeepDungeonScopeConsumer AcquireConsumer(string name)
+	internal DeepDungeonScopeConsumer AcquireConsumer(string name, bool allowResultTravel = false)
 	{
 		ArgumentNullException.ThrowIfNull(name, "name");
 		lock (_sync)
@@ -93,7 +93,7 @@ internal sealed class DeepDungeonScopeService : IDisposable
 			{
 				return new DeepDungeonScopeConsumer(null, name);
 			}
-			DeepDungeonScopeConsumer consumer = new DeepDungeonScopeConsumer(this, name);
+			DeepDungeonScopeConsumer consumer = new DeepDungeonScopeConsumer(this, name, allowResultTravel);
 			_consumers.Add(consumer);
 			return consumer;
 		}
@@ -116,7 +116,7 @@ internal sealed class DeepDungeonScopeService : IDisposable
 		_gate.ObserveEngineSnapshot(in engineSnapshot);
 	}
 
-	internal bool TryEvaluate(in DeepDungeonStateSnapshot engineSnapshot, out DeepDungeonStateSnapshot liveSnapshot, out string reason)
+	internal bool TryEvaluate(in DeepDungeonStateSnapshot engineSnapshot, out DeepDungeonStateSnapshot liveSnapshot, out string reason, bool allowResultTravel = false)
 	{
 		if (_disposed)
 		{
@@ -124,10 +124,10 @@ internal sealed class DeepDungeonScopeService : IDisposable
 			reason = "scope-service-disposed";
 			return false;
 		}
-		return _gate.TryEvaluate(in engineSnapshot, out liveSnapshot, out reason);
+		return _gate.TryEvaluate(in engineSnapshot, out liveSnapshot, out reason, allowResultTravel);
 	}
 
-	internal bool TryEvaluateCurrent(out DeepDungeonStateSnapshot liveSnapshot, out string reason)
+	internal bool TryEvaluateCurrent(out DeepDungeonStateSnapshot liveSnapshot, out string reason, bool allowResultTravel = false)
 	{
 		if (_disposed)
 		{
@@ -135,10 +135,10 @@ internal sealed class DeepDungeonScopeService : IDisposable
 			reason = "scope-service-disposed";
 			return false;
 		}
-		return _gate.TryEvaluateCurrent(out liveSnapshot, out reason);
+		return _gate.TryEvaluateCurrent(out liveSnapshot, out reason, allowResultTravel);
 	}
 
-	internal bool TryAuthorizeManual(out DeepDungeonStateSnapshot liveSnapshot, out string reason)
+	internal bool TryAuthorizeManual(out DeepDungeonStateSnapshot liveSnapshot, out string reason, bool allowResultTravel = false)
 	{
 		if (_disposed)
 		{
@@ -146,7 +146,7 @@ internal sealed class DeepDungeonScopeService : IDisposable
 			reason = "scope-service-disposed";
 			return false;
 		}
-		return _gate.TryAuthorizeManual(out liveSnapshot, out reason);
+		return _gate.TryAuthorizeManual(out liveSnapshot, out reason, allowResultTravel);
 	}
 
 	internal void Invalidate(string reason)
@@ -228,10 +228,12 @@ internal sealed class DeepDungeonScopeConsumer : IDisposable
 
 	internal string Name { get; }
 
-	internal DeepDungeonScopeConsumer(DeepDungeonScopeService? service, string name)
+	private readonly bool _allowResultTravel;
+    internal DeepDungeonScopeConsumer(DeepDungeonScopeService? service, string name, bool allowResultTravel = false)
 	{
 		_service = service;
 		Name = name;
+        _allowResultTravel = allowResultTravel;
 	}
 
 	internal bool TryEvaluate(in DeepDungeonStateSnapshot engineSnapshot, out DeepDungeonStateSnapshot liveSnapshot, out string reason)
@@ -243,7 +245,7 @@ internal sealed class DeepDungeonScopeConsumer : IDisposable
 			reason = "scope-consumer-released";
 			return false;
 		}
-		return service.TryEvaluate(in engineSnapshot, out liveSnapshot, out reason);
+		return service.TryEvaluate(in engineSnapshot, out liveSnapshot, out reason, _allowResultTravel);
 	}
 
 	internal bool TryEvaluateCurrent(out DeepDungeonStateSnapshot liveSnapshot, out string reason)
@@ -255,7 +257,7 @@ internal sealed class DeepDungeonScopeConsumer : IDisposable
 			reason = "scope-consumer-released";
 			return false;
 		}
-		return service.TryEvaluateCurrent(out liveSnapshot, out reason);
+		return service.TryEvaluateCurrent(out liveSnapshot, out reason, _allowResultTravel);
 	}
 
 	internal bool TryAuthorizeManual(out DeepDungeonStateSnapshot liveSnapshot, out string reason)
@@ -267,7 +269,7 @@ internal sealed class DeepDungeonScopeConsumer : IDisposable
 			reason = "scope-consumer-released";
 			return false;
 		}
-		return service.TryAuthorizeManual(out liveSnapshot, out reason);
+		return service.TryAuthorizeManual(out liveSnapshot, out reason, _allowResultTravel);
 	}
 
 

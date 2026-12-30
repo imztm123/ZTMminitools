@@ -1,0 +1,664 @@
+#nullable enable
+using System;
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.moveHelper;
+using DeepDungeon.Fsd.Runtime;
+#if !DDH_TW
+using DeepDungeon.SmartDiveTp;
+#endif
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+
+namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+
+// Scoped to the pre-entry part of a single run. No travel during a duty,
+// settlement, save cleanup or a trip back from a grip vendor.
+internal sealed class EntranceTravel : IDisposable
+{
+    private readonly EntranceRouteState _state=new();
+    private EntranceFlight _flight=new();
+    private readonly OrthosEntranceTransfer _transfer=new();
+    private long _flightProbeAt, _guideLoadAt;
+    private FlightMesh _flightMesh;
+    private bool _flightStarted;
+    private readonly EntranceNavigation _path=new(VNav.MeshRouter);
+    private (EntrancePath Step,long Request,int Attempts,bool Moved)? _lastPath;
+    private long _nextPathReport;
+    private EntranceRoute _route;
+    private ulong _owner;
+    private uint _job;
+    private bool _enabled, _skip, _disposed;
+    private Vector3? _verifiedNpc;
+    private long _commencedUntil;
+    internal void Commenced() => _commencedUntil=Environment.TickCount64+60000;
+    internal bool KeepHandshake => _state.HandedOff &&
+        (_last==EntranceStep.Load || Environment.TickCount64<_commencedUntil);
+    private long _started, _nextRead, _nextPartyCheck, _missingSince;
+    private EntranceStep? _last;
+    private string? _roster;
+    private int _present, _count;
+    private string _waiting="";
+    private bool _together;
+    internal const float SmartDiveFlightThreshold = 75f;
+    private const long SmartDiveSettleMs = 2500;
+    private bool _smartDiveAttempted, _smartDiveSent, _flightNavigationDecided, _flightNavigationMode;
+    private long _smartDiveSentAt;
+    private string? _smartDiveNote;
+#if !DDH_TW
+    private DdhSmartDiveTpEnvironment? _smartDiveEnvironment;
+    private SmartDiveTpService? _smartDiveService;
+#endif
+    internal bool Ready {get;private set;}
+    internal string? Mini {get;private set;}
+
+    internal static bool SmartDiveTpSupported
+    {
+        get
+        {
+#if DDH_TW
+            return false;
+#else
+            return true;
+#endif
+        }
+    }
+
+    internal static bool UseSmartDiveTp(FsdSettings settings) =>
+        SmartDiveTpSupported &&
+        (settings.SmartDiveTpEnabled || settings.EntranceTravelMode == DeepDungeonTravelMode.SmartDiveTp);
+
+    // Unavailable on this client build or malformed mode values stop before
+    // any aetheryte fee is paid. Normal and supported SmartDiveTp values pass.
+    internal static string? SelectionError(FsdSettings settings, bool inDuty)
+    {
+        if (inDuty || !settings.AutoTravelToEntrance || settings.EntranceTravelMode == DeepDungeonTravelMode.Normal)
+            return null;
+        if (settings.EntranceTravelMode == DeepDungeonTravelMode.SmartDiveTp)
+            return SmartDiveTpSupported
+                ? null
+                : L10n.Text("当前客户端暂不支持快速传送。请在「设置 → 探索设置」选择常规移动，或关闭自动前往。",
+                    "Quick travel is unavailable on this client build. Select Normal travel in Settings → Run settings or turn off automatic travel.");
+        return L10n.Text("无法识别出行方式。请在「设置 → 探索设置」重新选择，或关闭自动前往。",
+            "Unknown travel mode. Choose a mode in Settings → Run settings or turn off automatic travel.");
+    }
+
+    internal void Begin(RunContext ctx,FarmingSession session)
+    {
+        var plan=session.Plan;
+        _enabled=ctx.Configuration.AutoTravelToEntrance;
+        ResetSmartDiveAttempt();
+        _skip=!EntranceRouteState.Applies(plan,ctx.Duty.IsInDuty) || (!_enabled && !plan.FixedParty.Enabled);
+        if(_skip){Ready=true;return;}
+        _started=Environment.TickCount64;
+        _owner=session.ResumeCharacter ?? Service.PlayerState.ContentId;
+        _job=Service.LocalPlayer?.ClassJob.RowId ?? 0;
+        _roster=plan.TeamRoster;
+        if(!EntranceRoute.TryGet(plan.DungeonId,out _route) || _owner==0)
+            Stop(ctx,L10n.Text("无法确认入口或角色，未执行传送。","Entrance or character unavailable. Travel cancelled."));
+    }
+
+    // The target may leave object range between verification and interaction.
+    // Re-enter the same travel session without another paid teleport.
+    internal bool RecheckApproach()
+    {
+        if(_skip || _disposed || !_enabled || !_state.HandedOff)return false;
+        _state.Recheck();
+        _flight=new();
+        _flightProbeAt=0;
+        _flightStarted=false;
+        _verifiedNpc=null;
+        _nextRead=_nextPartyCheck=_commencedUntil=0;
+        _started=Environment.TickCount64;
+        _together=Ready=false;
+        ResetSmartDiveAttempt();
+        return true;
+    }
+
+    private void ResetSmartDiveAttempt()
+    {
+        _smartDiveAttempted=false;
+        _smartDiveSent=false;
+        _flightNavigationDecided=false;
+        _flightNavigationMode=false;
+        _smartDiveSentAt=0;
+        _smartDiveNote=null;
+    }
+
+    internal bool Update(RunContext ctx,FarmingPlan plan)
+    {
+        if(_disposed || ctx.Token.IsCancellationRequested || ctx.StatusIsError)return false;
+        if(_skip || ctx.Duty.IsInDuty || Ready && !plan.FixedParty.Enabled)
+        {
+            Release();
+            Mini=null;
+            return Ready=true;
+        }
+        if (_enabled && !_state.HandedOff && SelectionError(ctx.Configuration, ctx.Duty.IsInDuty) is { } error)
+            return Stop(ctx, error);
+        try
+        {
+            long now=Environment.TickCount64;
+            var player=Service.LocalPlayer;
+            if(_state.HandedOff && now<_commencedUntil)
+            {
+                // Only a successfully dispatched, matching duty confirmation
+                // arms this. Loading must not discard an accepted team nonce.
+                Mini=null;
+                return Ready=true;
+            }
+            if(ctx.Duty.IsTransitioning || ctx.Duty.StateReadFailed || DutyState.IsClientTransitioning ||
+                player==null || !Service.ClientState.IsLoggedIn || Service.PlayerState.ContentId==0)
+            {
+                _state.Next(now,_route,0,false,true,true,false,false,default,null,false,false);
+                _nextPartyCheck=0;
+                return Wait(ctx,EntranceStep.Load,L10n.Text("等待地图与角色载入","Loading area"));
+            }
+            if(player.ClassJob.RowId==0)
+                return Wait(ctx,EntranceStep.Load,L10n.Text("等待职业载入","Loading job"));
+            if(_owner!=Service.PlayerState.ContentId || _job!=0 && player.ClassJob.RowId!=_job ||
+                plan.DungeonId!=_route.Area || player.IsDead)
+                return Stop(ctx,L10n.Text("角色、职业或探索状态已变化，停止前往入口。","Character, job or run changed. Travel stopped."));
+            uint zone=Service.ClientState.TerritoryType;
+            if(zone==0)return Wait(ctx,EntranceStep.Load,L10n.Text("等待地图载入","Loading area"));
+            if(!ctx.Configuration.AutoTravelToEntrance)_enabled=false;
+            if(!_enabled && !plan.FixedParty.Enabled)
+            {
+                Release();Mini=null;
+                return Ready=true;
+            }
+            if(!Ready && now-_started>EntranceRouteState.TravelTimeoutMs)
+                return Stop(ctx,L10n.Text("前往入口或等待集合超时，请核对地图、分区与队员位置。","Entrance timeout. Check map, instance and party positions."));
+            if(now<_nextRead && !Service.Condition[ConditionFlag.InCombat])return Ready;
+            _nextRead=now+120;
+            bool leader=plan.FixedParty.Enabled && plan.FixedParty.Role==FixedPartyRole.Leader;
+            bool mustCheck=plan.FixedParty.Enabled && (now>=_nextPartyCheck || Ready && leader);
+            if(mustCheck)
+            {
+                // Check party identity before spending gil and again before queueing.
+                if(!TeamRoster.TryRead(plan.Mode,plan.FixedParty.Role,out var actual,out var reason,
+                    allowUnloadedJobs:!_state.HandedOff))
+                {
+                    if(reason is TeamRoster.LoadingJob or TeamRoster.LoadingParty)
+                        return Wait(ctx,EntranceStep.Gather,L10n.Text("等待队伍信息","Checking party"));
+                    return Stop(ctx,reason);
+                }
+                if(string.IsNullOrEmpty(_roster))_roster=actual.Key;
+                if(_roster!=actual.Key)return Stop(ctx,L10n.Text("队伍成员或队长发生变化，已停止。","Party or leader changed. Run stopped."));
+                _count=actual.Count;
+                _nextPartyCheck=now+250;
+            }
+            // Once the game has accepted a queue do not interfere with transitions.
+            var flags=Service.Condition;
+            if(_state.HandedOff && (flags[ConditionFlag.WaitingForDuty] || flags[ConditionFlag.InDutyQueue] ||
+                DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm")))
+            {
+                Mini=null;
+                return Ready=true;
+            }
+            if(flags[ConditionFlag.BoundByDuty] || flags[ConditionFlag.BoundByDuty56] ||
+                flags[ConditionFlag.BoundByDuty95] || flags[ConditionFlag.InDeepDungeon] || Service.ClientState.IsPvP)
+                return Stop(ctx,L10n.Text("当前副本或区域不允许前往迷宫入口。","Leave the current duty or area before travelling."));
+            Vector3? npc=null;
+            float? yaw=null;
+            if(zone==_route.Zone)
+            {
+                var obj=NpcInteractionGuard.FindByBaseId(_route.Npc);
+                if(obj!=null && _route.MatchesNpc(obj.BaseId,obj.Position))
+                {
+                    npc=obj.Position;
+                    yaw=obj.Rotation;
+                }
+            }
+            if(zone==_route.Zone && npc==null && !_state.HandedOff &&
+                Vector3.DistanceSquared(player.Position,_route.Origin)<100f && !Blocked())
+            {
+                if(_missingSince==0)_missingSince=now;
+                if(now-_missingSince>20000)
+                    return Stop(ctx,L10n.Text("已到入口区域，未找到可交互的 NPC。请确认解锁任务与分区。","No entrance NPC found. Check unlocks and instance."));
+            }
+            else _missingSince=0;
+            // During the owned NPC dialogue its targetable bit can disappear.
+            // Only a previously confirmed position can bridge this interval.
+            if(_state.HandedOff && Ready && zone==_route.Zone && npc==null && Blocked())npc=_verifiedNpc;
+            if(leader && mustCheck)_together=npc.HasValue && CheckParty(npc.Value);
+            bool blocked=Blocked();
+            if(flags[ConditionFlag.InCombat])
+                return Wait(ctx,EntranceStep.Wait,L10n.Text("等待战斗结束","Waiting for combat"));
+            bool mounted=flags[ConditionFlag.Mounted];
+            bool airborne=flags[ConditionFlag.InFlight];
+            if(_enabled && !_state.HandedOff && zone==_route.Zone)
+            {
+                if(_transfer.Pending)
+                    return TransferPrompt(ctx,now,zone,player.Position);
+                if(!_flightNavigationDecided && (mounted || airborne) && !blocked &&
+                    !UseSmartDiveTp(ctx.Configuration) && !OrthosEntranceTransfer.AtHub(_route,zone,player.Position) &&
+                    EntranceFlight.WantsFlight(Vector3.Distance(player.Position,npc??_route.Origin)))
+                {
+                    // Keep an existing mount for regular travel.
+                    _flightNavigationMode=_flightNavigationDecided=true;
+                }
+                // A route owns its own takeoff and landing. Dismounting on
+                // every frame would cancel the very flight we just requested.
+                if(_flightNavigationMode && _flightNavigationDecided && (mounted || airborne))
+                {
+                    bool arriving=npc.HasValue && EntranceRoute.Near(player.Position,npc.Value);
+                    if(!arriving || airborne)
+                    {
+                        if(flags[ConditionFlag.RidingPillion])return Wait(ctx,EntranceStep.Land,L10n.Text("请先下坐骑","Dismount first"));
+                        if(blocked && _path.Request!=0 && (flags[ConditionFlag.Jumping] ||
+                           flags[ConditionFlag.BeingMoved] || flags[ConditionFlag.MountOrOrnamentTransition]) &&
+                           !flags[ConditionFlag.WatchingCutscene] && !flags[ConditionFlag.WatchingCutscene78] &&
+                           !flags[ConditionFlag.OccupiedInCutSceneEvent] && !flags[ConditionFlag.Casting])
+                            return Wait(ctx,EntranceStep.Navigate,L10n.Text("等待起降","Taking off or landing"));
+                        if(airborne && arriving && _path.Request==0)
+                            return Wait(ctx,EntranceStep.Land,L10n.Text("请在入口附近落地","Land near the entrance"));
+                        if(!blocked) return Navigate(ctx,now,player.Position,npc,yaw);
+                    }
+                    else
+                    {
+                        _flightNavigationMode=false;
+                        Release();
+                    }
+                }
+            }
+            var step=_state.Next(now,_route,zone,_enabled,false,blocked,mounted,
+                airborne || flags[ConditionFlag.RidingPillion],player.Position,npc,leader,_together);
+            if(step==EntranceStep.Ready)
+            {
+                _verifiedNpc=npc;
+                if(!Ready){Release();Trace(ctx,step);}
+                Ready=true;
+                Mini=null;
+                return true;
+            }
+            if(Ready)_started=now;
+            Ready=false;
+            switch(step)
+            {
+                case EntranceStep.Crystal:
+                    return SendTeleport(ctx,zone);
+                case EntranceStep.AwaitZone:
+                    return Wait(ctx,step,L10n.Text("等待传送至","Travelling to ")+_route.CrystalName);
+                case EntranceStep.Dismount:
+                    Release();
+                    Dismount();
+                    return Wait(ctx,step,L10n.Text("等待下坐骑","Dismounting"));
+                case EntranceStep.Land:
+                    return Wait(ctx,step,L10n.Text("请落地并下坐骑","Land and dismount"));
+                case EntranceStep.Navigate:
+                    return Navigate(ctx,now,player.Position,npc,yaw);
+                case EntranceStep.Verify:
+                    return Wait(ctx,step,L10n.Text("确认入口位置","Checking arrival"));
+                case EntranceStep.Gather:
+                    string count=$"{_present}/{_count}";
+                    return Wait(ctx,step,L10n.Text("入口集合 ","Gathering ")+count,
+                        _waiting.Length==0?null:L10n.Text("等待队员到达入口 ","Waiting at entrance ")+count+" · "+_waiting);
+                case EntranceStep.Manual:
+                    return Wait(ctx,step,L10n.Text("请靠近入口 NPC","Move to the NPC"));
+                case EntranceStep.Failed:
+                    return Stop(ctx,L10n.Text("传送超时或地图不符，已停止。请手动前往入口。","Travel timed out or map changed. Move to the entrance manually."));
+                case EntranceStep.Wait:
+                    return Wait(ctx,step,L10n.Text("等待角色可移动","Waiting to move"));
+                default:
+                    return Wait(ctx,step,L10n.Text("等待地图和入口 NPC","Loading entrance"));
+            }
+        }
+        catch(Exception ex)
+        {
+            Service.Log.Warning("[Entrance] "+ex.GetType().Name);
+            return Stop(ctx,L10n.Text("无法核验入口状态，已停止。请导出日志。","Could not verify the entrance. Export the run log."));
+        }
+    }
+
+    // Revalidate on the actual entry action, even if the periodic lobby poll
+    // was cached. Never use old READY messages to substitute for local objects.
+    internal bool ConfirmGroup(RunContext ctx)
+    {
+        if(ctx.FarmingPlan is not { FixedParty.Enabled:true, FixedParty.Role:FixedPartyRole.Leader } plan)
+            return true;
+        if(_disposed || !Ready || _verifiedNpc is not { } npc || ctx.Token.IsCancellationRequested ||
+            Service.ClientState.TerritoryType!=_route.Zone || _owner!=Service.PlayerState.ContentId ||
+            !TeamRoster.TryRead(plan.Mode,plan.FixedParty.Role,out var party,out _) ||
+            party.Key!=_roster || !CheckParty(npc))
+        {
+            _together=false;
+            _nextRead=_nextPartyCheck=_commencedUntil=0;
+            return false;
+        }
+        return true;
+    }
+
+    private bool CheckParty(Vector3 npc)
+    {
+        var party=Service.PartyList;
+        if(party.Length!=_count || _count<2)return false;
+        _present=0;
+        _waiting="";
+        for(int i=0;i<_count;i++)
+        {
+            var member=party[i];
+            if(member==null)return false;
+            bool self=(ulong)member.ContentId==_owner;
+            var actor=self ? Service.LocalPlayer : member.GameObject as IPlayerCharacter;
+            uint zone=self ? Service.ClientState.TerritoryType : member.Territory.RowId;
+            if(actor!=null && actor.Address!=0 && actor.EntityId==member.EntityId &&
+                EntranceRoute.MemberPresent(_route.Zone,zone,true,!actor.IsDead && actor.CurrentHp>0,actor.Position,npc))
+                _present++;
+            else if(_waiting.Length==0)_waiting=member.Name.TextValue;
+        }
+        return _present==_count;
+    }
+
+    private static bool Blocked()
+    {
+        var c=Service.Condition;
+        return c[ConditionFlag.InCombat] || c[ConditionFlag.Casting] || c[ConditionFlag.Casting87] ||
+            c[ConditionFlag.Occupied] || c[ConditionFlag.OccupiedInEvent] || c[ConditionFlag.OccupiedInQuestEvent] ||
+            c[ConditionFlag.OccupiedInCutSceneEvent] || c[ConditionFlag.WatchingCutscene] ||
+            c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.Jumping] || c[ConditionFlag.LoggingOut] ||
+            c[ConditionFlag.TradeOpen] || c[ConditionFlag.Crafting] || c[ConditionFlag.Gathering] ||
+            c[ConditionFlag.MountOrOrnamentTransition] || c[ConditionFlag.BeingMoved] ||
+            c[ConditionFlag.InDutyQueue] || c[ConditionFlag.WaitingForDuty] ||
+            Service.LocalPlayer?.IsCasting==true || DeepDungeonUi.IsAddonVisible("SelectYesno") ||
+            DeepDungeonUi.IsAddonVisible("ContentsFinderConfirm");
+    }
+
+    private unsafe bool SendTeleport(RunContext ctx,uint originalZone)
+    {
+        var unlocked=Service.Aetherytes;
+        for(int i=0;i<unlocked.Length;i++)
+        {
+            var entry=unlocked[i];
+            if(entry==null || entry.AetheryteId!=_route.Crystal || entry.SubIndex!=0 ||
+                entry.TerritoryId!=_route.Zone)continue;
+            uint cost=entry.GilCost;
+            var tp=Telepo.Instance();
+            bool sent=tp!=null && Service.ClientState.TerritoryType==originalZone && !Blocked() &&
+                !ctx.Token.IsCancellationRequested && tp->Teleport(_route.Crystal,0);
+            ctx.RecordDiagnostic?.Invoke("entrance-teleport",new {from=originalZone,to=_route.Zone,
+                crystal=_route.Crystal,fee=cost,sent});
+            if(!sent)return Stop(ctx,L10n.Text("游戏未接受传送，已停止。请检查传送条件。","Teleport refused. Check your current status."));
+            return Wait(ctx,EntranceStep.Crystal,L10n.Text("正在传送至","Teleporting to ")+_route.CrystalName);
+        }
+        return Stop(ctx,L10n.Text("未找到已解锁的传送水晶，请手动前往入口。","Aetheryte unavailable. Travel manually. ")+_route.CrystalName);
+    }
+
+    private static unsafe void Dismount()
+    {
+        var manager=ActionManager.Instance();
+        if(manager!=null && Service.Condition[ConditionFlag.Mounted] && !Service.Condition[ConditionFlag.InFlight])
+            manager->UseAction(ActionType.GeneralAction,9);
+    }
+
+    private bool Navigate(RunContext ctx,long now,Vector3 player,Vector3? npc,float? heading)
+    {
+        if(ctx.Token.IsCancellationRequested || Service.ClientState.TerritoryType!=_route.Zone ||
+            ctx.Duty.IsInDuty || DutyState.IsClientTransitioning || Service.PlayerState.ContentId!=_owner ||
+            (!_flightNavigationMode && (Service.Condition[ConditionFlag.Mounted] ||
+                Service.Condition[ConditionFlag.InFlight])) || Blocked())
+            return Wait(ctx,EntranceStep.Wait,L10n.Text("等待角色可移动","Waiting to move"));
+
+        bool smartDive=UseSmartDiveTp(ctx.Configuration);
+        bool flying=false;
+#if !DDH_TW
+        if(smartDive && !_smartDiveAttempted)
+        {
+            _smartDiveAttempted=true;
+            var diveTarget=_route.ApproachPoint(npc,heading);
+            SmartDiveTeleportResult result=TrySmartDive(ctx,diveTarget);
+            ctx.RecordDiagnostic?.Invoke("entrance-smart-dive",new {
+                area=_route.Area,zone=_route.Zone,npcId=_route.Npc,observed=npc.HasValue,
+                x=diveTarget.X,y=diveTarget.Y,z=diveTarget.Z,result=result.ToString()
+            });
+            if(result is SmartDiveTeleportResult.Sent or SmartDiveTeleportResult.ScheduledAfterGrounding)
+            {
+                _smartDiveSent=true;
+                _smartDiveSentAt=now;
+                _smartDiveNote=result==SmartDiveTeleportResult.ScheduledAfterGrounding
+                    ? L10n.Text("已请求落地/下坐骑后快速传送","Quick travel requested after grounding/dismount")
+                    : L10n.Text("已发送快速传送，等待落点核验","Quick travel sent; waiting to verify arrival");
+                return Wait(ctx,EntranceStep.Navigate,
+                    L10n.Text("快速传送中","Quick travelling"),
+                    L10n.Text("已发送野外智能潜水TP，等待角色抵达入口附近。",
+                        "Smart Dive TP sent; waiting to verify arrival near the entrance."));
+            }
+
+            _smartDiveSent=false;
+            _smartDiveSentAt=0;
+            _smartDiveNote=L10n.Text("快速传送未成功，改用步行导航：","Quick travel did not succeed; using walking navigation: ")+result;
+        }
+        if(smartDive && _smartDiveSent)
+        {
+            if(now-_smartDiveSentAt<SmartDiveSettleMs)
+                return Wait(ctx,EntranceStep.Navigate,
+                    L10n.Text("等待快速传送落点","Waiting for quick travel"),
+                    L10n.Text("已发送野外智能潜水TP，等待落点稳定后核验距离。",
+                        "Smart Dive TP sent; verifying position after the landing settles."));
+        }
+#endif
+
+        // Navigation is tiered by the remaining distance for every travel mode:
+        // 75 m or less walks; more than 75 m flies. After a quick teleport the
+        // decision waits for the landing to settle above.
+        if(!_flightNavigationDecided)
+        {
+            float remaining=Vector3.Distance(player,npc??_route.Origin);
+            _flightNavigationMode=EntranceFlight.WantsFlight(remaining);
+            _flightNavigationDecided=true;
+            if(smartDive && _smartDiveSent)
+                _smartDiveNote=_flightNavigationMode
+                    ? L10n.Text("快速传送后距入口超过75米，改用飞行导航","More than 75 m remain after quick travel; using flight navigation")
+                    : L10n.Text("快速传送后距入口不足75米，使用步行导航","Less than 75 m remain after quick travel; using walking navigation");
+        }
+        // In Revenant's Toll the normal in-game transfer to the Eight
+        // Sentinels has two short walkable legs. Both meshes can reach Burnel.
+        if(!smartDive && _route.Area==3 && !_state.HandedOff && !_flightStarted)
+        {
+            if(_transfer.Walking)return WalkToTransfer(ctx,now,player);
+            if(_transfer.State==OrthosEntranceTransfer.Phase.None &&
+                OrthosEntranceTransfer.AtHub(_route,Service.ClientState.TerritoryType,player))
+            {
+                if(_guideLoadAt==0)_guideLoadAt=now;
+                var guide=NpcInteractionGuard.FindByBaseId(OrthosEntranceTransfer.Guide.Npc);
+                if(guide!=null && OrthosEntranceTransfer.Guide.MatchesNpc(guide.BaseId,guide.Position) &&
+                    _transfer.Start(now))
+                {
+                    Release();
+                    _flightNavigationMode=false;
+                    return WalkToTransfer(ctx,now,player);
+                }
+                if(now-_guideLoadAt<5000)
+                    return Wait(ctx,EntranceStep.Navigate,L10n.Text("等待伯内尔加载","Waiting for Burnel"));
+                ctx.RecordDiagnostic?.Invoke("entrance-transfer",new {stage="unavailable",npcLoaded=guide!=null});
+                _transfer.Skip();
+            }
+        }
+        flying=_flightNavigationMode;
+        if(flying && !_flightStarted)
+        {
+            if(now>=_flightProbeAt)
+            {
+                _flightProbeAt=now+500;
+                _flightMesh=_path.CheckFlight();
+            }
+            bool mounted=Service.Condition[ConditionFlag.Mounted];
+            var action=_flight.Evaluate(now,_flightMesh,EntranceFlight.Allowed(mounted),mounted);
+            if(action==FlightStart.Wait)
+                return Wait(ctx,EntranceStep.Navigate,L10n.Text("等待飞行准备","Preparing flight"));
+            if(action==FlightStart.Mount)
+            {
+                if(EntranceFlight.Summon())
+                    return Wait(ctx,EntranceStep.Navigate,L10n.Text("正在召唤坐骑","Mounting"));
+                return GroundFallback(ctx,player,now,"mount-unavailable");
+            }
+            if(action==FlightStart.Walk)return GroundFallback(ctx,player,now,_flight.Reason);
+            _flightStarted=true;
+        }
+        if(flying && _flightStarted && !Service.Condition[ConditionFlag.Mounted] &&
+            !Service.Condition[ConditionFlag.InFlight])
+            return GroundFallback(ctx,player,now,"flight-ended");
+        var step=_path.Tick(now,_route,player,npc,heading,flying);
+        if(step==EntrancePath.Failed && flying)
+            return GroundFallback(ctx,player,now,_path.Reason);
+        var distance=(int)MathF.Ceiling(Vector3.Distance(player,npc??_route.Origin));
+        var key=(step,_path.Request,_path.Attempts,_path.Travelled>=1f);
+        if(key!=_lastPath || now>=_nextPathReport)
+        {
+            _lastPath=key;
+            _nextPathReport=now+10000;
+            ctx.RecordDiagnostic?.Invoke("entrance-navigation",new {
+                area=_route.Area,zone=_route.Zone,npcId=_route.Npc,observed=npc.HasValue,
+                state=step.ToString(),provider=_path.LastProvider,request=_path.Request,
+                mode=NavexDriver.NavigationMode(flying),readiness=_flightMesh.ToString(),
+                mounted=Service.Condition[ConditionFlag.Mounted],airborne=Service.Condition[ConditionFlag.InFlight],
+                player=new{player.X,player.Y,player.Z},goal=_path.Target is { } goal?new{goal.X,goal.Y,goal.Z}:null,
+                displacement=_path.Travelled,navex=_path.LastNavexProbe,
+                attempts=_path.Attempts,reason=_path.Reason,distance,flight=flying,
+                smartDiveSent=_smartDiveSent,smartDiveNote=_smartDiveNote
+            });
+        }
+        if(step==EntrancePath.Failed)
+            return Stop(ctx,L10n.Text("入口导航未取得进展。请检查 Navex 或 vnavmesh，也可到 NPC 身边重新开始。",
+                "Could not reach the entrance. Check Navex or vnavmesh, or restart beside the NPC."));
+        string status=step switch
+        {
+            EntrancePath.Loading => L10n.Text("等待导航网格","Loading mesh"),
+            EntrancePath.Busy => L10n.Text("等待导航空闲","Navigation busy"),
+            EntrancePath.Retrying => L10n.Text("重新规划路线","Replanning"),
+            _ => flying
+                ? (L10n.English ? $"Flying · {distance}m" : L10n.Chinese($"飞行 · {distance}米"))
+                : (L10n.English ? $"Walking · {distance}m" : L10n.Chinese($"步行 · {distance}米"))
+        };
+        string? detail=step switch
+        {
+            EntrancePath.Walking when flying => L10n.English
+                ? $"{_path.Provider} · Flying to the entrance NPC ({distance} m)"
+                : L10n.Chinese($"{_path.Provider} · 正在飞行前往入口 NPC（距离约 {distance} 米）"),
+            EntrancePath.Walking => L10n.English
+                ? $"{_path.Provider} · Walking to the entrance NPC ({distance} m)"
+                : L10n.Chinese($"{_path.Provider} · 正在步行前往入口 NPC（距离约 {distance} 米）"),
+            EntrancePath.Loading => FsdStartupPolicy.VNavReminder,
+            _ => null
+        };
+        if(!string.IsNullOrEmpty(_smartDiveNote) && step==EntrancePath.Walking)
+            detail=(detail is null ? "" : detail+" · ")+_smartDiveNote;
+        return Wait(ctx,EntranceStep.Navigate,status,detail);
+    }
+
+#if !DDH_TW
+    private SmartDiveTeleportResult TrySmartDive(RunContext ctx,Vector3 target)
+    {
+        _smartDiveEnvironment??=new DdhSmartDiveTpEnvironment(ctx.Configuration);
+        _smartDiveService??=new SmartDiveTpService(_smartDiveEnvironment,() => new SmartDiveTpOptions { Enabled=true });
+        return _smartDiveService.TeleportByDivePacket(target);
+    }
+#endif
+
+    private bool GroundFallback(RunContext ctx,Vector3 player,long now,string reason)
+    {
+        ctx.RecordDiagnostic?.Invoke("entrance-flight-fallback",new {
+            area=_route.Area,zone=_route.Zone,npcId=_route.Npc,distance=Vector3.Distance(player,_route.Origin),
+            provider=_path.LastProvider,reason,displacement=_path.Travelled,navex=_path.LastNavexProbe
+        });
+        Release();
+        _flightStarted=_flightNavigationMode=false;
+        _smartDiveNote=reason switch {
+            "zone-or-character"=>L10n.Text("当前区域或角色无法飞行，切换步行。","Flight not allowed here. Walking instead."),
+            "mount-timeout" or "mount-unavailable"=>L10n.Text("未能上坐骑，切换步行。","Could not mount. Walking instead."),
+            "flight-unsupported" or "flight-mesh-timeout" or "flight-unavailable"=>
+                L10n.Text("飞行网格不可用，切换步行。","Flight mesh unavailable. Walking instead."),
+            _=>L10n.Text("飞行导航失败，切换步行。","Flight failed. Walking instead.")
+        };
+        return Wait(ctx,EntranceStep.Navigate,_smartDiveNote);
+    }
+
+    private bool WalkToTransfer(RunContext ctx,long now,Vector3 player)
+    {
+        var guide=OrthosEntranceTransfer.Guide;
+        var npc=NpcInteractionGuard.FindByBaseId(guide.Npc);
+        if(_transfer.Expired(now) || npc==null || !guide.MatchesNpc(npc.BaseId,npc.Position))
+            return Stop(ctx,L10n.Text("未能确认伯内尔，请手动前往八剑士前庭。","Burnel unavailable. Travel to the Eight Sentinels manually."));
+        if(Vector3.Distance(player,npc.Position)<=3.5f)
+        {
+            Release();
+            if(!_transfer.Interact(now,npc.GameObjectId))
+                return Stop(ctx,L10n.Text("无法与伯内尔互动，请手动确认。","Could not interact with Burnel."));
+            ctx.RecordDiagnostic?.Invoke("entrance-transfer",new {stage="interact",npc=guide.Npc});
+            return Wait(ctx,EntranceStep.Navigate,L10n.Text("等待前往八剑士前庭","Waiting for transfer"));
+        }
+        var step=_path.Tick(now,guide,player,npc.Position,npc.Rotation,false);
+        if(step==EntrancePath.Failed)
+            return Stop(ctx,L10n.Text("无法导航至伯内尔，请手动靠近。","Unable to reach Burnel. Move closer."));
+        var key=(step,_path.Request,_path.Attempts,_path.Travelled>=1f);
+        if(_lastPath!=key || now>=_nextPathReport)
+        {
+            _lastPath=key;
+            _nextPathReport=now+5000;
+            ctx.RecordDiagnostic?.Invoke("entrance-transfer",new {stage="walk",npc=guide.Npc,
+                provider=_path.LastProvider,request=_path.Request,reason=_path.Reason,mode=1,
+                distance=Vector3.Distance(player,npc.Position),displacement=_path.Travelled,navex=_path.LastNavexProbe});
+        }
+        return Wait(ctx,EntranceStep.Navigate,L10n.Text("步行至伯内尔","Walk to Burnel"));
+    }
+
+    private bool TransferPrompt(RunContext ctx,long now,uint zone,Vector3 player)
+    {
+        if(_transfer.Reached(zone,player))
+        {
+            Release();
+            _flightNavigationMode=false;
+            _nextPartyCheck=0;
+            ctx.RecordDiagnostic?.Invoke("entrance-transfer",new {stage="arrived",zone});
+            return Wait(ctx,EntranceStep.Load,L10n.Text("等待合敦加载","Waiting for Khatun"));
+        }
+        if(_transfer.Expired(now))return Stop(ctx,L10n.Text("未确认抵达八剑士前庭，请检查传送对话。","Transfer to the Eight Sentinels not confirmed."));
+        var flags=Service.Condition;
+        if(!flags[ConditionFlag.WatchingCutscene] && !flags[ConditionFlag.WatchingCutscene78] &&
+            !flags[ConditionFlag.OccupiedInCutSceneEvent] && !flags[ConditionFlag.Casting] &&
+            _transfer.TryConfirm(now,player,zone))
+            ctx.RecordDiagnostic?.Invoke("entrance-transfer",new {stage="confirmed",warp=OrthosEntranceTransfer.WarpId});
+        return Wait(ctx,EntranceStep.Navigate,L10n.Text("前往八剑士前庭","To Eight Sentinels"));
+    }
+
+    private bool Wait(RunContext ctx,EntranceStep step,string compact,string? full=null)
+    {
+        if(Ready)_started=Environment.TickCount64;
+        Ready=false;
+        if(step!=EntranceStep.Navigate)Release();
+        Mini=compact;
+        ctx.StatusLine=full??compact;
+        Trace(ctx,step);
+        return false;
+    }
+    private bool Stop(RunContext ctx,string reason)
+    {
+        Release();Mini=null;Ready=false;
+        ctx.StatusLine=reason;
+        ctx.StatusIsError=true;
+        Trace(ctx,EntranceStep.Failed);
+        return false;
+    }
+    private void Trace(RunContext ctx,EntranceStep step)
+    {
+        if(_last==step)return;
+        _last=step;
+        ctx.RecordDiagnostic?.Invoke("entrance-travel",new {area=_route.Area,step=step.ToString(),
+            target=_route.Zone,crystal=_route.Crystal,nearby=_present,total=_count,enabled=_enabled,
+            elapsed=Environment.TickCount64-_started});
+    }
+    private void Release()
+    {
+        _path.Cancel();
+        _lastPath=null;
+    }
+    public void Dispose()
+    {
+        if(_disposed)return;
+        _disposed=true;
+        Release();
+    }
+}

@@ -98,6 +98,14 @@ internal sealed class FixedPartySaveWindowOpener : IDisposable
 	{
 		IGameObject? npc = dungeon.NpcDataId == 0 ? null : NpcInteractionGuard.FindByBaseId(dungeon.NpcDataId);
 		IPlayerCharacter? local = Service.LocalPlayer;
+        if (!context.Duty.IsInDuty && !context.EntryReadyForDuty &&
+            (npc == null || local == null || !EntranceRoute.Near(local.Position,npc.Position)) &&
+            context.Entrance.RecheckApproach())
+        {
+            _approach.Reset();
+            _waitStartedUtc=default;
+            return;
+        }
 		if (npc == null || local == null)
 		{
 			_approach.Reset();

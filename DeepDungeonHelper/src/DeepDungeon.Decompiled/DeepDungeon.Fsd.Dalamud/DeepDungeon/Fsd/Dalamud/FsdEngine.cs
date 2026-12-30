@@ -51,6 +51,9 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine : IDisposable
 {
+    partial void ApplyBossRoomSpeedPolicy(ref bool suppress);
+    partial void ObserveRoomMovement(bool orbitCombat,bool suppress);
+    partial void DrawAssistEvidence(bool selected);
 	private sealed record ProgressionCheckpoint(ulong Character, FarmingPlan Plan, SaveSlotSnapshot Slot, int CompletedCycles, int Failures, string SettingsFingerprint, string? InvalidSourceReason = null);
 
 	private enum DeepDungeonLandmarkKind
@@ -1507,7 +1510,10 @@ internal partial class FsdEngine : IDisposable
 			_forceMovement = new ForceMovementController(
 				_configuration,
 				_scopeService,
-				() => _encounters.Read(0uL).Encounter,
+                // On API 13 the native permission callback must not build local
+                // hazards or query module readiness just to read HoldMovement.
+                () => TwTrace.Enabled && _encounters is Encounter.EncounterMechanicHost host
+                    ? host.GetEncounterSnapshot() : _encounters.Read(0uL).Encounter,
 				fsdInteractionProvider: () => _ddHost?.FloorController?.ForceMovementInteractionProtected == true,
 				recoveryDispatchedProvider: () => _recoveryDispatchedThisFrame);
 		}
@@ -1737,9 +1743,11 @@ internal partial class FsdEngine : IDisposable
 		{
 			_antiKnockback?.ReportException(ex, "update");
 		}
+        bool suppressSpeed = orbitCombat;
 		try
 		{
-			_movementSpeed?.Update(in _currentDeepDungeonState, orbitCombat);
+            ApplyBossRoomSpeedPolicy(ref suppressSpeed);
+            _movementSpeed?.Update(in _currentDeepDungeonState, suppressSpeed);
 		}
 		catch (Exception ex)
 		{
@@ -1753,6 +1761,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			_forceMovement?.ReportException(ex, "update");
 		}
+        ObserveRoomMovement(orbitCombat,suppressSpeed);
 		if (flag && _currentInDeepDungeon)
 		{
 			DutyState? dutyState = _dutyState;
@@ -2217,7 +2226,8 @@ internal partial class FsdEngine : IDisposable
 		bool coordinated = fixedParty.Enabled && farmingMode2 != FarmingMode.SpeedLeveling;
 		if (coordinated)
 		{
-			if (!TeamRoster.TryRead(farmingMode2, fixedParty.Role, out team, out error)) return false;
+			if (!TeamRoster.TryRead(farmingMode2, fixedParty.Role, out team, out error,
+                allowUnloadedJobs:_configuration.AutoTravelToEntrance && !_currentInDeepDungeon)) return false;
 			if (fsdStartRequest2?.ResumeSlot != null || fsdStartRequest2?.DiagnosticStartFloor != null || saveUse2 != SaveUse.Create)
 			{
 				error = L10n.Text("组队模式请从副本外统一开始或使用暂停续跑。", "Start together outside the duty or resume a paused run.");
@@ -2523,6 +2533,11 @@ internal partial class FsdEngine : IDisposable
 		{
 			error = "Deep Dungeon duty state is unavailable.";
 			Service.Log.Error("[FsdEngine] DDH start rejected: " + error);
+			return false;
+		}
+		if (EntranceTravel.SelectionError(_configuration, _dutyState.IsInDuty || _currentInDeepDungeon) is { } travelError)
+		{
+			error = travelError;
 			return false;
 		}
 		bool detailedMapEnabled = _configuration.UseDetailedMap && _detailedMapHostOptions.HasOnlineCatalogService;

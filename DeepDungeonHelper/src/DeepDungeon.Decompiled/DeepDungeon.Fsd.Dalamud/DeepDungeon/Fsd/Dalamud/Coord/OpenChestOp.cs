@@ -196,7 +196,8 @@ internal sealed class OpenChestOp : FloorOperation
 		_hoardChest?.ReopenIfCancelled();
 		_attempt = new ChestInteractionAttempt(waypoint)
 		{
-			PendingGoldOvercapSlotIndex = overcap?.PendingGoldOvercapSlotIndex,
+			// After stock drops a TW coffer needs a fresh dispatch, not a stale receipt.
+            PendingGoldOvercapSlotIndex = overcap?.Gold == null ? overcap?.PendingGoldOvercapSlotIndex : null,
 			PendingSilverOvercapStoneRowId = overcap?.PendingSilverOvercapStoneRowId
 		};
 		_waypointNav = new NavigateOp(waypoint.Position, 10, maxAttempts);
@@ -799,6 +800,11 @@ internal sealed class OpenChestOp : FloorOperation
 				return OpStatus.Failed;
 			}
 		}
+        if (_attempt.GoldCapacityDeferred)
+        {
+            EndTemporaryZeroOffset();
+            return OpStatus.PolicySkipped;
+        }
 		if (_attempt.NeedsGoldRetry && !_attempt.AwaitingReopen)
         {
             if (_goldWaitSince==default)_goldWaitSince=now;
@@ -816,6 +822,7 @@ internal sealed class OpenChestOp : FloorOperation
             if (now-_goldWaitSince>=TimeSpan.FromSeconds(12))
             {
                 _attempt.Gold!.Report("capacity-timeout");
+                _attempt.GoldCapacityDeferred=true;
                 EndTemporaryZeroOffset();
                 return OpStatus.PolicySkipped;
             }

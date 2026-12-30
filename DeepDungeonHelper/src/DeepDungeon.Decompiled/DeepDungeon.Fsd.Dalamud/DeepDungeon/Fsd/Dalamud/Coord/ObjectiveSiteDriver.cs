@@ -430,6 +430,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			ChestInteractionAttempt item = tuple2.Item1;
 			bool item2 = tuple2.Item2;
+            if (item.GoldCapacityDeferred) continue;
 			uint? pendingGoldOvercapSlotIndex = item.PendingGoldOvercapSlotIndex;
 			if (pendingGoldOvercapSlotIndex.HasValue)
 			{
@@ -1928,7 +1929,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			if (!pendingGoldOvercapSlotIndex.HasValue)
 			{
 				uint? pendingSilverOvercapStoneRowId = chest.PendingSilverOvercapStoneRowId;
-				if (!pendingSilverOvercapStoneRowId.HasValue && !chest.SilverCapacityDeferred)
+				if (!pendingSilverOvercapStoneRowId.HasValue && !chest.SilverCapacityDeferred && !chest.GoldCapacityDeferred)
 				{
 					goto IL_0201;
 				}

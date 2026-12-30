@@ -58,7 +58,7 @@ internal sealed class MovementSpeedController : IDisposable
 	{
 		_configuration = configuration;
 		_scopeService = scopeService;
-		_scopeConsumer = scopeService.AcquireConsumer(nameof(MovementSpeedController));
+		_scopeConsumer = scopeService.AcquireConsumer(nameof(MovementSpeedController), allowResultTravel: true);
 		_hookFactory = hookFactory ?? (() => new MovementSpeedHook());
 		_canApply = CanApply;
 		lock (OwnershipLock)

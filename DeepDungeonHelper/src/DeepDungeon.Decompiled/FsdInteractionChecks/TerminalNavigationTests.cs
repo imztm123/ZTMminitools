@@ -71,6 +71,88 @@ public sealed class TerminalNavigationTests
         return _nav.Tick(target, Start.AddMilliseconds(_ms), player ?? Spawn, offset);
     }
 
+    // 20261230-075534, EO 99 -> 100. The object table at spawn listed
+    // only the player. The first verified actor was still 103 m away.
+    private static readonly Vector3 EoSpawn=new(15.808821f,-629.4851f,420.3583f);
+    private static readonly Vector3 EoSeen=new(-12.357526f,-692.7152f,108.55961f);
+    private static readonly Vector3 EoStone=new(0,-694.955f,6);
+
+    [Fact]
+    public void Orthos_unloaded_stone_starts_mesh_then_hands_off_to_live_actor_only()
+    {
+        var player=EoSpawn;
+        int steps=0;
+        foreach(var position in new[]{EoSpawn,new Vector3(15.8f,-639.8f,385.5f),new(9.08f,-655.47f,323.62f),
+            new(-37,-668.5f,237.3f),new(-49.2f,-678.7f,166.7f),EoSeen})
+        {
+            player=position;
+            Assert.True(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,player,false,false,out var step));
+            Assert.True(OrthosSummitApproach.IsLeg(step));
+            Assert.False(TerminalRewardWalk.IsReward(step));
+            Assert.Equal(0ul,step.ObjectId);
+            Assert.Equal(TerminalStep.Moving,Tick(step,steps++ * 3,player));
+            Assert.True(_navex.Last.Z<position.Z);
+        }
+        Assert.Equal(1,_navex.Starts);
+        Assert.Equal(EoStone,_navex.Last);
+        Assert.True(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,EoSeen,false,false,out var fake));
+        Assert.False(OrthosSummitApproach.IsLeg(fake with {Position=Vector3.One}));
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,EoStone,false,false,out _));
+        var stone=new TerminalTarget(TerminalLeg.Altar,2013285,EoStone,1073766062,"正统神典石",true,DungeonId:3,Floor:100);
+        Assert.False(OrthosSummitApproach.Expired(Start,default,default,Start.AddSeconds(121)));
+        Assert.Equal(TerminalStep.Moving,Tick(stone,242,EoSeen));
+        Assert.Equal(TerminalStep.Arrived,Tick(stone,274,EoStone+Vector3.UnitX*2));
+        Assert.Equal(0,_direct.Starts);
+        Assert.True(OrthosSummitApproach.Expired(Start,default,default,Start.AddSeconds(240)));
+        Assert.False(OrthosSummitApproach.Expired(Start,Start.AddSeconds(119),default,Start.AddSeconds(200)));
+        Assert.True(OrthosSummitApproach.Expired(Start,Start.AddSeconds(119),Start.AddSeconds(140),Start.AddSeconds(230)));
+    }
+
+    [Theory]
+    [InlineData(-70f,-661f,262.4f)]
+    [InlineData(36f,-655.47f,323.62f)]
+    [InlineData(9f,-677.9f,181.1f)]
+    public void Orthos_partial_descent_only_replans_forward_when_long_request_fails(float x,float y,float z)
+    {
+        Vector3 offTrack=new(x,y,z);
+        Assert.True(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,offTrack,false,false,out var leg));
+        _navex.Failures=1;
+        Assert.Equal(TerminalStep.Waiting,Tick(leg,0,offTrack));
+        Assert.Equal(EoStone,_navex.Last);
+        Assert.Equal(TerminalStep.Moving,Tick(leg,2,offTrack));
+        Assert.True(_navex.Last.Z<z-6);
+        Assert.NotEqual(EoStone,_navex.Last);
+        Assert.Equal(0,_direct.Starts);
+    }
+
+    [Fact]
+    public void Descent_rejects_wrong_scope_completion_failure_and_wrong_stage()
+    {
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,99,1108,2013285,EoSpawn,false,false,out _));
+        Assert.False(OrthosSummitApproach.TryWaypoint(4,100,1290,2014754,EoSpawn,false,false,out _));
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,100,1107,2013285,EoSpawn,false,false,out _));
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,100,1108,2013287,EoSpawn,false,false,out _));
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,EoSpawn,true,false,out _));
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,EoSpawn,false,true,out _));
+        Assert.False(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,Vector3.Zero,false,false,out _));
+        Assert.True(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,EoSpawn,false,false,out var target));
+        _navex.Ready=false;
+        Assert.Equal(TerminalStep.Waiting,Tick(target,0,EoSpawn));
+        Assert.Equal(TerminalStep.Expired,Tick(target,62,EoSpawn));
+        Assert.Equal(0,_direct.Starts);
+    }
+
+    [Fact]
+    public void Orthos_descent_stall_rotates_to_backup_without_claiming_interaction()
+    {
+        _mesh.Ready=true;
+        Assert.True(OrthosSummitApproach.TryWaypoint(3,100,1108,2013285,EoSpawn,false,false,out var target));
+        Assert.Equal(TerminalStep.Moving,Tick(target,0,EoSpawn));
+        for(int i=1;i<=10;i++) Assert.NotEqual(TerminalStep.Arrived,Tick(target,i,EoSpawn));
+        Assert.True(_mesh.Starts>0);
+        Assert.Equal(0,_direct.Starts);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

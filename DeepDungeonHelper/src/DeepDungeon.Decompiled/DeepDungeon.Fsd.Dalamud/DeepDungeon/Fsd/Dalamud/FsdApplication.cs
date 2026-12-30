@@ -239,6 +239,11 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 				result = StartPilgrimsTraverseFsd(startFloor, targetLoops, infinite, ReadRequiredCommandString(dictionary, "confirm"), value);
 				break;
 			}
+#if !DDH_TW
+			case "smart-tp":
+				result = _module.HandleSmartDiveTpCommand(args);
+				break;
+#endif
 			default:
 				throw new ArgumentException("未知命令 '" + text + "'。使用 /ddh help 查看帮助。");
 			}
@@ -487,6 +492,17 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			PrintChat(_module.GetCommandStatusSummary());
 			return;
 		}
+#if !DDH_TW
+		if (operation == "smart-tp")
+		{
+			string? message = result?.GetType().GetProperty("message")?.GetValue(result) as string;
+			if (!string.IsNullOrWhiteSpace(message))
+			{
+				PrintChat(message);
+			}
+			return;
+		}
+#endif
 		if (result is FsdControlResult control)
 		{
 			if (!control.Ok)

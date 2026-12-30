@@ -1552,7 +1552,9 @@ internal sealed class FloorExplorationController : IDisposable
 		if (pendingGoldOvercapSlotIndex.HasValue)
 		{
 			uint valueOrDefault = pendingGoldOvercapSlotIndex.GetValueOrDefault();
-			return CanUseGoldOvercapRelief(valueOrDefault, _scopeDd);
+			// A skipped TW attempt may only be reopened after actual space
+            // appears. Do not reuse its receipt as authorisation to spend.
+            return attempt.Gold == null && CanUseGoldOvercapRelief(valueOrDefault, _scopeDd);
 		}
 		if (attempt.PendingSilverOvercapStoneRowId.HasValue)
 		{
@@ -1597,6 +1599,8 @@ internal sealed class FloorExplorationController : IDisposable
         switch(step)
         {
             case GoldStep.Skip:
+                if(observed==null || receipt.Reopened || receipt.Spent || count!=3)
+                    attempt.GoldCapacityDeferred=true;
                 receipt.Report("policy-skipped",count);
                 return ChestOvercapProgress.PolicySkipped;
             case GoldStep.Reopen:
@@ -1635,6 +1639,16 @@ internal sealed class FloorExplorationController : IDisposable
     private unsafe ChestOvercapProgress ResolveCoordChestOvercap(ChestInteractionAttempt attempt)
 	{
         if(attempt.NeedsGoldRetry)return ResolveTrackedGold(attempt,attempt.Gold!);
+        if(TwTrace.Enabled && attempt.Waypoint.Kind==FloorChestKind.Gold)
+        {
+            // No capped slot means slow confirmation is not a capacity failure.
+            // Leave ordinary distance/offset recovery alone in that case.
+            var live=_scopeDd;
+            attempt.GoldSlotsKnownFree=live!=null && live->DeepDungeonId==DungeonId &&
+                live->Floor==Floor && live->Items.Length>=16;
+            for(int i=0;attempt.GoldSlotsKnownFree && i<16;i++)
+                if(live->Items[i].Count>=3)attempt.GoldSlotsKnownFree=false;
+        }
         if(TwTrace.Enabled && attempt.PendingGoldOvercapSlotIndex.HasValue)
         {
             TwTrace.Emit("tw-chest-result",new { stage="unbound-overflow",attempt.EntityId },"unbound-gold","rejected");

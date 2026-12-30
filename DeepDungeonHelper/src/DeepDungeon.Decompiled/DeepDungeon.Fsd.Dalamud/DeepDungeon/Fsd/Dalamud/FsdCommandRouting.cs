@@ -33,13 +33,19 @@ internal static class FsdCommandCatalog
 		new FsdCommandEntry("/ddh close-entry", L10n.Text("关闭入口窗口。", "Close entry window."), Advanced: true),
 		new FsdCommandEntry("/ddh leave confirm=leave-deep-dungeon", L10n.Text("强制离开当前深层迷宫。", "Force leave deep dungeon."), Advanced: true),
 		new FsdCommandEntry("/ddh delete-save slotNumber=1|2 confirm=delete-pt-save-slot", L10n.Text("删除指定深层迷宫存档。", "Delete a specific save."), Advanced: true),
-		new FsdCommandEntry("/ddh start-pt startFloor=21|31|71 confirm=start-pt-ddh [targetLoops=1..] [infinite=true|false] [leaveMode=default|finish|hoard|immediate|boss|minutes]", L10n.Text("启动朝圣交错路专用探索。", "Start Pilgrim's Traverse."), Advanced: true)
+		new FsdCommandEntry("/ddh start-pt startFloor=21|31|71 confirm=start-pt-ddh [targetLoops=1..] [infinite=true|false] [leaveMode=default|finish|hoard|immediate|boss|minutes]", L10n.Text("启动朝圣交错路专用探索。", "Start Pilgrim's Traverse."), Advanced: true),
+#if !DDH_TW
+		new FsdCommandEntry("/ddh smart-tp x=<x> y=<y> z=<z> [force=true]", L10n.Text("野外智能潜水TP（仅野外，副本内禁用）。", "Overworld Smart Dive TP (overworld only; blocked in duties)."), Advanced: true)
+#endif
 	};
 
 	internal static string[] KnownOperations =
 	{
 		"help", "status", "start", "stop", "mini", "los", "terrain-capture", "terrain-export",
 		"nav-debug", "preflight", "close-entry", "leave", "delete-save", "start-pt"
+#if !DDH_TW
+		, "smart-tp"
+#endif
 	};
 
 	internal static string[] CommandLines
@@ -186,6 +192,12 @@ internal static class FsdCommandParser
 			case "start-pt":
 				allowed = new[] { "startFloor", "targetLoops", "infinite", "confirm", "leaveMode" };
 				break;
+#if !DDH_TW
+			case "smart-tp":
+				positionalName = "action";
+				allowed = new[] { "action", "x", "y", "z", "force", "enabled" };
+				break;
+#endif
 			default:
 				allowed = Array.Empty<string>();
 				break;

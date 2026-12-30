@@ -11,6 +11,9 @@ public sealed class DungeonData
 
 	public uint AetheryteId;
 
+    internal System.Numerics.Vector3 EntrancePosition;
+    internal float EntranceFacing;
+
 	public uint NpcBaseId;
 
 	public ushort TerritoryIdOutside;

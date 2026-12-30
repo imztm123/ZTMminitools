@@ -71,7 +71,8 @@ internal partial class FsdEngine
 				float left = ImGui.GetCursorPosX();
 				ImGui.SetCursorPosX(left + 1.85f * Em);
 				ImGui.AlignTextToFramePadding();
-				if (!flag) ImGui.TextDisabled(L10n.Text("当前不在深宫或独立副本内", "Outside a deep dungeon or instance"));
+				if (!flag && EntranceActivity!=null) ImGui.TextColored(Gold,CurrentActivitySnapshot.DungeonName??L10n.Text("前往入口","Entrance"));
+                    else if (!flag) ImGui.TextDisabled(L10n.Text("当前不在深宫或独立副本内", "Outside a deep dungeon or instance"));
 				else if (ptr == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .4f, .4f, 1), L10n.Text("游戏事件框架暂不可用", "Game event framework unavailable"));
 				else if (ptr2 == null) ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(1f, .6f, .2f, 1), L10n.Text("未检测到深宫实例", "No deep dungeon detected"));
 				else
@@ -85,7 +86,7 @@ internal partial class FsdEngine
 				}
 				float leftEnd = ImGui.GetItemRectMax().X;
 				FsdActivitySnapshot activitySnapshot = CurrentActivitySnapshot;
-				string activityLabel = FsdActivityPresenter.Label(in activitySnapshot);
+				string activityLabel = EntranceActivity ?? FsdActivityPresenter.Label(in activitySnapshot);
 				Vector2 activitySize = ImGui.CalcTextSize(activityLabel);
 				float activityRight = edge.X - Em * 0.6f;
 				float activityX = activityRight - activitySize.X;
@@ -97,7 +98,7 @@ internal partial class FsdEngine
 				WrapColor(ActivityToneColor(FsdActivityPresenter.Tone(in activitySnapshot)), activityLabel);
 				if (ImGui.IsItemHovered())
 				{
-					ImGui.SetTooltip(FsdActivityPresenter.Tooltip(in activitySnapshot));
+					ImGui.SetTooltip(EntranceActivity!=null ? _ddHost!.CurrentStatus : FsdActivityPresenter.Tooltip(in activitySnapshot));
 				}
 			}
 			if (page is Page.Map or Page.Combined)

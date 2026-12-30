@@ -210,12 +210,17 @@ internal sealed partial class ForceMovementController : IDisposable
 		{
 			return false;
 		}
-		if (!_scopeConsumer.TryEvaluateCurrent(out _, out _))
-		{
-			return false;
-		}
-		return TryCheckSafety(out _, out _);
-	}
+        if (!_scopeConsumer.TryEvaluateCurrent(out _, out var scope))
+        {
+            TraceCheck(false,scope);
+            return false;
+        }
+        bool safe=TryCheckSafety(out var reason, out _);
+        TraceCheck(safe,reason);
+        return safe;
+    }
+
+    partial void TraceCheck(bool safe,string reason);
 
 	private bool TryCheckSafety(out string reason, out ForceMovementSafetySnapshot snapshot)
 	{

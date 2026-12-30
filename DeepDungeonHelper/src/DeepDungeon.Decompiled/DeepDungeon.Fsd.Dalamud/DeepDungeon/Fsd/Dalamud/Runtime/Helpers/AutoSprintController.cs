@@ -90,7 +90,7 @@ internal sealed partial class AutoSprintController : IDisposable
 		_host = host;
 		_scopeService = scopeService ?? new DeepDungeonScopeService(bindEvents: false);
 		_ownsScopeService = scopeService == null;
-		_scopeConsumer = _scopeService.AcquireConsumer(nameof(AutoSprintController));
+		_scopeConsumer = _scopeService.AcquireConsumer(nameof(AutoSprintController), allowResultTravel: true);
 		_observedSessionGeneration = _scopeService.SessionGeneration;
 		_dispatch = new AutoSprintDispatchLedger(_timing.Attempts, _confirmation);
 		lock (OwnershipLock)

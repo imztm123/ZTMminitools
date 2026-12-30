@@ -50,6 +50,7 @@ internal sealed class MemberDutyConfirmController : IDisposable
 		if (clicked)
 		{
 			_lastClickAtUtc = now;
+            context.Entrance.Commenced();
 			_status = "已点击 ContentsFinderConfirm 确认按钮，等待进入副本";
 		}
 		return clicked;

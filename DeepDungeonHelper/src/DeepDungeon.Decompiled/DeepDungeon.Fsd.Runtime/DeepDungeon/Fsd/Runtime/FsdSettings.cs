@@ -5,6 +5,12 @@ using System.Text.Json.Serialization;
 
 namespace DeepDungeon.Fsd.Runtime;
 
+public enum DeepDungeonTravelMode
+{
+    Normal = 0,
+    SmartDiveTp = 1
+}
+
 public sealed class FsdSettings : MovementOptions
 {
 #if DDH_GLOBAL
@@ -46,7 +52,21 @@ public sealed class FsdSettings : MovementOptions
 
 	public FsdRotationSettings Rotation { get; set; } = new FsdRotationSettings();
 
-	public bool AutoExchangeGrips { get; set; }
+	public bool AutoTravelToEntrance { get; set; } = true;
+
+	public DeepDungeonTravelMode EntranceTravelMode { get; set; } = DeepDungeonTravelMode.Normal;
+
+	public bool SmartDiveTpEnabled { get; set; }
+
+	public bool SmartDiveTpBlockInCombat { get; set; } = true;
+
+    public bool EntranceTravelTipDismissed { get; set; }
+
+    // The previous inline tip was also dismissed by starting a run.
+    // Only explicit acknowledgement of the new notice writes this value.
+    public bool EntranceTravelNoticeAcknowledged { get; set; }
+
+    public bool AutoExchangeGrips { get; set; }
 
 	private int _gripReserve = 50;
 	public int GripReserve

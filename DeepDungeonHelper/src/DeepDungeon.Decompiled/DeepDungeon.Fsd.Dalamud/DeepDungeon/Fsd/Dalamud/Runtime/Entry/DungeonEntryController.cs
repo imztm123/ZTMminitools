@@ -357,6 +357,11 @@ internal sealed class DungeonEntryController : IDisposable
 				return Fail("绑定的来源存档已变更，无法确认入场来源。", sourceConflict: true);
 			}
 		}
+        if (!_verifyOnly && !context.Duty.IsInDuty && !context.Entrance.ConfirmGroup(context))
+        {
+            SetStatus(L10n.Text("等待固定队重新集合","Waiting for party to regroup"));
+            return Result;
+        }
 		if (entryDecision.Action == EntryAction.InteractNpc)
 		{
 			if (_lastNativeRequestAt != long.MinValue && tickCount - _lastNativeRequestAt < InteractionTiming.GetRetryMilliseconds())
@@ -439,6 +444,7 @@ internal sealed class DungeonEntryController : IDisposable
 			break;
 		case EntryAction.Commence:
 			flag2 = DeepDungeonUi.ClickCommenceButton();
+            if(flag2)context.Entrance.Commenced();
 			break;
 		default:
 			flag2 = false;
@@ -511,6 +517,14 @@ internal sealed class DungeonEntryController : IDisposable
 	{
 		IGameObject gameObject = NpcInteractionGuard.FindByBaseId(_dungeon.NpcDataId);
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
+        if (!_verifyOnly && (gameObject == null || localPlayer == null ||
+            !NpcInteractionGuard.InteractionRange.HasArrived(localPlayer.Position,gameObject.Position)) &&
+            _context?.Entrance.RecheckApproach()==true)
+        {
+            _approach.Reset();
+            SetStatus(L10n.Text("重新确认入口位置","Checking the entrance again"));
+            return;
+        }
 		if (gameObject == null || localPlayer == null)
 		{
 			_approach.Reset();

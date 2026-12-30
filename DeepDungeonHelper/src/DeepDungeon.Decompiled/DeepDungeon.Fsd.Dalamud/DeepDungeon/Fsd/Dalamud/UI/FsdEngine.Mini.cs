@@ -114,7 +114,7 @@ internal partial class FsdEngine
 		int? acquired = stats?.HoardsAcquired;
 		int? skipped = stats?.HoardsSkipped;
 		string floorText = FsdMiniPresenter.FormatFloor(in snapshot);
-		string actionText = FsdActivityPresenter.Label(in snapshot);
+		string actionText = EntranceActivity ?? FsdActivityPresenter.Label(in snapshot);
 		string statsText = FsdMiniPresenter.FormatStats(acquired, skipped);
 
 		ImGui.BeginGroup();
@@ -128,7 +128,7 @@ internal partial class FsdEngine
 		ImGui.EndGroup();
 		if (ImGui.IsItemHovered())
 		{
-			ImGui.SetTooltip(FsdActivityPresenter.Tooltip(in snapshot));
+			ImGui.SetTooltip(EntranceActivity!=null ? _ddHost!.CurrentStatus : FsdActivityPresenter.Tooltip(in snapshot));
 		}
 
 		ImGui.SameLine();

@@ -343,7 +343,8 @@ internal partial class FsdEngine
 			(ImGui.GetContentRegionAvail().X - folderW - spacing * 3f) / 3f;
 		bool active = _ddHost?.FsdActive ?? false;
 		bool emergencyTakeoverMode = !_configuration.Farming.TeamEnabled && !_configuration.Farming.IsRush(farmingMode) && farmingMode == FarmingMode.DeepProgression && _configuration.Farming.DeepProgressionEmergencyTakeoverEnabled && !ProgressionPauseLocked;
-		string palantirBlock = GetPalantirStartupBlockMessage();
+		bool travelStart = !active && !inDungeon && !emergencyTakeoverMode && !ProgressionPauseLocked;
+        string palantirBlock = GetPalantirStartupBlockMessage();
 		ImGui.Spacing();
 		bool startDisabled = emergencyTakeoverMode
 			? (active || !inDungeon || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null)
@@ -357,7 +358,7 @@ internal partial class FsdEngine
 				FsdControlResult fsdControlResult = ProgressionPauseLocked
 					? ResumeProgression()
 					: (emergencyTakeoverMode ? StartEmergencyTakeover() : StartSelectedFarming(new FsdStartRequest()));
-				_farmingError = (fsdControlResult.Ok ? null : fsdControlResult.Error);
+                _farmingError = (fsdControlResult.Ok ? null : fsdControlResult.Error);
 				if (!fsdControlResult.Ok)
 				{
 					Service.Log.Warning("[Necromancer] DDH start rejected: " + fsdControlResult.Error);
@@ -369,7 +370,7 @@ internal partial class FsdEngine
 			}
 		}
 		ImGui.EndDisabled();
-		DrawClimbReminder(farmingMode);
+		DrawClimbReminder(farmingMode,travelStart ? TravelTooltip() : null);
 		ImGui.SameLine();
 		ImGui.BeginDisabled(!active);
 		if (Bevel("##fsf_stop_top", L10n.Text("停止探索", "Stop"), w))
@@ -438,7 +439,7 @@ internal partial class FsdEngine
 			try
 			{
 				ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.78f, 0.35f, 1f),
-					_navigationReason.Length == 0 ? FsdStartupPolicy.VNavReminder : _navigationReason + L10n.Text(" 副本外尝试直线移动。", " Direct movement outside duties."));
+					_navigationReason.Length == 0 ? FsdStartupPolicy.VNavReminder : _navigationReason + L10n.Text(" 可手动走到入口 NPC 身边。", " You can walk to the entrance NPC."));
 			}
 			finally { ImGui.PopTextWrapPos(); }
 		}
@@ -532,6 +533,9 @@ internal partial class FsdEngine
 		}
 		if (_ddHost?.FsdActive == true)
 		{
+            if (!ProgressionPauseLocked && EntranceActivity is { } travel && _ddHost.CurrentStatus!=travel &&
+                _ddHost.ActiveFarming?.Session.Plan.IsSavedClimb!=true)
+                ImGui.TextWrapped(_ddHost.CurrentStatus);
 			if (ProgressionPauseLocked)
 			{
 				RunHost ddHost = _ddHost;
@@ -593,9 +597,14 @@ internal partial class FsdEngine
 	}
 
 	// Solo, rush and fixed-party climbs share DeepProgression.
-	private static void DrawClimbReminder(FarmingMode mode)
+	private static void DrawClimbReminder(FarmingMode mode, string? travel = null)
 	{
-		if (mode != FarmingMode.DeepProgression || !ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+		if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+        if (mode != FarmingMode.DeepProgression)
+        {
+            if(travel!=null) ImGui.SetTooltip(travel);
+            return;
+        }
 		ImGui.PushStyleColor(ImGuiCol.PopupBg, Rgb(0x102b36));
 		ImGui.PushStyleColor(ImGuiCol.Border, Rgb(0x53c8c3));
 		ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 2f);
@@ -605,7 +614,12 @@ internal partial class FsdEngine
 			ImGui.BeginTooltip();
 			try
 			{
-				ImGui.TextColored(Rgb(0x82efe2), L10n.Text("登顶建议 · 提前设置楼层通知", "Climb tip · Set an early floor alert"));
+				if(travel!=null)
+                {
+                    ImGui.TextColored(Rgb(0x82efe2), travel);
+                    ImGui.Separator();
+                }
+                ImGui.TextColored(Rgb(0x82efe2), L10n.Text("登顶建议 · 提前设置楼层通知", "Climb tip · Set an early floor alert"));
 				ImGui.TextColored(Rgb(0xf2fbff), L10n.Text("建议在远程消息提醒中，将「即将进入指定楼层」设在高风险层段前几层。",
 					"In Remote notifications, set “Approaching floor” a few floors before the risky section."));
 				ImGui.TextColored(Rgb(0xf2fbff), L10n.Text("这样能给你留出时间值守或手动接管。死亡通知只能在倒下后发出。",
