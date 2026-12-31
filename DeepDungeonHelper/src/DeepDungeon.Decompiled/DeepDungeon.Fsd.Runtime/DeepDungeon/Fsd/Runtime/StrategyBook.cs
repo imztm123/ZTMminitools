@@ -13,7 +13,7 @@ public enum ItemTrigger
 {
     Default, Boss, Combat, Emergency, Floor, Hoard, Never, PassageOpen,
     ItemPenalty = 8, Blind, HpPenalty, DamagePenalty, AbilityPenalty, SprintPenalty,
-    KnockbackPenalty, RegenPenalty, MagicitePenalty, DemiclonePenalty, IncensePenalty, Gloom, Combination
+    KnockbackPenalty, RegenPenalty, MagicitePenalty, DemiclonePenalty, IncensePenalty, Gloom, Combination, AtCapacity
 }
 
 // These are the three independent director sheet rows. They are not player
@@ -117,8 +117,17 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
     public StormsGate? Storms { get; init; }
     public bool ShouldSerializeStorms() => Storms != null;
     public bool NeedsAggro() => Trigger == ItemTrigger.Emergency || Storms is { MinimumAggro: > 0 };
-    public bool MeetsInventory(Func<int,int>? inventory) =>
-        Stock == null || inventory != null && Stock.Matches(inventory(Stock.Slot));
+    // For magicite, demiclones and incense the three spaces are shared.
+    // ReserveFor still counts just this particular item.
+    public bool NeedsInventory() => Stock != null || Trigger == ItemTrigger.AtCapacity;
+    public bool MeetsInventory(Func<int,int>? inventory)
+    {
+        if (!NeedsInventory()) return true;
+        if (inventory == null) return false;
+        if (Trigger == ItemTrigger.AtCapacity &&
+            inventory(StrategyBook.IsStone(Slot) ? StrategyBook.StoneBase : Slot) != 3) return false;
+        return Stock == null || Stock.Matches(inventory(Stock.Slot));
+    }
     public bool GroupUsed(int mask) => UseGroup > 0 && (mask & (1 << UseGroup)) != 0;
     public bool MeetsThreat(bool boss, RangedThreat state) =>
         Threat == null || (!boss && Threat.Valid(Trigger) && Threat.Matches(state));
@@ -136,7 +145,8 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
     public bool AllowsStock(int stock) => AllowsStock(stock,0);
 
     public bool AllowsStock(int stock, int otherCount) =>
-        Priority > 0 && Trigger != ItemTrigger.Never && stock > ReserveFor(otherCount);
+        Priority > 0 && Trigger != ItemTrigger.Never && stock > ReserveFor(otherCount) &&
+        (Trigger != ItemTrigger.AtCapacity || (StrategyBook.IsStone(Slot) ? stock is > 0 and <= 3 : stock == 3));
 
     public static bool IsFloorEffect(ItemTrigger trigger) => trigger is >= ItemTrigger.ItemPenalty and <= ItemTrigger.Combination;
 
@@ -159,21 +169,39 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
             ItemTrigger.Floor => !boss,
             ItemTrigger.Hoard => hoard && !boss,
             ItemTrigger.PassageOpen => passageOpen,
+            ItemTrigger.AtCapacity => !boss && !passageOpen,
             _ => !boss && MatchesEffects(effects)
         };
 }
+
+// Optional V8 fields. Null preserves the corresponding local settings.
+// The dedicated item itself is fixed by the current dungeon, never by a share code.
+public sealed record PresetEnemies(string Allow, string Avoid);
+public sealed record PresetRecovery(bool UseDungeon, bool UseGeneric, uint GenericItemId);
+public sealed record PresetRatings(int Survival, int Speed, int Savings);
 
 public sealed record StrategyPreset(int Version, string Name, int DungeonHp, int GeneralHp, bool Smart, ItemRule[] Rules)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
     public bool ShouldSerializeDescription() => Description != null;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public PresetEnemies? Enemies { get; init; }
+    public bool ShouldSerializeEnemies() => Enemies != null;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public PresetRecovery? Recovery { get; init; }
+    public bool ShouldSerializeRecovery() => Recovery != null;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public PresetRatings? Ratings { get; init; }
+    public bool ShouldSerializeRatings() => Ratings != null;
+    internal bool HasProfile() => Enemies != null || Recovery != null || Ratings != null;
+
 
     public StrategyPreset WithDetails(string name,string? description)
     {
         string? summary = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         return this with { Name=name.Trim(), Description=summary, Rules=Rules.ToArray(),
-            Version=Math.Max(StrategyBook.ShareVersion(Rules), summary==null ? 1 : 6) };
+            Version=HasProfile() ? 8 : Math.Max(StrategyBook.ShareVersion(Rules), summary==null ? 1 : 6) };
     }
 }
 
@@ -190,6 +218,11 @@ public sealed class StrategyBook
 {
     // 0..15 remain the original zero-based pomander slots. Magicite uses
     // dungeon-local type ids, never inventory positions or sheet row ids.
+    // A rule scope, never a new runtime mode. Party rush uses the existing key 8.
+    public const int AllClimbs = 10;
+    public static bool MatchesMode(int filter,int mode) =>
+        filter == 0 || filter == mode || filter == AllClimbs && mode is 4 or 6 or 8;
+
     public const int StoneBase = 100;
     public static int StoneTypes(int dungeon) => dungeon switch { 2 => 4, 3 or 4 => 3, _ => 0 };
     public static bool IsStone(int slot) => slot is > StoneBase and <= StoneBase + 4;
@@ -274,8 +307,11 @@ public sealed class StrategyBook
         foreach (var r in Rules)
         {
             if (r.Slot != slot || !ValidSlot(r.Dungeon,r.Slot) || floor < r.First || floor > r.Last ||
-                (r.Dungeon != 0 && r.Dungeon != dungeon) || (r.Mode != 0 && r.Mode != mode)) continue;
-            int next = (r.Dungeon == 0 ? 0 : 400) + (r.Mode == 0 ? 0 : 400) + 200 - (r.Last - r.First);
+                (r.Dungeon != 0 && r.Dungeon != dungeon) || !MatchesMode(r.Mode,mode)) continue;
+            // Preserve the old order of precedence. An exact mode beats a
+            // climb-wide rule, which itself beats an all-mode fallback.
+            int next = (r.Dungeon == 0 ? 0 : 400) + (r.Mode == 0 ? 0 : r.Mode == AllClimbs ? 200 : 400)
+                + 200 - (r.Last - r.First);
             if (next >= score) { multiple = next == score; best = r; score = next; }
         }
         // Equally specific but different ranges still use the old newest-scope policy.
@@ -340,19 +376,28 @@ public sealed class StrategyBook
         RespectRequiredConstructorParameters = true
     };
     public static string Export(StrategyPreset preset) => JsonSerializer.Serialize(preset, Strict);
-    public static bool Valid(ItemRule r) => r != null && r.Dungeon is >= 0 and <= 4 && r.Mode is >= 0 and <= 9
+    public static bool Valid(ItemRule r) => r != null && r.Dungeon is >= 0 and <= 4 && r.Mode is >= 0 and <= AllClimbs
         && r.First >= 1 && r.Last >= r.First && r.Last <= (r.Dungeon is 0 or 1 ? 200 : 100)
         && ValidSlot(r.Dungeon,r.Slot) && r.Reserve is >= 0 and <= 3 && Enum.IsDefined(r.Trigger)
         && r.Priority is >= 0 and <= 9 && Enum.IsDefined(r.Situation)
         && (r.Storms == null || r.Dungeon == 3 && r.Slot == 12 && r.Storms.Valid() &&
             r.Trigger is not (ItemTrigger.Default or ItemTrigger.Never))
+        && (r.Trigger!=ItemTrigger.AtCapacity || CapacitySupported(r.Dungeon,r.Slot) &&
+            (r.Dungeon!=3 || r.Slot!=12 || r.Storms is { MinimumAggro: >=1 }))
         && !(r.Situation==RunGate.PassageClosed && r.Trigger==ItemTrigger.PassageOpen)
         && r.UseGroup is >= 0 and <= 9 && (r.Stock == null || r.Stock.Valid(r.Dungeon,r.Slot))
         && (r.Threat == null || r.Threat.Valid(r.Trigger))
         && (r.WhenOwned == null || r.WhenOwned.Valid(r.Dungeon,r.Slot))
         && (r.Trigger == ItemTrigger.Combination ? r.Combination?.Valid(r.Dungeon) == true : r.Combination == null);
 
+    // Do not auto-transform or remove floor effects solely to free inventory.
+    public static bool CapacitySupported(int area,int slot) =>
+        slot is 2 or 3 or 14 || slot==11 && area is 2 or 3 or 4 ||
+        area==2 && slot==15 || area==3 && slot==12 ||
+        IsStone(slot) && ValidSlot(area,slot);
+
     public static int ShareVersion(ItemRule[] rules) =>
+        rules.Any(r => r.Mode == AllClimbs || r.Trigger == ItemTrigger.AtCapacity) ? 8 :
         rules.Any(r => r.Storms != null) ? 7 :
         rules.Any(r => r.Situation != RunGate.None) ? 6 :
         rules.Any(r => r.Stock != null || r.UseGroup != 0 || r.Threat is { MinimumNearby: > 0 }) ? 5 :
@@ -361,7 +406,20 @@ public sealed class StrategyBook
         rules.Any(r => r.Trigger == ItemTrigger.Combination) ||
         rules.DistinctBy(r => (r.Dungeon,r.Mode,r.First,r.Last,r.Slot)).Count() != rules.Length ? 2 : 1;
 
-    public const int LatestVersion = 7;
+    public const int LatestVersion = 8;
+    public const int MaxEnemyText = 1600;
+    public const int MaxShareCharacters = 131072;
+
+    private static bool ValidList(string? value) => value is { Length: <= MaxEnemyText } &&
+        !value.Any(char.IsControl);
+
+    private static bool ValidProfile(StrategyPreset p) =>
+        (!p.HasProfile() || p.Version >= 8) &&
+        (p.Enemies == null || ValidList(p.Enemies.Allow) && ValidList(p.Enemies.Avoid)) &&
+        (p.Recovery == null || p.Recovery.GenericItemId > 0 &&
+            GenericRecoveryPotionCatalog.NormalizeGenericRecoveryPotionItemId(p.Recovery.GenericItemId) == p.Recovery.GenericItemId) &&
+        (p.Ratings == null || p.Ratings is { Survival: >=1 and <=5, Speed: >=1 and <=5, Savings: >=1 and <=5 });
+
     public const int MaxSaved = 40;
     public const int MaxDescription = 240;
     public const int MaxName = 32;
@@ -370,7 +428,7 @@ public sealed class StrategyBook
         (p.Description == null || p.Version>=6 && p.Description.Length<=MaxDescription &&
             !p.Description.Any(c=>char.IsControl(c) && c!='\n' && c!='\r' && c!='\t')) &&
         p.Name.Trim() == p.Name && !p.Name.Any(char.IsControl)
-        && !p.Name.Contains("##") && p.Rules.All(Valid)
+        && !p.Name.Contains("##") && ValidProfile(p) && p.Rules.All(Valid)
         && ShareVersion(p.Rules) <= p.Version
         && p.Rules.DistinctBy(r => (r.Dungeon,r.Mode,r.First,r.Last,r.Slot,r.Trigger,r.Combination,r.Threat,r.Stock,r.Situation,r.Storms?.MinimumAggro ?? 0)).Count() == p.Rules.Length;
 
@@ -394,13 +452,13 @@ public sealed class StrategyBook
     public static bool TryReadPreset(string? text, out StrategyPreset? result)
     {
         result=null;
-        if (text is not { Length: > 0 and <= 65536 }) return false;
+        if (text is not { Length: > 0 and <= MaxShareCharacters }) return false;
         try
         {
             text=text.TrimStart('\uFEFF');
             StrictJsonCompat.RejectDuplicateProperties(text);
             var preset = JsonSerializer.Deserialize<StrategyPreset>(text, Strict);
-            if (!Valid(preset)) return false;
+            if (!Valid(preset) || (text.Length > 65536 && preset!.Version < 8)) return false;
             result=preset;
             return true;
         }
@@ -431,6 +489,10 @@ public sealed class StrategyBook
     public bool MatchesCurrent(FsdSettings settings, StrategyPreset preset) =>
         Smart == preset.Smart && settings.RecoveryPotionHpThresholdPercent == preset.DungeonHp &&
         settings.GenericRecoveryPotionHpThresholdPercent == preset.GeneralHp &&
+        (preset.Enemies is not { } lists || Allow == lists.Allow && Avoid == lists.Avoid) &&
+        (preset.Recovery is not { } recovery || settings.AutoUseRecoveryPotion == recovery.UseDungeon &&
+            settings.AutoUseGenericRecoveryPotion == recovery.UseGeneric &&
+            settings.GenericRecoveryPotionItemId == recovery.GenericItemId) &&
         Rules.SequenceEqual(preset.Rules);
 
     // Count winning scopes including explicit disables; eligibility (combat,
@@ -454,6 +516,53 @@ public sealed class StrategyBook
         settings.Strategies.Smart = preset.Smart;
         settings.RecoveryPotionHpThresholdPercent = preset.DungeonHp;
         settings.GenericRecoveryPotionHpThresholdPercent = preset.GeneralHp;
+        if(preset.Enemies is { } lists)
+        {
+            settings.Strategies.Allow=lists.Allow;
+            settings.Strategies.Avoid=lists.Avoid;
+        }
+        if(preset.Recovery is { } potions)
+        {
+            settings.AutoUseRecoveryPotion=potions.UseDungeon;
+            settings.AutoUseGenericRecoveryPotion=potions.UseGeneric;
+            settings.GenericRecoveryPotionItemId=potions.GenericItemId;
+        }
         return true;
     }
+
+    public static StrategyPreset Capture(FsdSettings settings, string name, string? description,
+        PresetRatings? ratings=null, bool includeEnemies=true, bool includeRecovery=true)
+    {
+        var b=settings.Strategies;
+        return new StrategyPreset(LatestVersion,name,settings.RecoveryPotionHpThresholdPercent,
+            settings.GenericRecoveryPotionHpThresholdPercent,b.Smart,b.Rules.ToArray())
+        {
+            Enemies=includeEnemies ? new(b.Allow,b.Avoid) : null,
+            Recovery=includeRecovery ? new(settings.AutoUseRecoveryPotion,settings.AutoUseGenericRecoveryPotion,
+                settings.GenericRecoveryPotionItemId) : null,
+            Ratings=ratings
+        }.WithDetails(name,description);
+    }
+
+    // An I/O failure must not leave the live run with half of a new profile.
+    public static bool ApplyAndSave(FsdSettings settings, StrategyPreset preset)
+    {
+        var book=settings.Strategies;
+        var oldRules=book.Rules;
+        var oldLists=(book.Allow,book.Avoid,book.Smart);
+        var oldRecovery=(settings.AutoUseRecoveryPotion,settings.AutoUseGenericRecoveryPotion,
+            settings.GenericRecoveryPotionItemId,settings.RecoveryPotionHpThresholdPercent,
+            settings.GenericRecoveryPotionHpThresholdPercent);
+        if(!Apply(settings,preset))return false;
+        try { settings.Save();return true; }
+        catch
+        {
+            book.Rules=oldRules;
+            (book.Allow,book.Avoid,book.Smart)=oldLists;
+            (settings.AutoUseRecoveryPotion,settings.AutoUseGenericRecoveryPotion,settings.GenericRecoveryPotionItemId,
+                settings.RecoveryPotionHpThresholdPercent,settings.GenericRecoveryPotionHpThresholdPercent)=oldRecovery;
+            throw;
+        }
+    }
+
 }

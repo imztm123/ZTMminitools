@@ -13,7 +13,7 @@ public static class GuideTheme
 	public static string CurrentId { get; private set; } = DefaultId;
 	public static bool Wild => CurrentId == PaperId;
 	public static bool Block => CurrentId == BlockId;
-	public static bool Light => Wild || Block;
+	public static bool Light => Block;
 	public static void SelectTheme(string? id) => CurrentId = id is PaperId or BlockId ? id : DefaultId;
 	private static readonly string[] LanguageNames = ["简体中文", "繁體中文", "English"];
 
@@ -32,13 +32,13 @@ public static class GuideTheme
 
 	public static Vector4 Rgb(int c) => new((c >> 16 & 255)/255f, (c >> 8 & 255)/255f, (c & 255)/255f, 1);
 	private static Vector4 Tint(int rgb, float alpha) => Rgb(rgb) with { W = alpha };
-	public static Vector4 Gold => Block ? Rgb(0x18461d) : Wild ? Rgb(0x674019) : Rgb(0xffdb74);
+	public static Vector4 Gold => Block ? Rgb(0x18461d) : Wild ? Rgb(0xf3cf8b) : Rgb(0xffdb74);
 	internal static Vector4 Ivory => Colors[(int)ImGuiCol.Text];
 	internal static Vector4 MutedText => Colors[(int)ImGuiCol.TextDisabled];
 	internal static Vector4 LightPopupBackground => Colors[(int)ImGuiCol.PopupBg];
-	internal static Vector4 SuccessText => Light ? Rgb(0x174a26) : Rgb(0x8fe9a9);
+	internal static Vector4 SuccessText => Light ? Rgb(0x174a26) : Wild ? Rgb(0xb6d492) : Rgb(0x8fe9a9);
 	internal static Vector4 WarningText => Light ? Rgb(0x6b390c) : Rgb(0xffcd74);
-	internal static Vector4 ErrorText => Light ? Rgb(0x812115) : Rgb(0xff8880);
+	internal static Vector4 ErrorText => Light ? Rgb(0x812115) : Wild ? Rgb(0xffa68a) : Rgb(0xff8880);
 
 	private static readonly Vector4[] Mine = BuildColors(DefaultId);
 	private static readonly Vector4[] Camp = BuildColors(PaperId);
@@ -52,38 +52,38 @@ public static class GuideTheme
 			=> colors[(int)slot] = Tint(id == BlockId ? stone : id == PaperId ? camp : mine, alpha);
 
 		//                              落星矿井   荒野烛火   方块遗迹
-		Set(ImGuiCol.Text,              0xfffcf1, 0x221b12, 0x191d18);
-		Set(ImGuiCol.TextDisabled,      0xc5c9df, 0x594729, 0x393e37);
-		Set(ImGuiCol.WindowBg,          0x181a33, 0xe9dfc6, 0xc3c5bf);
-		Set(ImGuiCol.ChildBg,           0x23233e, 0xe9dfc6, 0xc3c5bf);
-		Set(ImGuiCol.PopupBg,           0x1b1d38, 0xe9dfc6, 0xc3c5bf);
-		Set(ImGuiCol.Border,            0xb6b3c8, 0x000000, 0x191d19);
+		Set(ImGuiCol.Text,              0xfffcf1, 0xf1e9d8, 0x191d18);
+		Set(ImGuiCol.TextDisabled,      0xc5c9df, 0xc5bcab, 0x393e37);
+		Set(ImGuiCol.WindowBg,          0x181a33, 0x191715, 0xc3c5bf);
+		Set(ImGuiCol.ChildBg,           0x23233e, 0x191715, 0xc3c5bf);
+		Set(ImGuiCol.PopupBg,           0x1b1d38, 0x26221f, 0xc3c5bf);
+		Set(ImGuiCol.Border,            0xb6b3c8, 0x786858, 0x191d19);
 		colors[(int)ImGuiCol.BorderShadow] = Vector4.Zero;
-		Set(ImGuiCol.FrameBg,           0x101229, 0xd6bf8e, 0xb2b8ae);
-		Set(ImGuiCol.FrameBgHovered,    0x2e3563, 0xefdbab, 0xc5cfbf);
-		Set(ImGuiCol.FrameBgActive,     0x3b4170, 0xf7e7a8, 0xb0ca9e);
-		Set(ImGuiCol.TitleBg,           0x1f213b, 0xe9dfc6, 0xa2a49e);
-		Set(ImGuiCol.TitleBgActive,     0x2e3354, 0xd4bf92, 0xc3c5bf);
+		Set(ImGuiCol.FrameBg,           0x101229, 0x25211f, 0xb2b8ae);
+		Set(ImGuiCol.FrameBgHovered,    0x2e3563, 0x463a30, 0xc5cfbf);
+		Set(ImGuiCol.FrameBgActive,     0x3b4170, 0x624635, 0xb0ca9e);
+		Set(ImGuiCol.TitleBg,           0x1f213b, 0x211e1c, 0xa2a49e);
+		Set(ImGuiCol.TitleBgActive,     0x2e3354, 0x332d28, 0xc3c5bf);
 		colors[(int)ImGuiCol.TitleBgCollapsed] = colors[(int)ImGuiCol.TitleBg];
 		colors[(int)ImGuiCol.MenuBarBg] = colors[(int)ImGuiCol.TitleBgActive];
-		Set(ImGuiCol.ScrollbarBg,       0x14152c, 0xcbb482, 0x93988f);
-		Set(ImGuiCol.ScrollbarGrab,     0x7a7da3, 0x836a40, 0x414640);
-		Set(ImGuiCol.ScrollbarGrabHovered, 0xa4a7cf, 0x68512e, 0x303b30);
-		Set(ImGuiCol.ScrollbarGrabActive,  0xffdb74, 0x493319, 0x204e24);
-		Set(ImGuiCol.CheckMark,         0xffdb74, 0x20180f, 0x18461d);
+		Set(ImGuiCol.ScrollbarBg,       0x14152c, 0x1b1816, 0x93988f);
+		Set(ImGuiCol.ScrollbarGrab,     0x7a7da3, 0x7c7060, 0x414640);
+		Set(ImGuiCol.ScrollbarGrabHovered, 0xa4a7cf, 0x9b8765, 0x303b30);
+		Set(ImGuiCol.ScrollbarGrabActive,  0xffdb74, 0xd3b781, 0x204e24);
+		Set(ImGuiCol.CheckMark,         0xffdb74, 0xeac983, 0x18461d);
 		// Slider values are drawn over both the track and the moving grab.
-		Set(ImGuiCol.SliderGrab,        0x555e99, 0xffedb4, 0xedf4e7);
-		Set(ImGuiCol.SliderGrabActive,  0x865a22, 0xffd466, 0x87d75d);
-		Set(ImGuiCol.Button,            0x363d63, 0xe6ce97, 0xa3aaa0);
-		Set(ImGuiCol.ButtonHovered,     0x555b88, 0xf4e3b0, 0xb6ca9c);
-		Set(ImGuiCol.ButtonActive,      0x4a3624, 0xceb574, 0x89ad6e);
-		Set(ImGuiCol.Header,            0x3d406b, 0xdfc998, 0xa6aba3);
-		Set(ImGuiCol.HeaderHovered,     0x735e38, 0xecd8a9, 0xb6ca9c);
-		Set(ImGuiCol.HeaderActive,      0x805c32, 0xf6e3a4, 0x89ad6e);
-		Set(ImGuiCol.Separator,         0x777693, 0xae9563, 0x777d74);
-		Set(ImGuiCol.SeparatorHovered,  0xccc6de, 0x836a40, 0x414640);
-		Set(ImGuiCol.SeparatorActive,   0xffdb74, 0x674019, 0x215425);
-		Set(ImGuiCol.ResizeGrip,        0xaaa7c1, 0x725936, 0x414640, .55f);
+		Set(ImGuiCol.SliderGrab,        0x555e99, 0xd4b571, 0xedf4e7);
+		Set(ImGuiCol.SliderGrabActive,  0x865a22, 0xf9dd98, 0x87d75d);
+		Set(ImGuiCol.Button,            0x363d63, 0x3b352e, 0xa3aaa0);
+		Set(ImGuiCol.ButtonHovered,     0x555b88, 0x564833, 0xb6ca9c);
+		Set(ImGuiCol.ButtonActive,      0x4a3624, 0x715136, 0x89ad6e);
+		Set(ImGuiCol.Header,            0x3d406b, 0x37312d, 0xa6aba3);
+		Set(ImGuiCol.HeaderHovered,     0x735e38, 0x534233, 0xb6ca9c);
+		Set(ImGuiCol.HeaderActive,      0x805c32, 0x704934, 0x89ad6e);
+		Set(ImGuiCol.Separator,         0x777693, 0x756252, 0x777d74);
+		Set(ImGuiCol.SeparatorHovered,  0xccc6de, 0xa99973, 0x414640);
+		Set(ImGuiCol.SeparatorActive,   0xffdb74, 0xf3cf8b, 0x215425);
+		Set(ImGuiCol.ResizeGrip,        0xaaa7c1, 0xc9ad79, 0x414640, .55f);
 		colors[(int)ImGuiCol.ResizeGripHovered] = colors[(int)ImGuiCol.SeparatorHovered];
 		colors[(int)ImGuiCol.ResizeGripActive] = colors[(int)ImGuiCol.SeparatorActive];
 		colors[(int)ImGuiCol.Tab] = colors[(int)ImGuiCol.Button];
@@ -102,7 +102,7 @@ public static class GuideTheme
 		colors[(int)ImGuiCol.TableBorderLight] = colors[(int)ImGuiCol.Separator];
 		colors[(int)ImGuiCol.TableRowBg] = Vector4.Zero;
 		Set(ImGuiCol.TableRowBgAlt,     0xffffff, 0x593813, 0x182419, .065f);
-		Set(ImGuiCol.TextSelectedBg,    0x526292, 0xe0b161, 0x8bc37a);
+		Set(ImGuiCol.TextSelectedBg,    0x526292, 0x765332, 0x8bc37a);
 		colors[(int)ImGuiCol.DragDropTarget] = colors[(int)ImGuiCol.SeparatorActive];
 		colors[(int)ImGuiCol.NavHighlight] = colors[(int)ImGuiCol.SeparatorActive];
 		colors[(int)ImGuiCol.NavWindowingHighlight] = colors[(int)ImGuiCol.Text];
@@ -225,8 +225,8 @@ public static class GuideTheme
 		var end = p + size;
 		float radius = Block ? 0 : .44f * em;
 		dl.AddRectFilled(p - Vector2.One, end + new Vector2(1, 2), 0xb5150d0c, radius);
-		dl.AddRectFilled(p, end, Block ? 0xffbfc5c3u : Wild ? 0xffc6dfe9u : 0xed39201cu, radius);
-		dl.AddRect(p, end, Block ? 0xff191713u : Wild ? 0xff000000u : 0xffc2bebcu, radius);
+		dl.AddRectFilled(p, end, Block ? 0xffbfc5c3u : Wild ? 0xff211c19u : 0xed39201cu, radius);
+		dl.AddRect(p, end, Block ? 0xff191713u : Wild ? 0xff8a8578u : 0xffc2bebcu, radius);
 		dl.AddRect(p + new Vector2(2), end - new Vector2(2), Block ? 0xffe8f8f8u : Wild ? 0xff6395aeu : 0x805c4846u, radius * .8f);
 		Diamond(dl, p + new Vector2(.72f * em, size.Y / 2), .38f * em);
 		var text = p + new Vector2(1.34f, .3f) * em;
@@ -283,7 +283,8 @@ public static class GuideTheme
             d.AddRectFilled(min,max,ImGui.GetColorU32(Gold with { W=.18f }));
             d.AddRectFilled(min,new Vector2(p.X-1,max.Y),ImGui.GetColorU32(Gold));
         }
-        Diamond(p + new Vector2(.48f, .52f) * Em, .46f * Em);
+        if (!GuideArt.Draw(GuideArt.Glyph.Section, p - new Vector2(.08f, .03f)*Em, 1.12f*Em))
+            Diamond(p + new Vector2(.48f, .52f) * Em, .46f * Em);
 		ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 1.34f * Em);
 		ImGui.TextColored(Gold, label);
 		var start = new Vector2(ImGui.GetItemRectMax().X + Em * .6f, p.Y + Em * .55f);
@@ -291,7 +292,7 @@ public static class GuideTheme
 		if (end.X <= start.X) return;
 		var dl = ImGui.GetWindowDrawList();
 		dl.AddLine(start + Vector2.UnitY, end + Vector2.UnitY, Block ? 0xffe4eeebu : Wild ? 0xff0c1115u : 0xff1c1322u, 2);
-		dl.AddLine(start, end, Block ? 0xff7e8885u : Wild ? 0xff406a83u : 0xffafaab8u);
+		dl.AddLine(start, end, Block ? 0xff7e8885u : Wild ? 0xff4f5b66u : 0xffafaab8u);
 	}
 
 	// Preserve native slider input, keyboard focus and Ctrl-click editing.
@@ -313,7 +314,7 @@ public static class GuideTheme
             if (stop>x) dl.AddLine(new Vector2(x,y), new Vector2(stop,y), 0xff4cc786u, thickness);
             return;
         }
-        dl.AddLine(new Vector2(x, y), new Vector2(x + width, y), ImGui.GetColorU32(Wild ? Rgb(0xcbb482) : new Vector4(.06f, .05f, .12f, 1)), 2);
+        dl.AddLine(new Vector2(x, y), new Vector2(x + width, y), ImGui.GetColorU32(Wild ? Rgb(0x1b1611) : new Vector4(.06f, .05f, .12f, 1)), 2);
 		if (stop > x) dl.AddLine(new Vector2(x, y), new Vector2(stop, y), ImGui.GetColorU32(Gold), 2);
 	}
 
@@ -331,7 +332,7 @@ public static class GuideTheme
 		{
 			var dx = Vector2.UnitX * side;
 			var gem = center + dx * (size.X * .5f + .94f * Em);
-			dl.AddLine(gem, gem + dx * Math.Min(5 * Em, (width - size.X) * .38f), Block ? 0xff7e8885u : Wild ? 0xff406a83u : 0xffb4adbcu, 1.5f);
+			dl.AddLine(gem, gem + dx * Math.Min(5 * Em, (width - size.X) * .38f), Block ? 0xff7e8885u : Wild ? 0xff4f5b66u : 0xffb4adbcu, 1.5f);
 			Diamond(gem, .36f * Em);
 			if (header)
 			{
@@ -362,8 +363,8 @@ public static class GuideTheme
 		var bottom = gold ? new Vector4(.28f, .16f, .09f, 1) : new Vector4(.09f, .10f, .21f, 1);
 		if (Wild)
 		{
-			top = Rgb(gold ? 0xfff5b0 : 0xe6ce97);
-			bottom = Rgb(gold ? 0xedd184 : 0xcbb482);
+			top = Rgb(gold ? 0xffdc94 : 0xd7ccba);
+			bottom = Rgb(gold ? 0xe4b97d : 0xb9ad98);
 		}
 		if (ImGui.IsItemActive()) (bottom, top) = (top, bottom);
 		else if (ImGui.IsItemHovered()) top = Vector4.Lerp(top, Wild ? Rgb(0xfff6cd) : Ivory, Wild ? .27f : .15f);
@@ -375,11 +376,11 @@ public static class GuideTheme
 		dl.AddRect(p + Vector2.One, end - Vector2.One, ImGui.GetColorU32(Wild ? Rgb(0x000000) : gold ? Gold : new Vector4(.67f, .68f, .8f, 1)), r);
 		if (Wild)
 		{
-			for (int x = 4; x < width - 4; x += 4)
+			for (int x = 4; x < width - 4; x += 12)
 			{
-				float drift = MathF.Sin(x * .76f);
+				float drift = MathF.Sin(x * .76f)*3f;
 				dl.AddLine(p + new Vector2(x, 2), p + new Vector2(x + drift, size.Y-2),
-					x % 12 == 0 ? 0x34f4ffffu : 0x16103965u, 1.4f);
+					x % 12 == 0 ? 0x10f4ffffu : 0x11103965u, 1.4f);
 			}
 			for (int x = 2; x < width - 2; x += 9)
 			{

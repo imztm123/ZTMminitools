@@ -312,7 +312,18 @@ internal sealed partial class GripExchangeController : IDisposable
 		{
 			ctx.StatusLine = L10n.Text($"已核实兑换 {Received} 个{GripName}，返回入口", $"Verified {Received} × {GripName}. Returning to entrance.");
 			if (busy) { StopMovement(); return false; }
-			if (!Arrive(ctx, dungeon.NpcDataId)) return ctx.StatusIsError;
+            var entrance = NpcInteractionGuard.FindByBaseId(dungeon.NpcDataId);
+            if (entrance == null) { StopMovement(); return false; }
+            if (!Arrive(ctx, dungeon.NpcDataId, entrance)) return ctx.StatusIsError;
+            // The run may stop here. Let the next admission own selection and turning.
+            float meters = NpcInteractionGuard.InteractionRange.Distance(player.Position, entrance.Position);
+            ctx.RecordDiagnostic?.Invoke("grip-return", new {
+                area = _dungeon, Received, vendor = _vendor.NpcId, entrance = dungeon.NpcDataId,
+                selectedBaseId = Service.TargetManager.Target?.BaseId,
+                distance = float.IsFinite(meters) ? meters : (float?)null,
+                onScreen = NpcViewTarget.OnScreen(entrance.Position),
+                facingErrorDegrees = EntranceNpcRetry.Angle(player.Position, entrance.Position, player.Rotation)
+            });
 			Go(Phase.Done, now, 0);
 			return true;
 		}
@@ -440,8 +451,13 @@ internal sealed partial class GripExchangeController : IDisposable
         {
             if (busy || npc == null) { StopMovement(); _stableAt=0; return false; }
             if (!Arrive(ctx, _vendor.NpcId, npc)) { _stableAt = 0; return false; }
-            if (_stableAt == 0) _stableAt = now;
-            if (now - _stableAt < 350) return false;
+            if (_stableAt == 0)
+            {
+                _stableAt = now;
+                ctx.EntryView.Aim(npc.GameObjectId, _vendor.NpcId, dungeon.TerritoryIdOutside, now);
+            }
+            if (now - _stableAt < 350 ||
+                (now - _stableAt < NpcViewTarget.TurnBudget && NpcViewTarget.OnScreen(npc.Position) == false)) return false;
             string speaker = PtEntryText.Normalize(npc.Name.TextValue);
             if (NpcInteractionGuard.TryInteract(_vendor.NpcId, "Grip", out _, out var interacted, _npc))
             {

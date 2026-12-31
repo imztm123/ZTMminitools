@@ -85,6 +85,9 @@ internal partial class FsdEngine
 
     private static void DrawSupporterMark(SupporterTier tier, Vector2 center, float radius)
     {
+        var glyph = tier == SupporterTier.Sun ? GuideArt.Glyph.Sun :
+            tier == SupporterTier.Moon ? GuideArt.Glyph.Moon : GuideArt.Glyph.Star;
+        if (GuideArt.Draw(glyph, center - new Vector2(radius), radius*2)) return;
         var dl = ImGui.GetWindowDrawList();
         uint ink = ImGui.GetColorU32(SupporterList.Ink(tier, Wild, Block));
         Vector2 Polar(float turn, float length) =>

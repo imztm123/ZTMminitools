@@ -24,7 +24,7 @@ public sealed class UiThemeIntegrationTests
 			Assert.Equal("wildfire", GuideTheme.CurrentId);
 			Assert.True(GuideTheme.Wild);
 			Assert.False(GuideTheme.Block);
-			Assert.True(GuideTheme.Light);
+			Assert.False(GuideTheme.Light);
 
 			GuideTheme.SelectTheme(GuideTheme.BlockId);
 			Assert.Equal("block-ruins", GuideTheme.CurrentId);
@@ -104,15 +104,23 @@ public sealed class UiThemeIntegrationTests
 	[Theory]
 	[InlineData(GuideTheme.PaperId)]
 	[InlineData(GuideTheme.BlockId)]
-	public void Light_title_tooltips_pair_dark_text_with_an_opaque_light_popup(string id)
+	public void Title_tooltips_contrast_with_the_current_opaque_popup(string id)
 	{
 		try
 		{
 			GuideTheme.SelectTheme(id);
 			var text = GuideTheme.Ivory;
 			var popup = GuideTheme.LightPopupBackground;
-			Assert.True(text.X < .2f && text.Y < .2f && text.Z < .2f);
-			Assert.True(popup.X > .7f && popup.Y > .7f && popup.Z > .7f);
+			if(id==GuideTheme.PaperId)
+            {
+                Assert.True(text.X > .8f && text.Y > .8f && text.Z > .8f);
+                Assert.True(popup.X < .2f && popup.Y < .2f && popup.Z < .2f);
+            }
+            else
+            {
+                Assert.True(text.X < .2f && text.Y < .2f && text.Z < .2f);
+                Assert.True(popup.X > .7f && popup.Y > .7f && popup.Z > .7f);
+            }
 			Assert.Equal(1f, popup.W);
 		}
 		finally

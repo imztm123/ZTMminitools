@@ -21,17 +21,15 @@ internal sealed class FsdWindow : Window
 #endif
 	private readonly FsdApplication _application;
 	private readonly Action<Action<uint>> _drawHeight;
+	private readonly Action _drawPrivacy;
 
 	public FsdWindow(FsdApplication application, YAxisAdjustController yAxis, GuideShortcuts shortcuts, ScreenshotControls screenshots, Action toggleMini = null)
 		: base(ProductIdentity.DisplayName + "###" + ProductIdentity.InternalName, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
 	{
 		_application = application ?? throw new ArgumentNullException(nameof(application));
 		ArgumentNullException.ThrowIfNull(yAxis);
-		_drawHeight = icon =>
-		{
-			screenshots.DrawSettings();
-			yAxis.DrawSettings(icon, shortcuts);
-		};
+		_drawPrivacy = screenshots.DrawSettings;
+		_drawHeight = icon => yAxis.DrawSettings(icon, shortcuts);
 		Size = new Vector2(720, 650);
 		SizeCondition = ImGuiCond.FirstUseEver;
 		TitleBarButtons.Add(new TitleBarButton
@@ -78,5 +76,5 @@ internal sealed class FsdWindow : Window
 		_windowColors.Dispose();
 	}
 
-	public override void Draw() => _application.DrawGuide(_drawHeight);
+	public override void Draw() => _application.DrawGuide(_drawHeight, _drawPrivacy);
 }

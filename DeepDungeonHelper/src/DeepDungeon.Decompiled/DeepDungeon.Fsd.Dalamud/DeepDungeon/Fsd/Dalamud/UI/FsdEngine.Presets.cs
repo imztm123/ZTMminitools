@@ -46,11 +46,11 @@ internal partial class FsdEngine
     // Fills are deliberately pale on the paper and stone themes.
     private static Vector4 TraitInk(PresetFeature feature) => feature switch
     {
-        PresetFeature.Timing => Rgb(Block?0x154f68:Wild?0x20526a:0x86d6ef),
-        PresetFeature.Rescue => Rgb(Block?0x154c26:Wild?0x265629:0x88dfad),
-        PresetFeature.Burst => Rgb(Block?0x792920:Wild?0x892b14:0xffaa8f),
-        PresetFeature.Loot => Rgb(Block?0x694000:Wild?0x75420b:0xffd473),
-        _ => Rgb(Block?0x50376f:Wild?0x593466:0xd1b4ff)
+        PresetFeature.Timing => Rgb(Block?0x154f68:Wild?0xa6c8cc:0x86d6ef),
+        PresetFeature.Rescue => Rgb(Block?0x154c26:Wild?0xb6cb9d:0x88dfad),
+        PresetFeature.Burst => Rgb(Block?0x792920:Wild?0xe6a28b:0xffaa8f),
+        PresetFeature.Loot => Rgb(Block?0x694000:Wild?0xe7cc85:0xffd473),
+        _ => Rgb(Block?0x50376f:Wild?0xc6b3db:0xd1b4ff)
     };
 
     private static uint Tone(Vector4 ink,float alpha=1) => ImGui.GetColorU32(ink with { W=alpha });
@@ -64,7 +64,7 @@ internal partial class FsdEngine
         var viewport=ImGui.GetMainViewport();
         float em=Em, pad=.85f*em;
         string body=string.IsNullOrWhiteSpace(p.Description)
-            ? L10n.Text("暂无简介，可在「编辑名称与简介」中补充。","No description yet. Choose Edit details to add one.") : p.Description;
+            ? L10n.Text("暂无简介，可在「编辑预设」中补充。","No description yet. Choose Edit details to add one.") : p.Description;
         float width=Math.Min(viewport.WorkSize.X-4*pad,em*(L10n.English?25:21));
         var accent=style==null ? Gold : TraitInk(style.Feature);
         var a=ImGui.GetItemRectMin();
@@ -117,7 +117,7 @@ internal partial class FsdEngine
         if (Wild)
         {
             // A folded paper tab with inset ink rules.
-            dl.AddRectFilled(a,z,Tone(bg));
+            dl.AddRectFilled(a,z,Tone(ink));
             dl.AddLine(a,new(z.X,a.Y),Tone(ink,.62f));
             dl.AddLine(new(a.X,z.Y),z,Tone(ink,.62f));
             dl.AddTriangleFilled(a,a+new Vector2(.34f*Em,0),a+new Vector2(0,.34f*Em),Tone(ink,.65f));
@@ -136,168 +136,7 @@ internal partial class FsdEngine
             dl.AddRectFilled(new(a.X-1,center.Y-1),new(a.X+2,center.Y+2),Tone(ink));
             dl.AddRectFilled(new(z.X-2,center.Y-1),new(z.X+1,center.Y+2),Tone(ink));
         }
-        LabelAt(center-ImGui.CalcTextSize(text)*.5f,text,ink);
-    }
-
-    private void Rating(string label,uint icon,int score,Vector4 ink,float width,string hint)
-    {
-        var dl=ImGui.GetWindowDrawList();
-        var a=Vector2.Round(ImGui.GetCursorScreenPos());
-        float e=Em;
-        string value=score switch { 5=>"5/5",4=>"4/5",3=>"3/5",2=>"2/5",_=>"1/5" };
-        float margin=e*.57f;
-        bool showIcon=width>=TextW(label)+TextW(value)+e*3.05f;
-        var z=a+new Vector2(width,e*3.04f);
-        float r=Light?0:e*.24f;
-        dl.AddRectFilled(a,z,Tone(Rgb(Block?0xb5bcaf:Wild?0xe4d4b1:0x191b32)),r);
-        dl.AddRect(a,z,Tone(Block?Ivory:Gold,Block?.55f:.32f),r);
-        if(Block) dl.AddLine(a+Vector2.One,new(z.X-1,a.Y+1),Tone(Vector4.One,.72f));
-        if(Wild) dl.AddLine(a+new Vector2(2,2),new(a.X+2,z.Y-2),Tone(ink,.7f),2);
-        if(showIcon) PaintIcon(icon,a+new Vector2(margin,.24f*e),1.23f*e);
-        LabelAt(a+new Vector2(margin+(showIcon?1.58f*e:0),.34f*e),label,Ivory);
-        LabelAt(new(z.X-margin-TextW(value),a.Y+.34f*e),value,ink);
-        float step=(width-2*margin+.23f*e)/5;
-        for (int i=0;i<5;i++)
-        {
-            bool on=i<score;
-            var lo=Vector2.Round(a+new Vector2(margin+i*step,1.81f*e));
-            var hi=Vector2.Round(new Vector2(lo.X+step-.23f*e,a.Y+2.51f*e));
-            if (Block)
-            {
-                dl.AddRectFilled(lo,hi,Tone(Rgb(0x353d33)));
-                dl.AddRectFilled(lo+Vector2.One,hi-Vector2.One,Tone(on?ink:Rgb(0xccd0c7)));
-                if(on) dl.AddRectFilled(lo+Vector2.One,new(hi.X-1,lo.Y+3),Tone(Vector4.One,.44f));
-            }
-            else if (Wild)
-            {
-                float cut=Math.Min(e*.18f,(hi.X-lo.X)*.17f);
-                dl.AddQuadFilled(new(lo.X+cut,lo.Y),new(hi.X,lo.Y),new(hi.X-cut,hi.Y),new(lo.X,hi.Y),Tone(on?ink:Rgb(0xf5e9cb)));
-                dl.AddQuad(new(lo.X+cut,lo.Y),new(hi.X,lo.Y),new(hi.X-cut,hi.Y),new(lo.X,hi.Y),Tone(Rgb(0x674622),.78f));
-            }
-            else
-            {
-                float y=(lo.Y+hi.Y)*.5f, cut=(hi.Y-lo.Y)*.31f;
-                var light=on ? Vector4.Lerp(ink,Vector4.One,.34f) : Rgb(0x555a76);
-                var dark=on ? Vector4.Lerp(ink,Rgb(0x16182f),.32f) : Rgb(0x313650);
-                dl.AddQuadFilled(new(lo.X+cut,lo.Y),new(hi.X-cut,lo.Y),new(hi.X,y),new(lo.X,y),Tone(light));
-                dl.AddQuadFilled(new(lo.X,y),new(hi.X,y),new(hi.X-cut,hi.Y),new(lo.X+cut,hi.Y),Tone(dark));
-                if (on) dl.AddQuadFilled(new(lo.X+cut*2,lo.Y+1),new(hi.X-cut*2,lo.Y+1),
-                    new(hi.X-cut,hi.Y-2),new(lo.X+cut,hi.Y-2),Tone(ink));
-            }
-        }
-        ImGui.Dummy(new Vector2(width,z.Y-a.Y));
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
-    }
-
-    private void DrawRatings(PresetStyle selected)
-    {
-        float width=ImGui.GetContentRegionAvail().X, gap=Em*.48f;
-        float title=TextW(L10n.Text("生存","Survival"));
-        bool wide=width>=3*(title+TextW("5/5")+Em*3.15f)+gap*2;
-        float col=wide ? MathF.Floor((width-2*gap)/3) : width;
-        Rating(L10n.Text("生存","Survival"),GuideIcons.Shield,selected.Survival,TraitInk(PresetFeature.Rescue),col,
-            L10n.Text("遇到危险时保命、降低翻车风险的能力。","How well the strategy protects you in danger."));
-        if (wide) ImGui.SameLine(0,gap);
-        Rating(L10n.Text("速度","Speed"),GuideIcons.Boots,selected.Speed,TraitInk(PresetFeature.Timing),col,
-            L10n.Text("主动消耗资源，加快探索的倾向。","How readily the strategy spends resources to speed up a run."));
-        if (wide) ImGui.SameLine(0,gap);
-        Rating(L10n.Text("储备","Reserve"),GuideIcons.Pack,selected.Savings,TraitInk(PresetFeature.Loot),wide?width-2*col-2*gap:width,
-            L10n.Text("为高层和首领保留关键资源的倾向。","How much the strategy saves for later floors and bosses."));
-        WrapColor(MutedText,L10n.Text("默认已开启自动偏移和灵活动态偏移。评分仅表示策略倾向，不代表通关率。",
-            "Ratings assume Auto Offset and Dynamic Offset are on. They describe playstyle, not clear rates."));
-    }
-
-    private StrategyPreset PickBuiltin()
-    {
-        if (_styles==null || _catalogLanguage!=DdhLanguage.Current)
-        {
-            _styles=PresetCatalog.Create();
-            _catalogLanguage=DdhLanguage.Current;
-        }
-        var book=_configuration.Strategies;
-        float w=ImGui.GetContentRegionAvail().X, e=Em;
-        float maxName=0, tagW=0, scopeW=0;
-        bool compact=false;
-        for(int pass=0;pass<2;pass++)
-        {
-            tagW=scopeW=0;
-            foreach(var entry in _styles)
-            {
-                maxName=Math.Max(maxName,TextW(entry.Template.Name));
-                tagW=Math.Max(tagW,TextW(Tag(entry,compact))+1.7f*e);
-                scopeW=Math.Max(scopeW,TextW(Scope(entry,compact)));
-            }
-            if (pass==1 || !L10n.English || maxName+tagW+scopeW+9*e<=w) break;
-            compact=true;
-        }
-        float need=maxName+tagW+scopeW;
-        bool narrow=w<need+5.4f*e;
-        bool activeText=w>=need+9.2f*e;
-        float stateWidth=(activeText?5.4f:1.8f)*e;
-        float nameX=2.6f*e;
-        float scopeX=Math.Max(w-stateWidth-Math.Max(scopeW,w*.255f),nameX+maxName+tagW+e);
-        float tagX=Math.Clamp(.457f*w,nameX+maxName+tagW*.5f+.3f*e,Math.Max(nameX+maxName+tagW*.5f+.3f*e,scopeX-.5f*tagW-.3f*e));
-        var dl=ImGui.GetWindowDrawList();
-        if (!narrow)
-        {
-            var h=ImGui.GetCursorScreenPos();
-            string intro=L10n.Text("玩法特色","Playstyle");
-            LabelAt(h+new Vector2(nameX,0),L10n.Text("预设名称","Preset"),MutedText);
-            LabelAt(h+new Vector2(tagX-TextW(intro)/2,0),intro,MutedText);
-            LabelAt(h+new Vector2(scopeX,0),L10n.Text("适用范围","Scope"),MutedText);
-            ImGui.Dummy(new(w,e*1.08f));
-        }
-        float height=e*(narrow?3.55f:2.03f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing,new Vector2(0,0));
-        try
-        {
-            for(int i=0;i<_styles.Length;i++)
-            {
-                var entry=_styles[i];
-                bool live=book.MatchesCurrent(_configuration,entry.Template);
-                Vector2 p=ImGui.GetCursorScreenPos(), end=p+new Vector2(w,height);
-                ImGui.PushID(i);
-                bool click=ImGui.Selectable("##ddhStyle",false,ImGuiSelectableFlags.None,new Vector2(w,height));
-                ImGui.PopID();
-                if(click) { _styleIndex=i; ResetPresetForm(); }
-                bool selected=_styleIndex==i, hover=ImGui.IsItemHovered() || ImGui.IsItemFocused();
-                Vector4 fill=selected ? Rgb(Block?0xaac599:Wild?0xe6ca8c:0x3a3c61)
-                    : hover ? Rgb(Block?0xb4c6ab:Wild?0xead7ad:0x303454)
-                    : i%2==0 ? Rgb(Block?0xbec3b8:Wild?0xe6dbbf:0x252843) : LightPopupBackground;
-                if (selected && hover) fill=Vector4.Lerp(fill,Gold,.08f);
-                dl.AddRectFilled(p,end, Tone(fill),Light?0:2);
-                dl.AddLine(new(p.X,end.Y-1),end-Vector2.One,Tone(MutedText,.15f));
-                if (selected)
-                {
-                    dl.AddRect(p,end, Tone(Gold,.64f),Light?0:2);
-                    dl.AddRectFilled(p,new(p.X+.24f*e,end.Y),Tone(Gold));
-                    if (Block) dl.AddLine(p+Vector2.One,new(end.X-2,p.Y+1),Tone(Vector4.One,.65f));
-                }
-                float mid=narrow?.99f*e:height/2;
-                PaintIcon(GuideIcons.Preset(entry.Feature),p+new Vector2(.6f*e,mid-.76f*e),1.52f*e);
-                LabelAt(p+new Vector2(nameX,mid-e*.5f),entry.Template.Name,selected?Gold:Ivory);
-                float tagY=narrow?2.63f*e:mid;
-                Badge(p+new Vector2(narrow?nameX+.5f*tagW:tagX,tagY),Tag(entry,compact),TraitInk(entry.Feature));
-                LabelAt(p+new Vector2(narrow?w-scopeW-.4f*e:scopeX,tagY-e*.5f),Scope(entry,compact),MutedText);
-                if (live)
-                {
-                    float x=end.X-stateWidth+e*.36f, y=p.Y+mid;
-                    uint color=Tone(SuccessText);
-                    dl.AddLine(new(x,y),new(x+.26f*e,y+.25f*e),color,2);
-                    dl.AddLine(new(x+.26f*e,y+.25f*e),new(x+.72f*e,y-.33f*e),color,2);
-                    if(activeText) LabelAt(new(x+e,y-.5f*e),L10n.Text("生效中","Active"),SuccessText);
-                }
-                PresetTip(entry.Template,entry);
-            }
-        }
-        finally { ImGui.PopStyleVar(); }
-        ImGui.Spacing();
-        var selectedStyle=_styles[_styleIndex];
-        DrawRatings(selectedStyle);
-        ImGui.TextWrapped(selectedStyle.Loot ?
-            L10n.Text("适用单人及组队挖宝、练级。开箱种类在「寻宝」页设置。","Solo and party hoard runs or leveling. Select coffer types under Loot.") :
-            L10n.Text("适用死灵术士、登顶速刷、组队登顶和组队快速登顶。固定队由队长使用共享道具。","Necromancer, Summit Rush, Party Climb and Party Summit Rush. The leader manages shared items."));
-        return selectedStyle.Template;
+        LabelAt(center-ImGui.CalcTextSize(text)*.5f,text,Wild?Rgb(0x241d15):ink);
     }
 
     private void ChoosePage(StrategyBook book,int index)
@@ -311,6 +150,7 @@ internal partial class FsdEngine
 
     private void DrawPresets(StrategyBook book)
     {
+        if(book.Smart)return;
         book.DefaultPage();
         _pageIndex=Math.Clamp(_pageIndex,0,book.UserPages.Count-1);
         var page=book.UserPages[_pageIndex];
@@ -318,7 +158,7 @@ internal partial class FsdEngine
         float width=ImGui.GetContentRegionAvail().X;
         float addWidth=Em*6.7f;
         float builtWidth=Em*8.4f;
-        if (Bevel("##presetBuiltin",L10n.Text("内置预设","Built-ins"),builtWidth,_builtins,true)) ChoosePage(book,-1);
+        if (Bevel("##presetBuiltin",L10n.Text("内置预设 5","Built-ins 5"),builtWidth,_builtins,true)) ChoosePage(book,-1);
         ImGui.SameLine();
         float pageWidth=Math.Max(Em*4,width-addWidth-builtWidth-spacing*2);
         if (book.UserPages.Count==1 && ImGui.CalcTextSize(page.Caption()).X<pageWidth-Em)
@@ -369,11 +209,9 @@ internal partial class FsdEngine
             return;
         }
 
-        WrapColor(MutedText,_builtins
-            ? L10n.Text("悬停查看简介，点击只预览。勾选标记表示与当前配置一致。","Hover for details. Click to preview. A check marks the active configuration.")
-            : L10n.Text("悬停名称查看简介。应用后会替换当前规则、智能开关和两种药剂阈值。","Hover for details. Apply replaces rules, smart mode and both potion thresholds."));
+        if (!_builtins) WrapColor(MutedText,L10n.Text("悬停名称查看简介，应用前请核对下面的设置。","Hover for details. Review the included settings before applying."));
         StrategyPreset? preset;
-        if (_builtins) preset=PickBuiltin();
+        if (_builtins) preset=PickBuiltin(book,page);
         else
         {
             StrategyPreset? first=null;
@@ -411,42 +249,16 @@ internal partial class FsdEngine
 
         if (preset!=null)
         {
-            string mode = preset.Smart ? L10n.Text("智能","Smart") : L10n.Text("自定义","Custom");
-            WrapColor(Gold,L10n.Text($"{mode}  ·  迷宫药 {preset.DungeonHp}%  ·  通用药 {preset.GeneralHp}%  ·  {preset.Rules.Length} 条规则",
-                $"{mode}  ·  Dungeon {preset.DungeonHp}%  ·  General {preset.GeneralHp}%  ·  {preset.Rules.Length} rules"));
-            if (ReferenceEquals(_importedNotApplied,preset)) ImGui.TextWrapped(ImportedPresetReminder);
-            else if (book.MatchesCurrent(_configuration,preset)) ImGui.TextColored(SuccessText,L10n.Text("当前配置与所选预设一致。","Current settings match this preset."));
-            else WrapColor(MutedText,L10n.Text("预览中。应用会替换当前规则、智能开关及两种恢复药阈值。","Preview only. Apply replaces rules, smart mode and both potion thresholds."));
-
-            float third=(width-2*spacing)/3;
-            bool shortButtons=third<TextW(L10n.Text("复制到我的预设","Copy to share"))+Em;
-            bool available=!TwTrace.Enabled || PilgrimsTraverseAvailability.CanApply(preset);
-            if (!available) WrapColor(WarningText,PtUnavailable);
-            else if (TwTrace.Enabled && !PilgrimsTraverseAvailability.IsAvailable && preset.Rules.Any(r=>r.Dungeon==4))
-                WrapColor(MutedText,L10n.Text("朝圣交错路规则会保留，待该迷宫可用时生效。","Pilgrim’s Traverse rules are kept for when it becomes available."));
-            ImGui.BeginDisabled(!available);
-            try
+            if (!_builtins)
             {
-                if (Bevel("##usePreset",L10n.Text("应用预设","Apply"),third,true))
-                    ApplySelection(book,preset);
+                ShowPersonalInputs(preset);
+                bool matches=book.MatchesCurrent(_configuration,preset);
+                if (ReferenceEquals(_importedNotApplied,preset)) ImGui.TextWrapped(ImportedPresetReminder);
+                else if (matches) WrapColor(SuccessText,L10n.Text("当前配置与所选预设一致。","Current settings match this preset."));
+                else WrapColor(MutedText,L10n.Text("预览中。应用会替换规则、智能开关、两种药剂阈值和预设包含的选项。",
+                    "Preview only. Apply replaces rules, smart mode, thresholds and included options."));
+                PresetActions(preset,book,page,width,spacing,false);
             }
-            finally { ImGui.EndDisabled(); }
-            ImGui.SameLine();
-            if (Bevel("##copyPreset",_builtins ? (shortButtons?L10n.Text("保存副本","Copy"):L10n.Text("复制到我的预设","Save a copy")) :
-                (shortButtons?L10n.Text("编辑","Edit"):L10n.Text("编辑名称与简介","Edit details")),third))
-                EditPreset(_builtins ? PresetForm.Copy : PresetForm.Rename,preset,page);
-            ImGui.SameLine();
-            if (Bevel("##sharePreset",shortButtons?L10n.Text("复制分享","Share"):L10n.Text("复制分享","Copy to share"),third))
-            {
-                try
-                {
-                    ImGui.SetClipboardText(StrategyBook.Export(preset));
-                    _strategyNotice=L10n.Text("已复制所选预设，分享内容包含名称和已填写的简介。","Copied the selected preset including its name and description.");
-                }
-                catch (Exception) { _strategyNotice=L10n.Text("复制失败，请检查剪贴板。","Clipboard unavailable."); }
-            }
-            if (ImGui.SmallButton(_previewRules ? L10n.Text("收起规则","Hide rules") : L10n.Text("查看详细规则","View rules")))
-                _previewRules=!_previewRules;
             if (!_builtins)
             {
                 InlineIfFits(11*Em);
@@ -494,6 +306,8 @@ internal partial class FsdEngine
             }
             if (_previewRules)
             {
+                FilterRules("##previewQuery",ref _filterPreview);
+                var query=_filterPreview.Trim();
                 bool visible=ImGui.BeginChild("##presetPreview",new Vector2(0,Em*13));
                 try
                 {
@@ -501,8 +315,14 @@ internal partial class FsdEngine
                     {
                         var areas=L10n.Labels(AreasZh,AreasEn);
                         var triggers=L10n.Labels(TriggersZh,TriggersEn);
+                        bool shown=false;
                         foreach(var r in preset.Rules)
-                            if (StrategyBook.Valid(r)) DrawRuleSummary(r,areas,triggers);
+                            if (StrategyBook.Valid(r) && GuideRuleMatches(r,query,areas,triggers))
+                            {
+                                DrawRuleSummary(r,areas,triggers);
+                                shown=true;
+                            }
+                        if(!shown)WrapColor(MutedText,L10n.Text("没有匹配规则。","No matching rules."));
                     }
                 }
                 finally { ImGui.EndChild(); }
@@ -515,6 +335,39 @@ internal partial class FsdEngine
         InlineIfFits(Em*9);
         ImGui.TextDisabled(L10n.Text($"个人预设 {book.Saved.Count}/40",$"Personal {book.Saved.Count}/40"));
     }
+    private void PresetActions(StrategyPreset preset,StrategyBook book,PresetPage page,float width,float spacing,bool live)
+    {
+            float third=_builtins ? (width-spacing)/2 : (width-2*spacing)/3;
+            bool shortButtons=third<TextW(L10n.Text("复制到我的预设","Copy to share"))+Em;
+            bool available=!TwTrace.Enabled || PilgrimsTraverseAvailability.CanApply(preset);
+            if (!available) WrapColor(WarningText,PtUnavailable);
+            else if (TwTrace.Enabled && !PilgrimsTraverseAvailability.IsAvailable && preset.Rules.Any(r=>r.Dungeon==4))
+                WrapColor(MutedText,L10n.Text("朝圣交错路规则会保留，待该迷宫可用时生效。","Pilgrim’s Traverse rules are kept for when it becomes available."));
+            ImGui.BeginDisabled(!available || live);
+            try
+            {
+                if (Bevel("##usePreset",live ? L10n.Text("当前已生效","Active") : L10n.Text("应用预设","Apply"),_builtins?width:third,true))
+                    ApplySelection(book,preset);
+            }
+            finally { ImGui.EndDisabled(); }
+            if (!_builtins) ImGui.SameLine();
+            if (Bevel("##copyPreset",_builtins ? (shortButtons?L10n.Text("保存副本","Copy"):L10n.Text("复制到我的预设","Save a copy")) :
+                (shortButtons?L10n.Text("编辑","Edit"):L10n.Text("编辑预设","Edit preset")),third))
+                EditPreset(_builtins ? PresetForm.Copy : PresetForm.Rename,preset,page);
+            ImGui.SameLine();
+            if (Bevel("##sharePreset",shortButtons?L10n.Text("复制分享","Share"):L10n.Text("复制分享","Copy to share"),third))
+            {
+                try
+                {
+                    ImGui.SetClipboardText(StrategyBook.Export(preset));
+                    _strategyNotice=L10n.Text("已复制预设。分享内容包括该预设保存的规则及选填项目。","Preset copied, including its saved rules and optional fields.");
+                }
+                catch (Exception) { _strategyNotice=L10n.Text("复制失败，请检查剪贴板。","Clipboard unavailable."); }
+            }
+            if (ImGui.SmallButton(_previewRules ? L10n.Text("收起规则","Hide rules") : L10n.Text("查看详细规则","View rules")))
+                _previewRules=!_previewRules;
+    }
+
     private bool ChangeLibrary(StrategyBook book,Func<bool> change)
     {
         var saved=book.Saved.ToList();
@@ -537,32 +390,23 @@ internal partial class FsdEngine
         }
     }
 
-    private StrategyPreset CurrentPreset(StrategyBook book)
-    {
-        var rules=book.Rules.ToArray();
-        return new StrategyPreset(StrategyBook.ShareVersion(rules),"",_configuration.RecoveryPotionHpThresholdPercent,
-            _configuration.GenericRecoveryPotionHpThresholdPercent,book.Smart,rules);
-    }
-
     private void ApplySelection(StrategyBook book, StrategyPreset selected)
     {
         if (TwTrace.Enabled && !PilgrimsTraverseAvailability.CanApply(selected)) { _strategyNotice=PtUnavailable;return; }
-        var previous=CurrentPreset(book);
-        if (!StrategyBook.Apply(_configuration,selected))
+        try
         {
-            _strategyNotice=L10n.Text("预设格式无效，未切换。","Invalid preset. Settings unchanged.");
-            return;
+            if(!StrategyBook.ApplyAndSave(_configuration,selected))
+            {
+                _strategyNotice=L10n.Text("预设格式无效，未切换。","Invalid preset. Settings unchanged.");
+                return;
+            }
         }
-        try { _configuration.Save(); }
         catch (Exception)
         {
-            book.Rules=previous.Rules.ToList();
-            book.Smart=previous.Smart;
-            _configuration.RecoveryPotionHpThresholdPercent=previous.DungeonHp;
-            _configuration.GenericRecoveryPotionHpThresholdPercent=previous.GeneralHp;
-            _strategyNotice=L10n.Text("应用失败，已恢复原规则。","Could not apply. Restored previous settings.");
+            _strategyNotice=L10n.Text("保存失败，已恢复原规则、药剂和名单。","Save failed. Rules, potions and enemy lists restored.");
             return;
         }
+        _lastAppliedProfile=selected;
         _editingRule=null;
         _ruleNotice="";
         _importedNotApplied=null;
@@ -577,7 +421,7 @@ internal partial class FsdEngine
         {
             if (!StrategyBook.TryReadPreset(ImGui.GetClipboardText(),out value) || value==null)
             {
-                _strategyNotice=L10n.Text("请复制完整的 V1–V7 预设代码，检查名称、简介和规则。","Copy a complete V1–V7 preset. Check the name, description and rules.");
+                _strategyNotice=L10n.Text("请复制完整的 V1–V8 预设代码，检查名称、评分、药剂、名单和规则。","Copy a complete V1–V8 preset. Check the name, ratings, potions, lists and rules.");
                 return;
             }
         }
@@ -617,6 +461,7 @@ internal partial class FsdEngine
         _sourcePreset=source;
         _draftName=source?.Name ?? "";
         _draftIntro=source?.Description ?? "";
+        StartProfileDraft(action,source);
     }
 
     private void DrawPresetForm(StrategyBook book)
@@ -638,7 +483,8 @@ internal partial class FsdEngine
         else
         {
             if (form == PresetForm.Update)
-                ImGui.TextWrapped(L10n.Text("确认将当前生效的规则、智能开关和药剂阈值写入此预设？","Replace the saved rules, smart mode and potion thresholds with the active settings?"));
+                ImGui.TextWrapped(L10n.Text("使用当前生效的规则更新预设。请核对下方药剂、名单与评分后再保存。",
+                    "Update from active rules. Review potions, lists and ratings before saving."));
             if (form == PresetForm.New)
                 ImGui.TextWrapped(L10n.Text("保存当前生效的配置。要复制内置方案，请选「复制到我的预设」。","Save the active settings. To duplicate a built-in, choose Save a copy."));
             ImGui.TextUnformatted(pageForm ? L10n.Text("分类名称","Page name") : L10n.Text("预设名称","Preset name"));
@@ -654,6 +500,8 @@ internal partial class FsdEngine
             ImGui.TextDisabled($"{_draftIntro.Length}/{StrategyBook.MaxDescription}");
                 ImGui.InputTextMultiline("##presetIntro",ref _draftIntro,1024,new Vector2(-1,Em*4.5f));
                 canSave &= _draftIntro.Length<=StrategyBook.MaxDescription;
+                EditProfileFields();
+                canSave &= _draftDungeonHp is >=1 and <=100 && _draftGeneralHp is >=1 and <=100;
                 if (!replace && book.Saved.Count>=StrategyBook.MaxSaved)
                 {
                     ImGui.TextWrapped(L10n.Text("个人预设已达 40 套上限。","40 personal presets saved. Library full."));
@@ -692,9 +540,10 @@ internal partial class FsdEngine
             else if (_strategyNotice=="") _strategyNotice=L10n.Text("名称重复或不可用，请换个名称。","That page name is reserved or in use.");
             return;
         }
-        var model=form is PresetForm.New or PresetForm.Update ? CurrentPreset(book) : _sourcePreset;
+        var model=form is PresetForm.New or PresetForm.Update
+            ? StrategyBook.Capture(_configuration,_draftName,_draftIntro) : _sourcePreset;
         if (page==null || model==null) return;
-        var draft=model.WithDetails(_draftName,_draftIntro);
+        var draft=FinishProfileDraft(model);
         int previous=replace ? book.Saved.FindIndex(x=>ReferenceEquals(x,_sourcePreset)) : -1;
         bool remind=form is PresetForm.Import or PresetForm.Copy ||
             form==PresetForm.Rename && ReferenceEquals(_sourcePreset,_importedNotApplied);

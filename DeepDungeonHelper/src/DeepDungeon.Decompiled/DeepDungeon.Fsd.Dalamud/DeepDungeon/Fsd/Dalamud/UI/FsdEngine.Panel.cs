@@ -64,7 +64,7 @@ internal partial class FsdEngine
 				float available = ImGui.GetContentRegionAvail().X;
 				var edge = origin + new Vector2(available - Em, ImGui.GetFrameHeight());
 				var draw = ImGui.GetWindowDrawList();
-				draw.AddRectFilled(origin, edge, Block ? 0xffc6d4c7u : Wild ? 0xff82b4cbu : 0xa92a1010u, Em * .35f);
+				draw.AddRectFilled(origin, edge, Block ? 0xffc6d4c7u : Wild ? 0xff262524u : 0xa92a1010u, Em * .35f);
 				draw.AddRect(origin, edge, Light ? 0xff000000u : 0xff897d77u, Em * .35f);
 				draw.AddCircleFilled(origin + new Vector2(Em, ImGui.GetFrameHeight() / 2), Em * .29f,
 					ptr2 != null ? 0xffacf79a : 0xffb2a99e);

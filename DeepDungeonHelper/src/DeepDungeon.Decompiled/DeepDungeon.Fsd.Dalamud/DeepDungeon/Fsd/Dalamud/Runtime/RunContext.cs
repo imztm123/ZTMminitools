@@ -22,6 +22,7 @@ public sealed class RunContext : IDisposable
 	internal Coord.HohLanternSession LanternSession;
 
     internal readonly Entry.EntranceTravel Entrance = new();
+    internal readonly Entry.NpcViewTarget EntryView = new();
 
 	public readonly FsdSettings Configuration;
 
@@ -245,6 +246,7 @@ public sealed class RunContext : IDisposable
 
 	public void ResetAttemptState()
 	{
+        EntryView.Clear();
         Grips.BeginAttempt();
 		TerminalRewardsRequired = TerminalRoomObserved = TerminalRewardVerified = false;
 		TerminalReviewRequested = TerminalStayRequested = false;

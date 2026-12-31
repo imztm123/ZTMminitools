@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.5.2**。 [国服安装包](DeepDungeonHelper-v1.0.5.2.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.3**。 [国服安装包](DeepDungeonHelper-v1.0.5.3.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,16 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.3 更新
+
+- 首次打开探索页，按「选目标 → 定计划 → 出发核对」完成设置。可切换到快速配置并记住选择。六个主页重新分区，更新三套主题和功能图标，移除空白的地图设置入口，特别鸣谢保留在「开源与协议」。
+- 辅助页开启智能魔陶器管理时，隐藏自定义预设和道具规则。关闭后可预览、导入、应用。V8 可选分享怪物名单、药品种类及自动开关，支持自定义三维评分。旧预设可继续使用。
+- 新增「登顶通用」与「普通层 · 满仓时使用」。前者覆盖单人及组队的登顶与速刷，后者在传送点未开启时检查满仓。魔陶器看单品，魔石、亚灵体、魔香看共享栏，仍核对单品保留量。
+- 智能登顶在低层更积极使用满仓的石化、弱化、缓速、攻防与重生等道具。开箱遇到满仓会按使用条件尝试腾位，保留同层互斥、封印和开箱回执检查。
+- 改善四宫兑换聚魔柄后或出本续跑时的入口 NPC 交互。重新核对目标、朝向与距离，限制无响应时的重复操作，保留队伍集合与存档校验。
+
+安装包 SHA-256 `6148c98298b05b7523ed3984a1beb23863ad91aa5232230e3369de6b906f3456`
 
 ## 1.0.5.2 更新
 

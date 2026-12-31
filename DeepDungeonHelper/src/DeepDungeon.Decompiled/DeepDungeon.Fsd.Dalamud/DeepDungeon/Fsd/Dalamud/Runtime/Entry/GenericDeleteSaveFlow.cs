@@ -588,7 +588,8 @@ public sealed partial class GenericDeleteSaveFlow
 						{
 							_approach.Reset();
 							_npcNavHelper?.Cancel();
-							if (!NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, _dungeon.Name + " Del", out string status))
+							_ctx?.EntryView.Aim(gameObject.GameObjectId, _dungeon.NpcDataId, _dungeon.TerritoryIdOutside, Environment.TickCount64);
+                            if (!NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, _dungeon.Name + " Del", out string status))
 							{
 								_lastNpcNotFound = DateTime.Now;
 								SetStatus(status);

@@ -118,7 +118,8 @@ internal partial class FsdEngine
 		string statsText = FsdMiniPresenter.FormatStats(acquired, skipped);
 
 		ImGui.BeginGroup();
-		DrawIcon(DetailedMini ? GuideIcons.Status : GuideIcons.Hoard);
+		if (DetailedMini) DrawGlyph(GuideArt.Glyph.Mini, GuideIcons.Hoard);
+		else DrawIcon(GuideIcons.Hoard);
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextColored(Gold, floorText);
 		ImGui.SameLine();

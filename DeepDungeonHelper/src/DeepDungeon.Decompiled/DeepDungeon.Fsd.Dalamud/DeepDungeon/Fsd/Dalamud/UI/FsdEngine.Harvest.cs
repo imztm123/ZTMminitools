@@ -159,7 +159,7 @@ internal partial class FsdEngine
 		}
 	}
 
-	private static Vector4 StatBackground => Rgb(Block ? 0xd9dfd5 : Wild ? 0xf6e9cb : 0x202039);
+	private static Vector4 StatBackground => Rgb(Block ? 0xd9dfd5 : Wild ? 0x302a25 : 0x202039);
 
 	// Draw a theme-specific chest above the report without loading extra assets.
 	private static void DrawHarvestEmblem()

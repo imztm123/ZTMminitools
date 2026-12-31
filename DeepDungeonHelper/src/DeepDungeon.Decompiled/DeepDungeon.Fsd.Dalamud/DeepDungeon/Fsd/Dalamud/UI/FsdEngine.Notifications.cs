@@ -139,7 +139,7 @@ internal partial class FsdEngine
         catch (Exception ex) { Service.Log.Warning("[DDH] Local notice failed: " + ex.GetType().Name); }
     }
 
-    private void DrawNotificationSettings()
+    private void DrawNotificationSettings(bool includeRemote=true)
 	{
 		Section(L10n.Text("消息提醒", "Notifications"));
 		bool notice = _notificationSettings.LocalCommunityNotice;
@@ -179,7 +179,7 @@ internal partial class FsdEngine
 			_notificationSettings.NotifyOnPlayerDeath = notifyDeath;
 			SaveNotificationSettings();
 		}
-		DrawRemoteSettings();
+		if (includeRemote) DrawRemoteSettings();
 		if (ImGui.CollapsingHeader(L10n.Text("提醒测试##fsdNotifyTest", "Test notifications##fsdNotifyTest")))
 		{
 			if (ImGui.Button(L10n.Text("试听提示音##fsdNotifyTestSound", "Play sound##fsdNotifyTestSound")))

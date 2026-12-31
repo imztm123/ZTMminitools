@@ -34,24 +34,7 @@ internal partial class FsdEngine
 		DrawField(L10n.Text("探索地宫", "Dungeon"), GuideIcons.Dungeon);
 		if (ImGui.Combo("##fsdDungeon", ref currentItem, labels, labels.Length))
 		{
-			FarmingSettings farmingSettings = farming;
-			uint newDungeonId = dungeonIds[Math.Clamp(currentItem, 0, dungeonIds.Length - 1)];
-			farmingSettings.DungeonId = newDungeonId;
-			if (farming.Mode == FarmingMode.SpeedLeveling)
-			{
-				farming.ResetSpeedLevelingEntranceOnDungeonChange();
-			}
-			else if (farming.Mode == FarmingMode.Hoard)
-			{
-				farming.ResetHoardEntranceOnDungeonChange(newDungeonId);
-				if (newDungeonId == 4u)
-				{
-					_fsfScenarioIndex = 0;
-					_configuration.NecromancerFsdScenarioIndex = 0;
-				}
-			}
-			_configuration.Save();
-			ClearStalePauseFeedback();
+            SelectDungeon(farming,dungeonIds[Math.Clamp(currentItem,0,dungeonIds.Length-1)]);
 		}
 		ImGui.EndDisabled();
 		if (currentItem < 0) return;
@@ -93,6 +76,12 @@ internal partial class FsdEngine
 			ClearStalePauseFeedback();
 		}
 		ImGui.EndDisabled();
+        DrawModeOptions(farming,running);
+    }
+
+    private void DrawModeOptions(FarmingSettings farming,bool running)
+    {
+        FarmingMode farmingMode=farming.Mode;
 		DrawClimbReminder(farmingMode);
 		ImGui.BeginDisabled(running);
 		if (farming.TeamEnabled)
@@ -190,8 +179,8 @@ internal partial class FsdEngine
 						int current = _currentDeepDungeonState.IsInDuty ? _currentDeepDungeonState.Floor : climb.NextFloor;
 						string slot = climb.OwnedSlot < 0 ? L10n.Text("按层数匹配", "Match by floor")
 							: L10n.Text($"存档 {climb.OwnedSlot + 1}", $"Save {climb.OwnedSlot + 1}");
-						ImGui.TextWrapped(L10n.Text($"接手登顶中 · {slot} · 第 {current} 层 → 第 {climb.Plan.MaxFloor} 层 · 保留原档",
-							$"Climbing from save · {slot} · F{current} → F{climb.Plan.MaxFloor} · Save preserved"));
+						ImGui.TextWrapped(L10n.Text($"接手登顶中 · {slot} · 第 {current} 层 > 第 {climb.Plan.MaxFloor} 层 · 保留原档",
+							$"Climbing from save · {slot} · F{current} > F{climb.Plan.MaxFloor} · Save preserved"));
 						break;
 					}
 					if (farming.IsRush(farmingMode))
@@ -218,8 +207,8 @@ internal partial class FsdEngine
 					if (farming.DeepProgressionEmergencyTakeoverEnabled)
 					{
                         if (_configuration.Strategies is { Smart: false, Rules.Count: 0, Saved.Count: > 0 })
-                            ImGui.TextWrapped(L10n.Text("紧急接手将按默认道具策略运行。当前自定义规则为 0 条，请在「辅助 → 预设管理与分享」中应用预设。",
-                                "Takeover will use default item behavior. No custom rules are active. Apply a preset under Assist → Manage and share presets."));
+                            ImGui.TextWrapped(L10n.Text("紧急接手将按默认道具策略运行。当前自定义规则为 0 条，请在「辅助 > 预设管理与分享」中应用预设。",
+                                "Takeover will use default item behavior. No custom rules are active. Apply a preset under Assist > Manage and share presets."));
 						if (_currentInDeepDungeon && _currentDeepDungeonState.IsValid && _currentDeepDungeonState.IsInDuty && _currentDeepDungeonState.Floor > 0)
 						{
 							string liveDungeonName = _currentDeepDungeonState.DungeonId switch
@@ -332,12 +321,36 @@ internal partial class FsdEngine
 	private void DrawExplore(bool running, bool inDungeon, ILiveFloorMaps live)
 	{
 		DrawRefreshCompanions();
-		Section(L10n.Text("探索计划", "Run plan"));
-		ImGui.TextDisabled(L10n.Text("自动探索深层迷宫，请留意探索进度并在需要时接手。", "Monitor automatic exploration and take over when needed."));
-		DrawFarmingSelection(running || ProgressionPauseLocked);
 
-		FarmingMode farmingMode = _configuration.Farming.Mode;
-		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
+        bool busy=running || IsRunActive;
+        bool resumeLocked=ProgressionPauseLocked;
+        if(!busy && !resumeLocked) GuideToggle();
+        int renderedStep=_guideStep;
+        var f=_configuration.Farming;
+        bool quick=_configuration.QuickRunSetup;
+        bool allowed=Array.IndexOf(FarmingDungeonIds,f.DungeonId)>=0;
+        if(!allowed && !quick && !busy && !resumeLocked) _guideStep=0;
+        if(busy || resumeLocked)
+        {
+            WrapColor(Gold,GuidePlanCaption());
+            if(ImGui.CollapsingHeader(L10n.Text("查看运行设置","Run options")))DrawFarmingSelection(true);
+        }
+        else if(quick) DrawFarmingSelection(false);
+        else if(_guideStep==0)
+        {
+            if (_encounters is DeepDungeon.Fsd.Dalamud.Encounter.EncounterMechanicHost { OptionalWarning: { } warning })
+                WrapColor(WarningText,warning);
+            ChooseGoal();
+        }
+        else if(_guideStep==1) GuideDetails();
+        allowed=Array.IndexOf(FarmingDungeonIds,f.DungeonId)>=0;
+        FarmingMode farmingMode=f.Mode;
+        bool choosing=quick || renderedStep==1;
+        if (!busy && !resumeLocked && !quick && allowed && renderedStep==2)
+            ReviewGuide(f, f.GetPreferences(_configuration, farmingMode));
+        else if (allowed && (busy || resumeLocked || choosing))
+        {
+            var preferences=f.GetPreferences(_configuration, farmingMode);
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		if (_ddHost is { FsdActive:true, ActiveFarming: { Directed:true } activeHunt })
             DrawTargetProgress(activeHunt.Session);
@@ -351,6 +364,22 @@ internal partial class FsdEngine
 			&& _ddHost?.ActiveFarming?.Session.Plan.IsSavedClimb != true && _checkpoint?.Plan.IsSavedClimb != true)
 			DrawCycleOptions(preferences);
 		ImGui.EndDisabled();
+
+            if(!busy && !resumeLocked)
+            {
+                if(!(f.Mode==FarmingMode.Hoard && f.DirectedHoard))
+                    WrapColor(Gold,GuidedRun.Route(f));
+                GuideLinks();
+                if(!quick)
+                {
+                    float half=(ImGui.GetContentRegionAvail().X-ImGui.GetStyle().ItemSpacing.X)*.5f;
+                    if(Bevel("##planBack",L10n.Text("上一步","Back"),half))GuideStep(0);
+                    ImGui.SameLine();
+                    if(Bevel("##planNext",L10n.Text("下一步 · 出发核对","Next · Review"),half,true))GuideStep(2);
+                }
+            }
+        }
+        bool showStart=GuidedRun.ShowAction(quick,renderedStep,busy,resumeLocked) && (allowed || busy || resumeLocked);
 		ImGui.Spacing();
 		ImGui.Separator();
 		string folderLabel = L10n.Text("打开快照目录", "Snapshots");
@@ -367,6 +396,8 @@ internal partial class FsdEngine
 		bool startDisabled = emergencyTakeoverMode
 			? (active || !inDungeon || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null)
 			: ((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null);
+        if(showStart)
+        {
 		ImGui.BeginDisabled(startDisabled);
 		string primaryButtonLabel = ProgressionPauseLocked ? L10n.Text("继续探索", "Resume") : (emergencyTakeoverMode ? L10n.Text("紧急接手", "Take Over") : L10n.Text("开始探索", "Start"));
 		if (Bevel("##fsf_start_top", primaryButtonLabel, w, true))
@@ -398,6 +429,19 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		DrawStopWarning();
 		if (!stackActions) ImGui.SameLine();
+        }
+        else
+        {
+            if(!ImGui.CollapsingHeader(L10n.Text("日志、快照与探索记录","Logs, snapshots and history")))
+            {
+                PollRunExport();
+                if(!string.IsNullOrEmpty(_runLogExportNotice))ImGui.TextWrapped(_runLogExportNotice);
+                if(!string.IsNullOrEmpty(_farmingError))WrapColor(ErrorText,_farmingError);
+                else if(!inDungeon && !string.IsNullOrEmpty(_ddHost?.CurrentStatus))
+                    ImGui.TextWrapped(_ddHost.CurrentStatus);
+                return;
+            }
+        }
 		PollRunExport();
         ImGui.BeginDisabled(_runExport!=null);
         if (Bevel("##fsf_export_logs_top",_runExport==null ? L10n.Text("导出日志","Export logs") : L10n.Text("正在打包","Packing"),w))

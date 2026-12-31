@@ -39,6 +39,9 @@ public sealed class FsdSettings : MovementOptions
 
 	public bool UseFixedUiTheme { get; set; }
 
+    // Missing in existing configs: begin with the guide. This preference never changes run settings.
+    public bool QuickRunSetup { get; set; }
+
 	[JsonIgnore]
 	private IFsdSettingsStore? _store;
 

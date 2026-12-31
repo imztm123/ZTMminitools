@@ -71,6 +71,7 @@ internal static class GuideBlock
     }
 
     // Original pixel scenery. Each rectangle packs ABGR above height:6, y:6, width:9, x:9.
+    internal static ReadOnlySpan<ulong> TitleTiles => Tiles;
     private static readonly ulong[] Tiles =
     {
         0xff25190e01000600UL,0xff1a1e2701001603UL,0xff3333310200080eUL,0xff1a1e2701001c12UL,

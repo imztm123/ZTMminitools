@@ -64,7 +64,7 @@ internal sealed partial class FloorItemExecutor
         else foreach(var r in book.Rules)
         {
             if (r.Threat == null || r.Priority==0 || (r.Dungeon!=0 && r.Dungeon!=duty.DungeonId) ||
-                (r.Mode!=0 && r.Mode!=mode) || duty.Floor<r.First || duty.Floor>r.Last) continue;
+                !StrategyBook.MatchesMode(r.Mode,mode) || duty.Floor<r.First || duty.Floor>r.Last) continue;
             MonitoringRanged=true;
             break;
         }

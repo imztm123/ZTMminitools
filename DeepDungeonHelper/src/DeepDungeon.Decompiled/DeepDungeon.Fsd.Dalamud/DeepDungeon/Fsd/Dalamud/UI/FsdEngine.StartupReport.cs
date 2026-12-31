@@ -121,7 +121,7 @@ internal partial class FsdEngine
                 ImGui.EndTable();
             }
             if (!active || !dynamicOffset || (offset == 0 && _currentDeepDungeonState.FloorKind == DeepDungeonFloorKind.Mob))
-                ImGui.TextWrapped(L10n.Text("未使用偏移时可能踩到陷阱。请在「设置 → 高度偏移」检查，U 宫建议同时开启两项。","Without an offset you may trigger traps. Check Settings → Height offset. Enable both options for Orthos."));
+                ImGui.TextWrapped(L10n.Text("未使用偏移时可能踩到陷阱。请在「辅助 > 高度偏移」检查，U 宫建议同时开启两项。","Without an offset you may trigger traps. Check Assist > Height offset. Enable both options for Orthos."));
             if (proactive != true)
                 ImGui.TextWrapped(L10n.Text("请在 ACR 中确认已开启非战斗时主动攻击，否则可能选中怪物却不出手。","Enable out-of-combat pulls in your rotation plugin or you may target enemies without attacking."));
             Section(L10n.Text("移动建议","Movement tips"));

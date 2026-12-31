@@ -120,7 +120,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
         {
             if (scope.GroupUsed(_usedGroups)) return StrategyBook.Blocked;
             return Vitals.Matches(scope.Situation,duty.PassageOpen) && scope.MeetsThreat(duty.IsBossFloor,CurrentThreat) &&
-                (scope.Stock == null || scope.MeetsInventory(_readInventory ??= ReadPhysicalStock)) ? scope : StrategyBook.Blocked;
+                (!scope.NeedsInventory() || scope.MeetsInventory(_readInventory ??= ReadPhysicalStock)) ? scope : StrategyBook.Blocked;
         }
         // A changed floor effect can change which reserve wins. Wait one update
         // for the fresh snapshot rather than spending against the previous tier.
@@ -145,7 +145,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
             if (slot==14)
             {
                 int stock14=_pomanderManager.GetCount(slot);
-                int keep=Policy.Reserve(14);
+                int keep=ClimbCapacity.RaisingKeep(Policy.Reserve(14),_ctx.Duty.DungeonId,_ctx.Duty.Floor,_ctx.Duty.PassageOpen,stock14);
                 if (stock14>0 && stock14<=keep) Explain(14,stock14,keep,ItemReason.Reserve,null,"raising");
                 return stock14>keep;
             }
@@ -271,7 +271,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
         for (int priority = 9; priority > 0; --priority)
         foreach (var rule in book.Rules)
         {
-            if (rule.Mode != 0 && rule.Mode != mode || rule.Dungeon != 0 && rule.Dungeon != dd->DeepDungeonId ||
+            if (!StrategyBook.MatchesMode(rule.Mode,mode) || rule.Dungeon != 0 && rule.Dungeon != dd->DeepDungeonId ||
                 dd->Floor < rule.First || dd->Floor > rule.Last) continue;
             if (rule.Priority != priority || rule.Trigger is ItemTrigger.Default or ItemTrigger.Never) continue;
             if (rule.GroupUsed(_usedGroups))
@@ -368,6 +368,8 @@ internal sealed partial class FloorItemExecutor : IDisposable
 		if (_disposed || dd == null || !FixedPartyItemPolicy.AllowsAutomaticFloorItems(party)) return false;
         var rule = Rule(slot, countEnemies: countAggroed, observedEffects: DutyState.ReadFloorEffects(dd));
         if (PassageBlocks(slot, _ctx?.Duty.PassageOpen == true)) return false;
+        if (rule?.Trigger == ItemTrigger.AtCapacity && (bossFloor ||
+            !CapacityWindow(dd,(int)slot) || dd->Items[(int)slot].IsActive)) return false;
         if (rule != null && (slot >= dd->Items.Length || !rule.AllowsStock(dd->Items[(int)slot].Count) ||
             (rule.Trigger == ItemTrigger.PassageOpen && !DeepDungeonHelper.IsPassageOpen(dd)))) return false;
         bool effectRule = rule != null && ItemRule.IsFloorEffect(rule.Trigger);
@@ -376,7 +378,9 @@ internal sealed partial class FloorItemExecutor : IDisposable
 		{
 			return CanUsePomanderOnFloor(slot, dd, slot == 5 && mode == FarmingMode.DeepProgression &&
                 rule?.Trigger == ItemTrigger.Floor ? null : mode,
-                (rule is { Trigger: not (ItemTrigger.Default or ItemTrigger.Never) } || Smart && slot==11) && !bossFloor,
+                (rule is { Trigger: not (ItemTrigger.Default or ItemTrigger.Never) } ||
+                 Smart && slot==11 && mode==FarmingMode.DeepProgression &&
+                 (dd->Floor==98 || CapacityWindow(dd,11))) && !bossFloor,
                 allowSealedSerenity: !bossFloor && (effectRule || rule == null || rule.Trigger == ItemTrigger.Default));
 		}
 
@@ -464,6 +468,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
             dd->Items[(int)slotIndex].IsActive)) return false;
         var chosen = Rule(slotIndex);
         if (ReferenceEquals(chosen, StrategyBook.Blocked)) return false;
+        if (chosen?.Trigger==ItemTrigger.AtCapacity) reason += " (full capacity)";
 		long sightLogSequenceBeforeDispatch = _chatWatchers?.SightLogSequence ?? 0;
 		long mazerootLogSequenceBeforeDispatch = _chatWatchers?.MazerootLogSequence ?? 0;
 		if (slotIndex == 13)
@@ -550,6 +555,12 @@ internal sealed partial class FloorItemExecutor : IDisposable
         }
         else stoneCount = CountStock(dd,StrategyBook.StoneBase+stoneId);
         if (stoneCount < 1 || !SmartStoneAllowed(dd,stoneId,stoneCount)) return false;
+        if (rule != null && !rule.AllowsStock(stoneCount,otherCount)) return false;
+        if (rule?.Trigger == ItemTrigger.AtCapacity)
+        {
+            if(!CapacityWindow(dd,100+stoneId))return false;
+            reason += " (shared capacity)";
+        }
 		long sightLogSequenceBeforeDispatch = _chatWatchers?.SightLogSequence ?? 0;
 		long mazerootLogSequenceBeforeDispatch = _chatWatchers?.MazerootLogSequence ?? 0;
 		if (!_pomanderManager.UseStone(stoneId))

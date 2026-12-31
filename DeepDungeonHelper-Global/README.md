@@ -1,8 +1,16 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.3 · Dalamud API 15 · English game client**
+**Global build 1.0.5.4 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.4
+
+- Guided setup walks through the goal, plan and final checks. DDH remembers your choice of guided or quick setup. Reorganized the six pages and refreshed all three themes. Map options stay on the map and credits are under About.
+- Turn off smart pomanders to access custom presets and rules. V8 presets can include enemy lists, potion choices, auto-use settings and author ratings. Import saves a copy. Select Apply to use it. Earlier presets remain supported.
+- All climbs covers solo and party climbs, including rush runs. The new inventory-full trigger checks a stack of three or a full shared bar on a normal floor before the passage opens. Individual reserves and per-floor groups still apply.
+- Smart climbs can spend a spare Petrification, Frailty, Lethargy, Strength, Steel or Raising at capacity. Chest recovery checks eligibility and waits for confirmation before trying the same chest again.
+- Improved targeting, facing and approach to entrance NPCs after a grip exchange or a duty. Retries are bounded and party and save checks remain in place.
 
 ## Changes in 1.0.5.3
 
@@ -140,7 +148,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.3-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.4-global.zip).
 
 ## Install
 
@@ -159,8 +167,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.5.2。修复四宫组队已进传送圈却反复寻路、异常停机的问题。队友复活后及时释放移动控制，避免影响后续探索。精简机制库，保留四宫机制。
+本次同步国服 1.0.5.3。四宫登顶新增满仓使用条件，天宫石化等道具在普通层可用一份腾位，魔石、亚灵体、魔香按共享栏判断并保留关键单品。新增引导式配置和 V8 预设分享，优化聚魔柄兑换后返回入口 NPC 的交互。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `fdc83ce17f7bb4ad829691ec0a859a432db45457f84aba358ab17ea0b849ea58`
+SHA-256 `579a8ed11ff5dc739663137ee53f13532c1d6f00a9c6ef3bcf49fe90787d5bc6`

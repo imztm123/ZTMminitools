@@ -22,7 +22,7 @@ internal partial class FsdEngine
 	private const string DiscordInvite = "https://discord.gg/9p9yw6bqPb";
 	private DateTime _discordCopiedUntilUtc;
 
-	internal void DrawGuide(Action<Action<uint>> drawHeight)
+	internal void DrawGuide(Action<Action<uint>> drawHeight, Action drawPrivacy = null)
 	{
 		bool applySavedTheme = false;
 		using var theme = new GuideTheme.Scope();
@@ -31,21 +31,21 @@ internal partial class FsdEngine
 		var dl = ImGui.GetWindowDrawList();
 		if (Block) dl.AddRectFilled(p - new Vector2(9,5),end + new Vector2(9,4),0xffbfc5c3u);
         else if (Wild)
-			dl.AddRectFilled(p - new Vector2(9,5), end + new Vector2(9,4), 0xffc6dfe9u);
+			dl.AddRectFilled(p - new Vector2(9,5), end + new Vector2(9,4), 0xff151719u);
 		else dl.AddRectFilledMultiColor(p - new Vector2(9, 5), end + new Vector2(9, 4),
 			0xba472f29, 0xc0442e28, 0xbb392020, 0xbb422925);
 		dl.AddRect(p - new Vector2(10, 6), end + new Vector2(10, 5), Block ? 0xff606965u : Wild ? 0xff000000u : 0xff17121bu, Light ? 0 : 6);
-		GuideWordmark.Draw();
-		if (!Block) Ornament(L10n.Text("深层迷宫探索助手", "Deep Dungeon Assistant"), true);
+        if (GuideArt.ShowBanner(ImGui.GetContentRegionAvail().Y, Em))
+            GuideArt.Banner();
         DrawFeatureSearch();
 		float width = (ImGui.GetContentRegionAvail().X - 5) / 6;
 		for (int i = 0; i < Pages.Length; i++)
 		{
 			if (i > 0) ImGui.SameLine(0, 1);
-			if (Bevel("##guide" + i, Pages[i], width, _guidePage == (Page)i, true)) _guidePage = (Page)i;
+			if (Bevel("##guide" + i, Pages[i], width, _guidePage == (Page)i, true)) Show((Page)i);
 		}
 
-		float height = Math.Max(Em * 3, ImGui.GetContentRegionAvail().Y - Em * 1.75f);
+        float height = Math.Max(Em * 3, ImGui.GetContentRegionAvail().Y);
 		bool visible = ImGui.BeginChild("##guideBody" + (int)_guidePage, new Vector2(0, height));
 		try
 		{
@@ -54,22 +54,8 @@ internal partial class FsdEngine
 				ImGui.Indent(Em * .8f);
 				try
 				{
-					if (_guidePage == Page.Help) DrawGuideHelp();
-					else
-					{
-						DrawGuidePanel(_guidePage);
-						if (_guidePage == Page.Settings)
-						{
-							applySavedTheme = GuideTheme.ThemePicker(_configuration);
-                            DrawEntranceOptions();
-							DrawDesktopOptions();
-							drawHeight(DrawIcon);
-							DrawMapOptions(Map.FloorMapSource.Live, _ddHost?.AssistModeActive ?? false);
-							DrawQuickCommands();
-							DrawNotificationSettings();
-						}
-						if (_guidePage == Page.Assist) DrawAssistant(false);
-					}
+                    if (_resetScroll) { ImGui.SetScrollY(0); _resetScroll=false; }
+                    GuideBody(drawHeight,drawPrivacy,ref applySavedTheme);
 				}
 				finally
 				{
@@ -78,7 +64,7 @@ internal partial class FsdEngine
 			}
 		}
 		finally { ImGui.EndChild(); ScrollToSection = null; }
-		Ornament(L10n.Text("愿你此行满载而归。", "May you return laden with treasure."), false);
+
 		DrawEntranceNotice(ImGui.IsWindowAppearing(),_currentInDeepDungeon || IsRunActive);
         if (applySavedTheme) GuideTheme.SelectTheme(_configuration.UiThemeId);
 	}
@@ -196,6 +182,22 @@ internal partial class FsdEngine
 		ImGui.Spacing();
 	}
 
+	private void DrawGuideChecks()
+    {
+		Section(L10n.Text("出发前请确认", "Before you start"));
+		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
+		ImGui.BulletText(L10n.Text("请在自动输出插件中开启非战斗时主动攻击。", "Allow your rotation plugin to initiate attacks out of combat."));
+		ImGui.BulletText(L10n.Text("请关闭其他插件的自动选取目标功能。", "Disable automatic targeting in other plugins."));
+		ImGui.BulletText(L10n.Text("请关闭其他插件的移动速度修正。", "Disable movement speed changes in other plugins."));
+		ImGui.BulletText(L10n.Text("请关闭 BossMod 插件，防止抢控制权。", "Disable BossMod to avoid conflicting controls."));
+		ImGui.BulletText(L10n.Text("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。", "For solo climbs, avoid low frame rate caps. Good performance is essential."));
+		ImGui.PopTextWrapPos();
+		Section(L10n.Text("探索配套", "Companion plugins"));
+		DrawCompanions(false);
+		if (Bevel("##reviewStartup", L10n.Text("查看审查报告", "Review setup"), ImGui.GetContentRegionAvail().X))
+			RequestStartupReport();
+    }
+
 	private void DrawGuideHelp()
 	{
 		Section(L10n.Text("深宫引路人", "Deep Dungeon Helper"));
@@ -225,7 +227,7 @@ internal partial class FsdEngine
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
-			ImGui.TextWrapped(L10n.Text("加入 Discord，自查常见问题、发帖求助、获取或分享预设。  ", "Join Discord to troubleshoot common issues, ask for help and share presets.  ") + DiscordInvite);
+			ImGui.TextWrapped(L10n.Text("加入 Discord，自查常见问题、发帖求助、获取或分享预设。", "Join Discord to troubleshoot common issues, ask for help and share presets."));
 			ImGui.TableSetColumnIndex(1);
 			if (ImGui.SmallButton(L10n.Text("加入 Discord##ddhDiscord", "Join Discord##ddhDiscord")))
 			{
@@ -236,23 +238,12 @@ internal partial class FsdEngine
 					_discordCopiedUntilUtc = DateTime.UtcNow.AddSeconds(4);
 				}
 			}
+			if (ImGui.IsItemHovered()) ImGui.SetTooltip(DiscordInvite);
 			if (DateTime.UtcNow < _discordCopiedUntilUtc) ImGui.TextWrapped(L10n.Text("打开失败，已复制链接。", "Could not open browser. Link copied."));
 			ImGui.EndTable();
 		}
 		ImGui.Unindent(qqIndent);
 		DrawAcknowledgements();
-		Section(L10n.Text("出发前请确认", "Before you start"));
-		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
-		ImGui.BulletText(L10n.Text("请在自动输出插件中开启非战斗时主动攻击。", "Allow your rotation plugin to initiate attacks out of combat."));
-		ImGui.BulletText(L10n.Text("请关闭其他插件的自动选取目标功能。", "Disable automatic targeting in other plugins."));
-		ImGui.BulletText(L10n.Text("请关闭其他插件的移动速度修正。", "Disable movement speed changes in other plugins."));
-		ImGui.BulletText(L10n.Text("请关闭 BossMod 插件，防止抢控制权。", "Disable BossMod to avoid conflicting controls."));
-		ImGui.BulletText(L10n.Text("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。", "For solo climbs, avoid low frame rate caps. Good performance is essential."));
-		ImGui.PopTextWrapPos();
-		Section(L10n.Text("探索配套", "Companion plugins"));
-		DrawCompanions(false);
-		if (Bevel("##reviewStartup", L10n.Text("查看审查报告", "Review setup"), ImGui.GetContentRegionAvail().X))
-			RequestStartupReport();
 		if (ImGui.CollapsingHeader(L10n.Text("开源与协议##fsdOpenSourceLicense", "Source and license##fsdOpenSourceLicense")))
 		{
 			ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);

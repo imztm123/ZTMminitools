@@ -1614,17 +1614,27 @@ internal sealed class FloorExplorationController : IDisposable
 		return false;
 	}
 
-	private unsafe bool CanUseGoldOvercapRelief(uint slot, InstanceContentDeepDungeon* dd)
+	private unsafe bool OvercapSlotAllowed(uint slot, InstanceContentDeepDungeon* dd) =>
+        EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId,slot,_ctx?.FarmingPlan?.Mode) ||
+        (dd->DeepDungeonId==3 && slot==11 && _ctx?.FarmingPlan?.Mode==FarmingMode.DeepProgression &&
+            Items!=null && Items.FullGoldAllowed(dd,slot));
+
+    private unsafe bool CanUseGoldOvercapRelief(uint slot, InstanceContentDeepDungeon* dd)
 	{
-		if (dd == null || !EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(dd->DeepDungeonId, slot, _ctx?.FarmingPlan?.Mode))
-		{
-			return false;
-		}
-		if (FloorItemExecutor.CanUsePomanderOnFloor(slot, dd, _ctx?.FarmingPlan?.Mode) && IsPomanderAvailableForFloorUse(slot))
-		{
-			return ShouldUseGoldChestOvercapPomander(slot);
-		}
-		return false;
+        if (dd==null || slot>=dd->Items.Length || !OvercapSlotAllowed(slot,dd) ||
+            !IsPomanderAvailableForFloorUse(slot)) return false;
+        if (_ctx?.FarmingPlan?.Mode==FarmingMode.DeepProgression && dd->Items[(int)slot].Count==3 &&
+            (Items.Smart || Items.IsCapacityRule(slot)) &&
+            (slot==2 && HasLocalPlayerStatus(687) || slot==3 && HasLocalPlayerStatus(1100) ||
+             slot==11 && dd->DeepDungeonId==4 && HasLocalPlayerStatus(4718))) return false;
+        if (slot==10 && _ctx?.FarmingPlan?.Mode==FarmingMode.DeepProgression)
+            return HasHarmfulFloorEffect(dd) && Items.CanCleanse(dd);
+        // The generic item planner has no Petrification / Enfeebling / Lethargy
+        // slots. Permit only confirmed surplus, still through the normal dispatcher.
+        if ((slot==11 || slot==15) && Items.FullGoldAllowed(dd,slot))
+            return FloorItemExecutor.CanUsePomanderOnFloor(slot,dd,_ctx?.FarmingPlan?.Mode,configured:true);
+        return FloorItemExecutor.CanUsePomanderOnFloor(slot,dd,_ctx?.FarmingPlan?.Mode)
+            && ShouldUseGoldChestOvercapPomander(slot);
 	}
 
 	private unsafe ChestOvercapProgress ResolveTrackedGold(ChestInteractionAttempt attempt,GoldReceipt receipt)
@@ -1728,10 +1738,8 @@ internal sealed class FloorExplorationController : IDisposable
 		}
 		if (attempt.PendingGoldOvercapSlotIndex.HasValue)
 		{
-			if (!EurekaOrthosPolicy.AllowsAutomaticPomanderSlot(scopeDd->DeepDungeonId, attempt.PendingGoldOvercapSlotIndex.Value, _ctx?.FarmingPlan?.Mode))
-			{
-				return ChestOvercapProgress.PolicySkipped;
-			}
+            if(!OvercapSlotAllowed(attempt.PendingGoldOvercapSlotIndex.Value,scopeDd))
+                return ChestOvercapProgress.PolicySkipped;
 			uint? pendingGoldOvercapSlotIndex = attempt.PendingGoldOvercapSlotIndex;
 			uint valueOrDefault = pendingGoldOvercapSlotIndex.GetValueOrDefault();
 			if (_pomanderManager.GetCount(valueOrDefault) < 3)
@@ -1771,7 +1779,8 @@ internal sealed class FloorExplorationController : IDisposable
 			if (attempt.EntityId == 0 || Items.HasSpentOnChest(attempt.EntityId, StrategyBook.StoneBase))
 				return DeferSilver(attempt,"no-new-spend");
 			byte b = SelectSilverOvercapStone(scopeDd);
-			if (b == 0) return DeferSilver(attempt,"no-eligible-relief");
+			if (b==0 && DungeonId!=4) return DeferSilver(attempt,"no-eligible-relief");
+            // Recheck the actual chest before attempting any shared inventory relief.
 			var current = ObjectEvidence.Current;
 			if (!current.Available || !current.Chests.Any(ch => ch.Kind == FloorChestKind.Silver &&
 				ch.Object.EntityId == attempt.EntityId && ch.Object.IsTargetable &&
@@ -1780,8 +1789,13 @@ internal sealed class FloorExplorationController : IDisposable
 			string reason = DungeonId switch { 2 => "silver overcap relief (HoH magicite)",
 				3 => "silver overcap relief (EO demiclone)", _ => "silver overcap relief (serenity incense)" };
 			if (ItemUse.DispatchedThisUpdate || !CanAttemptPomanderUse()) return ChestOvercapProgress.Waiting;
-			if (!TryDispatchFloorStone(b,scopeDd,reason,FloorItemUsePurpose.SilverChestOvercap))
-				return DeferSilver(attempt,"relief-rejected");
+			if (b==0)
+        {
+            if (DungeonId!=4 || !Items.TryFullIncense(scopeDd,Survey))
+                return DeferSilver(attempt,"no-eligible-relief");
+        }
+        else if (!TryDispatchFloorStone(b,scopeDd,reason,FloorItemUsePurpose.SilverChestOvercap))
+            return DeferSilver(attempt,"relief-rejected");
 			Items.RecordChestSpend(attempt.EntityId, StrategyBook.StoneBase);
 			attempt.SilverReliefIssued = true;
 			if (scopeDd->DeepDungeonId == 2) _magiciteAwaitingRelease = true;
@@ -2814,7 +2828,8 @@ internal sealed class FloorExplorationController : IDisposable
 			if (Items.Smart && Items.ClearedHoH) return 0;
             if (Items.Smart)
                 return SmartItemPolicy.Magicite(dd->Magicite, Items.Policy.Climb && dd->Floor < 90, false, Items.IsStoneUnavailable);
-			return FindAvailableHohMagicite(dd);
+            byte preferred = Items.PreferredFullMagicite(dd);
+            return preferred != 0 ? preferred : FindAvailableHohMagicite(dd);
 		}
 		if (dd->DeepDungeonId != 4)
 		{

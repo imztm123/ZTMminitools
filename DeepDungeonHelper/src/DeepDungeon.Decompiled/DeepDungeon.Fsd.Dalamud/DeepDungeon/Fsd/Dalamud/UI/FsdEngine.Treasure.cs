@@ -14,9 +14,15 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
-	private void DrawFarmingOptions()
-	{
-		Section(L10n.Text("埋藏的宝藏", "Accursed Hoard"));
+    private void DrawFarmingOptions() => DrawFarmingOptions(Pane.None);
+
+    private void DrawFarmingOptions(Pane pane)
+    {
+        bool all = pane == Pane.None;
+        if (all || pane == Pane.Hoard)
+        {
+            Section(L10n.Text("埋藏的宝藏", "Accursed Hoard"));
+        }
 		bool num = _ddHost?.FsdActive ?? false;
 		FarmingMode farmingMode = _configuration.Farming.Mode;
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
@@ -37,11 +43,18 @@ internal partial class FsdEngine
 			ImGui.TextDisabled(L10n.Text("组队模式按职责自动分配目标", "Party roles assign targets automatically"));
 		}
 		ImGui.BeginDisabled(ProgressionPauseLocked || num || assigned);
+        bool flag = false;
+        if (all || pane == Pane.Hoard)
+        {
 		ImGui.BeginDisabled(targeted || FarmingTargetPolicy.LocksHoard(farmingMode));
 		DrawIcon(GuideIcons.Hoard);
-		bool flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref v);
+		flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref v);
 		ImGui.EndDisabled();
 		DrawIntuition();
+        }
+        bool num4 = flag;
+        if (all || pane == Pane.Chests)
+        {
 		Section(L10n.Text("宝箱选择", "Coffers"));
 		float start = ImGui.GetCursorPosX();
 		float third = ImGui.GetContentRegionAvail().X / 3;
@@ -63,9 +76,10 @@ internal partial class FsdEngine
 		if (inline) ImGui.SameLine(start + 2 * third);
 		DrawCoffer(Metal.Bronze);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1, .69f, .47f, 1));
-		bool num4 = num3 | ImGui.Checkbox(L10n.Text("开启铜宝箱", "Open bronze"), ref v4);
+		num4 = num3 | ImGui.Checkbox(L10n.Text("开启铜宝箱", "Open bronze"), ref v4);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
+        }
 		if (num4)
 		{
 			if (!targeted) preferences.BandedEnabled = v;
@@ -76,6 +90,8 @@ internal partial class FsdEngine
 			_configuration.Save();
 			_farmingError = null;
 		}
+        if (all || pane == Pane.Chests)
+        {
 		if (farmingMode == FarmingMode.Hoard)
 		{
 			bool sweep = assigned || _configuration.Farming.FinishSelectedHoardCoffers;
@@ -109,8 +125,16 @@ internal partial class FsdEngine
 		}
 		ImGui.EndDisabled();
 		ImGui.TextWrapped(L10n.Text("仅在开箱经常卡住或失败时开启。若未遇到此问题，请保持关闭。", "Leave off unless coffer interactions often stall or fail."));
-		ImGui.EndDisabled();
-		DrawSummarySettings();
+        }
+        ImGui.EndDisabled();
+        if (!all) return;
+        DrawSummarySettings();
+        DrawTeamSetup();
+        DrawGripExchange();
+    }
+
+    private void DrawTeamSetup()
+    {
         Section(L10n.Text("固定队协作", "Fixed party"));
         bool party = _configuration.PartyMonitor;
         if (ImGui.Checkbox(L10n.Text("固定队实时状态面板", "Live fixed party panel"),ref party))
@@ -119,7 +143,6 @@ internal partial class FsdEngine
             _configuration.Save();
         }
         if (party) ImGui.TextWrapped(L10n.Text("固定队探索时独立显示。集合人数按传送点附近可见、存活且已脱战的成员估算。","Appears during party runs. Gathering counts visible, living members out of combat near the passage."));
-		DrawGripExchange();
 	}
 
 	private void DrawGripExchange()

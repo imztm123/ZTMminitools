@@ -33,7 +33,7 @@ internal sealed partial class DesktopOverlay
 	{
 		bool block = f.Theme == GuideTheme.BlockId, wild = f.Theme == GuideTheme.PaperId;
 		Palette c = block ? new(0x242921,0xC3CBC1,0xDEE2D8,0xC8CEC2,0x172019,0x394439,0x225720,0x899285,0x951A15)
-			: wild ? new(0x221A10,0xD9BF8C,0xF2E6C9,0xE4D0A5,0x231A11,0x584224,0x743814,0xAF9262,0x991E12)
+			: wild ? new(0x8B7659,0x332D28,0x201E1B,0x28231F,0xF1E9D8,0xCDC4B2,0xF8D593,0x665B4F,0xFFA68A)
 			: new(0xB8A274,0x2D3155,0x181C35,0x242844,0xFFF8E6,0xC5CBE4,0xFFDC84,0x485071,0xFF8279);
 		static uint Color(int rgb) => (uint)((rgb >> 16) | (rgb & 0xff00) | ((rgb & 255) << 16));
 		void Box(int x, int y, int width, int height, int rgb)
@@ -96,16 +96,20 @@ internal sealed partial class DesktopOverlay
 		}
 		if (f.Panel != null)
 		{
-			// Stairs and a pennant for climbs. Keep the coffer for hoard runs.
-			for (int i=0;i<3;i++)
-			{
-				int x=10+i*7, y=21-i*5;
-				Box(x,y,7,26-y,c.Outline);
-				Box(x+1,y+1,6,3,c.Accent);
-			}
-			Box(24,5,2,9,c.Accent);
-			Box(26,5,7,3,c.Accent);
-			Box(26,8,4,1,c.Accent);
+            // Draw each riser separately so the steps remain visible at 1x DPI.
+            int stone = block ? 0x47768a : 0xa0c2d2;
+            for (int i=0; i<3; i++)
+            {
+                int x=9+i*7, y=21-i*5;
+                Box(x,y,9,28-y,0x191818);
+                Box(x+1,y+1,6,26-y,stone);
+                Box(x+1,y+1,6,2,0xfff5dc);
+            }
+            Box(23,3,2,10,0x1b1514);
+            Box(25,3,9,7,0x1b1514);
+            Box(25,4,8,2,0xe65142);
+            Box(25,6,5,1,0xe65142);
+            Box(25,7,7,2,0xce382a);
 		}
 		else
 		{

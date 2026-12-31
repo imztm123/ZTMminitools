@@ -33,6 +33,17 @@ internal partial class FsdEngine
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		try
 		{
+			DrawSupplySettings();
+			DrawStrategySettings();
+			DrawFoodOptions();
+			DrawMovementOptions();
+			if (includeIntuition) DrawIntuition();
+		}
+		finally { ImGui.EndDisabled(); }
+	}
+
+	private void DrawSupplySettings()
+    {
 			if (ImGui.GetContentRegionAvail().X >= Em * (L10n.English?43:39) &&
 				ImGui.BeginTable("##potions", 2, ImGuiTableFlags.BordersInnerV))
 			{
@@ -55,13 +66,7 @@ internal partial class FsdEngine
 				DrawPotionStock();
 				DrawPotionWarnings();
 			}
-			DrawStrategySettings();
-			DrawFoodOptions();
-			DrawMovementOptions();
-			if (includeIntuition) DrawIntuition();
-		}
-		finally { ImGui.EndDisabled(); }
-	}
+    }
 
 	private void DrawBossMovementAssist()
 	{
@@ -290,7 +295,7 @@ internal partial class FsdEngine
 		{
 			ImGui.TextDisabled(L10n.Text("目前不在有效深层迷宫楼层", "Outside a deep dungeon floor"));
 		}
-		DrawIcon(GuideIcons.Speed);
+		DrawGlyph(GuideArt.Glyph.Wing, GuideIcons.Speed);
 		bool movementSpeed = movement.MovementSpeedEnabled;
 		if (ImGui.Checkbox(L10n.Text("提高移动速度", "Increase movement speed"), ref movementSpeed))
 		{

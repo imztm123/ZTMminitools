@@ -1,6 +1,14 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.5 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.6 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.6 更新
+
+- 首次開啟探索頁時提供新手引導，可切換快速設定並記住選擇。重新整理六個分頁及三套主題。地圖選項留在地圖頁，特別鳴謝收在「開源與協議」。
+- 關閉智慧魔陶器管理後可編輯自訂規則與預設。V8 可選擇分享怪物名單、藥品種類與自動使用設定，並自訂三項評分。匯入只會儲存，套用後才生效。舊預設仍可使用。
+- 新增登頂通用與普通樓層滿倉條件，支援單人及組隊登頂與速刷。傳送點尚未開啟時，魔陶器檢查單項數量，魔石、亞靈體、魔香檢查共用欄位，仍會核對個別保留量。
+- 智慧登頂在低樓層可使用滿倉的石化、弱化、緩速、攻防強化或重生。開箱時會檢查可用條件，確認消耗後再嘗試原寶箱，保留同層互斥與封印限制。
+- 改善四宮兌換聚魔柄或出副本後與入口 NPC 的互動，重新確認目標、面向及距離，限制未回應時的重試次數，保留隊伍集合與存檔檢查。
 
 ## 1.0.4.5 更新
 
@@ -60,7 +68,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.5-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.6-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -77,4 +85,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `1d379643479b0972daa6b07da016a4d1e6c1811f2aff1864ec9ac22da2c1b213`
+安裝包 SHA-256 `02445a6644bab82a066446c4641c75220d2739bda88684499dd07756f1048a1c`

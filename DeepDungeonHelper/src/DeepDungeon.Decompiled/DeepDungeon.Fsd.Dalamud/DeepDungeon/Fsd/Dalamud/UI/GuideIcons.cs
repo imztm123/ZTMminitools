@@ -47,6 +47,15 @@ internal partial class FsdEngine
         return null;
     }
 
+    private void DrawGlyph(GuideArt.Glyph glyph, uint fallback)
+    {
+        float side = ImGui.GetFrameHeight();
+        if (!GuideArt.Draw(glyph, ImGui.GetCursorScreenPos(), side))
+            PaintIcon(fallback, ImGui.GetCursorScreenPos(), side);
+        ImGui.Dummy(new Vector2(side));
+        ImGui.SameLine();
+    }
+
     private void PaintIcon(uint id,Vector2 p,float side)
     {
         var dl=ImGui.GetWindowDrawList();
@@ -175,7 +184,7 @@ internal partial class FsdEngine
     private static bool Danger(string text)
     {
         ImGui.PushStyleColor(ImGuiCol.Text,ErrorText);
-        ImGui.PushStyleColor(ImGuiCol.Button,Block ? Rgb(0xdcb2a0) : Wild ? Rgb(0xf2d0ac) : Rgb(0x462a3b));
+        ImGui.PushStyleColor(ImGuiCol.Button,Block ? Rgb(0xdcb2a0) : Wild ? Rgb(0x432821) : Rgb(0x462a3b));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered,Light?Rgb(0xffc8ad):Rgb(0x693344));
         ImGui.PushStyleColor(ImGuiCol.ButtonActive,Light?Rgb(0xe0a78b):Rgb(0x593142));
         try { return ImGui.SmallButton(text); }

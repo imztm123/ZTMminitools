@@ -155,8 +155,12 @@ internal sealed partial class FloorItemExecutor
     {
         if (!Smart) return 0;
         var p=Policy;
+        if (slot==101 && p.Climb && p.Dungeon==4 && CapacityWindow(dd,100) &&
+            ClimbCapacity.MixedIncense(CountStock(dd,101),CountStock(dd,102),CountStock(dd,103))) return 0;
         if (slot==102 && p.Dungeon==4) return p.JumpReserve(CountStock(dd,10));
         if (slot>100) return p.StoneKeep((byte)(slot-100),CountStock(dd,slot),CountStock(dd,100),CountStock(dd,103));
+        if (slot==14) return ClimbCapacity.RaisingKeep(p.Reserve(slot),p.Dungeon,p.Floor,
+            _ctx.Duty.PassageOpen || DeepDungeonHelper.IsPassageOpen(dd),CountStock(dd,14));
         if (slot!=10) return p.Reserve(slot);
         int total=p.Dungeon==2 && ClearedHoH ? 0 : CountStock(dd,100);
         int spendable=p.Dungeon switch
@@ -165,7 +169,9 @@ internal sealed partial class FloorItemExecutor
             4 => p.JumpAfterCleanse ? CountStock(dd,102) : 0,
             _ => total
         };
-        return p.SerenityReserve(total,spendable);
+        int keep=p.SerenityReserve(total,spendable);
+        if (keep==3 && p.Climb && CapacityWindow(dd,10) && ClimbCapacity.SevereDebuffs(p)) return 2;
+        return keep;
     }
 
     private unsafe bool SmartPomanderAllowed(InstanceContentDeepDungeon* dd,uint slot,int count)
@@ -271,12 +277,14 @@ internal sealed partial class FloorItemExecutor
         if (closed && (!emergencyOnly || p.Urgent || aggro>=3) && p.Dungeon==2 && !ClearedHoH && (p.Climb || p.Mode==FarmingMode.SpeedLeveling))
         {
             if (p.Effects.Ban==5 && p.Tier==3 && CanCleanse(dd) && TrySmartPom(dd,10,"smart magicite seal")) return true;
-            if (p.ClearHoH(CountStock(dd,100),aggro))
+            if (p.ClearHoH(CountStock(dd,100),aggro) ||
+                !emergencyOnly && p.Climb && p.Effects.Ban!=5 && CapacityWindow(dd,100))
             {
                 byte id=SmartItemPolicy.Magicite(dd->Magicite,p.Climb && p.Floor<90,false,IsStoneUnavailable);
                 if (id!=0 && TryConfiguredStone(dd,id,null)) return true;
             }
-            if (p.Petrify(aggro) && TrySmartPom(dd,15,"smart petrification")) return true;
+            if ((p.Petrify(aggro) || !emergencyOnly && p.Climb && CapacityWindow(dd,15)) &&
+                TrySmartPom(dd,15,"smart petrification")) return true;
         }
         if (closed && p.Dungeon==4 && TrySmartJump(dd,survey)) return true;
         if (closed && p.Effects.Ban==1 && CanCleanse(dd) && TrySmartPom(dd,10,"smart item penalty")) return true;
@@ -291,16 +299,79 @@ internal sealed partial class FloorItemExecutor
         if (p.Dungeon==4 && closed && p.Poisonfruit(aggro) && TryConfiguredStone(dd,1,survey)) return true;
         if (p.Climb && closed)
         {
-            if (p.Dungeon==3 && p.Floor==98 && TrySmartPom(dd,11,"smart lethargy")) return true;
-            if (p.CanSummonOnMobFloor(combat) && (_customUsed & ClearMask)==0)
+            if (p.Dungeon==3 && (p.Floor==98 || CapacityWindow(dd,11)) &&
+                TrySmartPom(dd,11,"smart lethargy")) return true;
+            if (p.Dungeon==2 && CapacityWindow(dd,11) && TrySmartPom(dd,11,"full capacity"))return true;
+            if ((p.CanSummonOnMobFloor(combat) || p.Dungeon==3 && CapacityWindow(dd,100)) &&
+                (_customUsed & ClearMask)==0)
             {
                 byte id=SmartCompanion(dd,false);
                 if (id!=0 && TryConfiguredStone(dd,id,null)) return true;
             }
-            if (p.Dungeon==4 && (p.TimeTight || combat) && TrySmartPom(dd,11,"smart haste")) return true;
+            if (p.Dungeon==4 && (p.TimeTight || combat || CapacityWindow(dd,11)) && TrySmartPom(dd,11,"smart haste")) return true;
+            if (p.Dungeon==4 && TryFullIncense(dd,survey)) return true;
             if (combat && p.AtRisk && TrySmartPom(dd,3,"smart steel")) return true;
             if ((combat || p.TimeTight) && TrySmartPom(dd,2,"smart strength")) return true;
+            if (CapacityWindow(dd,3) && TrySmartPom(dd,3,"full capacity"))return true;
+            if (CapacityWindow(dd,2) && TrySmartPom(dd,2,"full capacity"))return true;
         }
         return false;
     }
+
+    // Use the same order at a silver chest as in the rule editor when the
+    // player explicitly set capacity priorities. Zero leaves the old order intact.
+    internal unsafe byte PreferredFullMagicite(InstanceContentDeepDungeon* dd)
+    {
+        if (Smart || dd == null || dd->DeepDungeonId != 2 || !CapacityWindow(dd,100)) return 0;
+        byte selected = 0;
+        int best = 0;
+        foreach (byte id in dd->Magicite)
+        {
+            if (id is <1 or >4 || Rule((uint)(100+id)) is not { Trigger: ItemTrigger.AtCapacity } candidate ||
+                candidate.Priority <= best || IsStoneUnavailable(id)) continue;
+            selected = id;
+            best = candidate.Priority;
+        }
+        return selected;
+    }
+
+    private bool CapacitySpent(int slot) => slot==100 ? (_customUsed & ClearMask)!=0 :
+        (_customUsed & (1 << (slot < 16 ? slot : 16+slot-StrategyBook.StoneBase))) != 0;
+
+    private unsafe bool CapacityWindow(InstanceContentDeepDungeon* dd,int slot)
+    {
+        if (dd==null || _ctx?.Duty==null || _ctx.Duty.IsTransitioning || _ctx.Duty.StateReadFailed ||
+            _ctx.Duty.IsBossFloor || dd->DeepDungeonId!=_ctx.Duty.DungeonId || dd->Floor!=_ctx.Duty.Floor ||
+            _ctx.Duty.PassageOpen || DeepDungeonHelper.IsPassageOpen(dd))return false;
+        bool stone=slot>=StrategyBook.StoneBase;
+        return ClimbCapacity.Eligible(dd->DeepDungeonId,dd->Floor,false,CountStock(dd,stone ? 100 : slot)) &&
+            ClimbCapacity.Fresh(dd->DeepDungeonId,slot,!stone && dd->Items[slot].IsActive,
+                CapacitySpent(slot),ClearedHoH,UsedIncense);
+    }
+
+    internal bool IsCapacityRule(uint slot) => Rule(slot)?.Trigger == ItemTrigger.AtCapacity;
+
+    internal unsafe bool FullGoldAllowed(InstanceContentDeepDungeon* dd,uint slot)
+    {
+        if(dd==null || slot>=dd->Items.Length || !CapacityWindow(dd,(int)slot))return false;
+        return ClimbCapacity.FullGold(dd->DeepDungeonId,dd->Floor,slot,dd->Items[(int)slot].Count,
+            _ctx.Duty.PassageOpen,dd->Items[(int)slot].IsActive,CapacitySpent((int)slot),ClearedHoH,
+            Smart && Policy.Climb,IsCapacityRule(slot));
+    }
+
+    // Non-serenity incenses have their own safety and confirmation protocol.
+    // Always dispatch them through the normal survey checks, even at capacity.
+    internal unsafe bool TryFullIncense(InstanceContentDeepDungeon* dd, FloorSurveyController survey)
+    {
+        if (dd==null || dd->DeepDungeonId!=4 || _ctx.FarmingPlan?.Mode!=FarmingMode.DeepProgression ||
+            !CapacityWindow(dd,100) || !DeepDungeonFloorItemUsePolicy.CanUseStones(4,dd->DeepDungeonBanId))return false;
+        ReadOnlySpan<byte> candidates=[3,1,2];
+        foreach(byte id in candidates)
+        {
+            if(!Smart && Rule((uint)(100+id))?.Trigger!=ItemTrigger.AtCapacity)continue;
+            if (TryConfiguredStone(dd,id,survey))return true;
+        }
+        return false;
+    }
+
 }

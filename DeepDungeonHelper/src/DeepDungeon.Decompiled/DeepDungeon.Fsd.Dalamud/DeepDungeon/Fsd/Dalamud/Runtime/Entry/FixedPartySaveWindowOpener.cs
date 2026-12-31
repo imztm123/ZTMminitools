@@ -133,7 +133,8 @@ internal sealed partial class FixedPartySaveWindowOpener : IDisposable
 			return 0;
 		}
 		_navigation.Cancel();
-		if (!NpcInteractionGuard.TryInteract(dungeon.NpcDataId, "FixedParty save-window", out string interactStatus, out ulong interacted, memberCheck ? npc.GameObjectId : 0))
+		context.EntryView.Aim(npc.GameObjectId, dungeon.NpcDataId, dungeon.TerritoryIdOutside, Environment.TickCount64);
+        if (!NpcInteractionGuard.TryInteract(dungeon.NpcDataId, "FixedParty save-window", out string interactStatus, out ulong interacted, memberCheck ? npc.GameObjectId : 0))
 		{
 			Service.Log.Info("[FixedParty] save-window NPC interaction failed: " + interactStatus);
 		}

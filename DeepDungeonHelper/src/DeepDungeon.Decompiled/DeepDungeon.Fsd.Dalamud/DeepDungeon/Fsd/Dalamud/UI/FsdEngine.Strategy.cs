@@ -23,8 +23,8 @@ internal partial class FsdEngine
     private string _strategyNotice = "";
     private static readonly string[] AreasZh = ["全部迷宫","死者宫殿","天之御柱","正统优雷卡","朝圣交错路"];
     private static readonly string[] AreasEn = ["All areas","Palace","Heaven","Orthos","Pilgrim"];
-    private static readonly string[] RuleModesZh = ["全部模式","挖宝藏","强化／陶片","宝藏发现成就","死灵术士","速刷练级","登顶速刷","组队挖宝","组队登顶","组队练级"];
-    private static readonly string[] RuleModesEn = ["All modes","Hoard","Potsherds","Hoard achievement","Necromancer","Leveling","Summit rush","Party hoard","Party climb","Party leveling"];
+    private static readonly string[] RuleModesZh = ["全部模式","挖宝藏","强化／陶片","宝藏发现成就","死灵术士","速刷练级","登顶速刷","组队挖宝","组队登顶","组队练级","登顶通用"];
+    private static readonly string[] RuleModesEn = ["All modes","Hoard","Potsherds","Hoard achievement","Necromancer","Leveling","Summit rush","Party hoard","Party climb","Party leveling","All climbs"];
     private static readonly string[] ItemNamesZh = ["咒印解除","全景","强化攻击","强化防御","增加宝箱","减少敌人","改变敌人","解除诅咒","提高掉落","形态变化","魔法效果解除","","","感知宝藏","重生",""];
     private static readonly string[] ItemNamesEn = ["Safety","Sight","Strength","Steel","Affluence","Flight","Alteration","Purity","Fortune","Witching","Serenity","","","Intuition","Raising",""];
     // These arrays are indexed by the stored ItemTrigger value. Keep their order stable.
@@ -33,18 +33,20 @@ internal partial class FsdEngine
         "仅普通层","挖宝模式 · 仅普通层","禁止自动使用","传送门已开启",
         "禁止使用道具","楼层 · 失明","楼层 · 最大体力降低","楼层 · 伤害降低",
         "楼层 · 能力封印","楼层 · 禁止冲刺","楼层 · 禁止击退和吸引","楼层 · 禁止体力自然恢复",
-        "天宫 · 禁用魔石","U 宫 · 禁用亚灵复制体","妖宫 · 禁用魔香（杜松香）","楼层 · 妖雾弥漫","自定义组合条件"
+        "天宫 · 禁用魔石","U 宫 · 禁用亚灵复制体","妖宫 · 禁用魔香（杜松香）","楼层 · 妖雾弥漫","自定义组合条件","普通层 · 满仓时使用"
     ];
     private static readonly string[] TriggersEn = [
         "Use default timing","Boss floors only","While you are in combat","Normal floor · 3+ enemies on you",
         "Normal floors only","Hoard · normal floors only","Never use automatically","Passage is open",
         "Floor · item penalty","Floor · blindness","Floor · lower max HP","Floor · reduced damage dealt",
         "Floor · ability penalty","Floor · no sprint","Floor · no knockback or draw-in","Floor · no natural HP regen",
-        "HoH · no magicite","EO · no demiclones","PT · no incense","Floor · gloom","Custom combination"
+        "HoH · no magicite","EO · no demiclones","PT · no incense","Floor · gloom","Custom combination","Normal floor · inventory full"
     ];
 
     internal static string RuleTriggerHint(ItemTrigger trigger) => trigger switch
     {
+        ItemTrigger.AtCapacity => L10n.Text("仅在普通层、传送点未开时。魔陶器本身有 3 个，或魔石、亚灵体、魔香共享槽共 3 个。仍遵守单品保留量和互斥组。可用于攻防、重生、弱化、石化、缓速、大漩涡、加速及三类共享道具。",
+            "Before the passage opens on normal floors, use a pomander at 3 or a special item when all three shared slots are filled. Individual reserves and groups still apply."),
         ItemTrigger.Combination => L10n.Text("选择同一普通层的多个效果。排除项优先，只跳过命中排除条件的这条规则。",
             "Match several effects on a normal floor. An exclusion skips this rule only."),
         ItemTrigger.Default => L10n.Text("沿用插件原来的使用时机，只额外限制保留数量。提高优先级不会让它提前使用。",
@@ -92,6 +94,8 @@ internal partial class FsdEngine
 
     internal static string RuleConflict(ItemTrigger trigger, int area, int mode, int slot)
     {
+        if (trigger == ItemTrigger.AtCapacity && !StrategyBook.CapacitySupported(area,slot))
+            return L10n.Text("这件道具不支持满仓触发。专属道具请先指定地宫。","This item cannot trigger at capacity. Choose its dungeon first.");
         if (trigger == ItemTrigger.PassageOpen && slot is 0 or 1 or 10)
             return L10n.Text("此道具在开门后禁用，选这个条件不会自动使用。","This item is blocked after the passage opens, so this rule will not fire.");
         if (trigger == ItemTrigger.Hoard && mode is not (0 or 1 or 7))
@@ -225,12 +229,12 @@ internal partial class FsdEngine
             _focusGroup=null;
         }
         bool found=Highlight(caption);
-        if (found) ImGui.PushStyleColor(ImGuiCol.Header,Block ? Rgb(0xa2bf8d) : Wild ? Rgb(0xe4c282) : Rgb(0x704f2b));
+        if (found) ImGui.PushStyleColor(ImGuiCol.Header,Block ? Rgb(0xa2bf8d) : Wild ? Rgb(0x594333) : Rgb(0x704f2b));
         try { return ImGui.CollapsingHeader(caption); }
         finally { if (found) ImGui.PopStyleColor(); }
     }
 
-    private void DrawStrategySettings()
+    private void DrawStrategySettings(bool overviewOnly=false)
     {
         var book = _configuration.Strategies;
         Section(L10n.Text("探索策略", "Run strategy"));
@@ -238,11 +242,12 @@ internal partial class FsdEngine
         if (ImGui.Checkbox(L10n.Text("智能魔陶器管理","Smart pomanders"),ref smart))
         {
             book.Smart = smart;
+            _strategyNotice = "";
             _configuration.Save();
         }
         InlineIfFits(Em*11);
         ImGui.TextColored(Gold, smart ? L10n.Text("自动决策","Automatic") : L10n.Text($"自定义 · {book.Rules.Count} 条",$"Custom · {book.Rules.Count} rules"));
-        ImGui.TextWrapped(L10n.Text("默认预设已有不错的成功率，但未必适合每种打法。推荐按自己的喜好调整，也可以在「预设管理与分享」中选用内置趣味预设。",
+        if (!smart) ImGui.TextWrapped(L10n.Text("默认预设已有不错的成功率，但未必适合每种打法。推荐按自己的喜好调整，也可以在「预设管理与分享」中选用内置趣味预设。",
             "Default settings work well for many runs. Tune them to your playstyle or try the built-in styles in Manage and share presets."));
         if (smart)
         {
@@ -256,7 +261,8 @@ internal partial class FsdEngine
         }
         if (ImGui.CollapsingHeader(L10n.Text("最近道具决策##ddhItemLog","Recent item decisions##ddhItemLog")))
             DrawItemDecisions();
-        if (StrategyHeader("预设管理与分享","Manage and share presets")) DrawPresets(book);
+        if (overviewOnly) return;
+        if (!smart && StrategyHeader("预设管理与分享","Manage and share presets")) DrawPresets(book);
         if (_strategyNotice.Length != 0) ImGui.TextWrapped(_strategyNotice);
         if (!smart && StrategyHeader("魔陶器与专属道具规则","Pomander and special item rules")) DrawRules(book);
         if (smart && Highlight(L10n.Text("魔陶器与专属道具规则","Pomander and special item rules")))
@@ -266,6 +272,12 @@ internal partial class FsdEngine
         }
         if (StrategyHeader("怪物名单","Enemy lists"))
         {
+            DrawMonsterLists(book);
+        }
+    }
+
+    private void DrawMonsterLists(StrategyBook book)
+    {
             ImGui.TextWrapped(L10n.Text("填完整怪名或名称 ID，逗号分隔。黑名单优先，其次白名单，再按内置避战。白名单解除避战，不强制优先攻击。","Exact names or name IDs, comma-separated. Avoid overrides Allow, then built-in rules. Allow only removes avoidance."));
             ImGui.TextWrapped(L10n.Text("已交战的怪照常处理。传送开启后不为过层拉怪。未开门且巡房用尽后先找非黑名单怪，确无选择才打最近的避战怪。","Defend against engaged foes. No quota pulls after passage opens. When search is exhausted, try allowed enemies first, then the nearest avoided foe."));
             string allow = book.Allow, avoid = book.Avoid;
@@ -280,7 +292,6 @@ internal partial class FsdEngine
             ImGui.SameLine(labelEnd);
             ImGui.SetNextItemWidth(-1);
             if (ImGui.InputText("##avoidList",ref avoid,1600)) { book.Avoid = avoid; _configuration.Save(); }
-        }
     }
 
     internal static string ItemUseDetail(string reason) => reason switch
@@ -301,7 +312,8 @@ internal partial class FsdEngine
         "smart purity" or "auto purity" or "combat purity during chest relief" => L10n.Text("解除诅咒","Remove Pox"),
         "EO storms (3+ aggroed mobs)" => L10n.Text("至少 3 只仇恨怪","At least three enemies engaged"),
         "custom strategy" => L10n.Text("命中自定义规则","Custom rule matched"),
-        _ when reason.Contains("overcap") => L10n.Text("宝箱溢出，腾出库存","Make space for coffer loot"),
+        _ when reason.Contains("capacity") => L10n.Text("库存已满，使用一份腾位","Inventory full · use one spare"),
+            _ when reason.Contains("overcap") => L10n.Text("宝箱溢出，腾出库存","Make space for coffer loot"),
         _ when reason.Contains("boss") => L10n.Text("首领战准备或补给","Boss preparation or refresh"),
         _ when reason.Contains("intuition") => L10n.Text("检查本层宝藏","Check for a hoard"),
         _ => L10n.Text("按当前探索模式使用","Mode-based use")
@@ -416,6 +428,24 @@ internal partial class FsdEngine
         }
     }
 
+    private string _filterRules = "", _filterPreview = "";
+
+    internal static bool GuideRuleMatches(ItemRule rule,string query,string[] areas,string[] triggers)
+    {
+        if (string.IsNullOrWhiteSpace(query))return true;
+        if(int.TryParse(query,out int floor))return floor>=rule.First && floor<=rule.Last;
+        return areas[rule.Dungeon].Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            ModeLabels[rule.Mode].Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            triggers[(int)rule.Trigger].Contains(query,StringComparison.OrdinalIgnoreCase) ||
+            RuleItemLabel(rule.Dungeon,rule.Slot,L10n.English).Contains(query,StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void FilterRules(string id,ref string value)
+    {
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint(id,L10n.Text("按道具、地宫、模式、使用条件或楼层号筛选","Filter by item, area, mode, trigger or floor"),ref value,80);
+    }
+
     private void DrawRules(StrategyBook book)
     {
         var conditions = L10n.Labels(TriggersZh, TriggersEn);
@@ -492,6 +522,9 @@ internal partial class FsdEngine
                 }
             } finally { ImGui.EndTable(); }
         }
+        if(_ruleMode==StrategyBook.AllClimbs)
+            WrapColor(MutedText,L10n.Text("登顶通用覆盖死灵术士、登顶速刷及两种组队登顶。指定单一模式的同地宫规则优先。",
+                "All climbs covers solo and party climbs and rushes. A specific mode in this dungeon takes precedence."));
         var trigger = (ItemTrigger)_trigger;
         ImGui.TextWrapped(RuleTriggerHint(trigger));
         var combination = trigger == ItemTrigger.Combination ? DrawCombination() : null;
@@ -511,7 +544,8 @@ internal partial class FsdEngine
                     {
                         ImGui.TableNextColumn();
                         ImGui.TextWrapped(L10n.Text("附加最低仇恨怪数","Min. enemies on you"));
-                        Number("##stormAggro",ref _stormMinimum,0,32);
+                        if(trigger==ItemTrigger.AtCapacity) _stormMinimum=Math.Max(1,_stormMinimum);
+                        Number("##stormAggro",ref _stormMinimum,trigger==ItemTrigger.AtCapacity?1:0,32);
                         ImGui.TableNextColumn();
                         ImGui.TextWrapped(L10n.Text("使用间隔（秒）","Interval (seconds)"));
                         Number("##stormInterval",ref _stormInterval,0,3600);
@@ -593,10 +627,14 @@ internal partial class FsdEngine
         ImGui.Spacing();
         string heading=L10n.Text($"已设规则 · {book.Rules.Count}","Saved rules · "+book.Rules.Count);
         if (!ImGui.TreeNodeEx(heading+"###ddhConfiguredRules",ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.DefaultOpen)) return;
+        FilterRules("##filterRules",ref _filterRules);
+        var query = _filterRules.Trim();
+        int shown=0;
         for (int i=0;i<book.Rules.Count;i++)
         {
             var r = book.Rules[i];
-            if (!StrategyBook.Valid(r) || r.Dungeon >= areas.Length) continue;
+            if (!StrategyBook.Valid(r) || r.Dungeon >= areas.Length || !GuideRuleMatches(r,query,areas,conditions)) continue;
+            shown++;
             DrawRuleSummary(r,areas,conditions);
             if (ImGui.SmallButton(L10n.Text("载入编辑","Edit")+"##load"+i)) { _pendingRemoval=null; LoadRule(r); }
             ImGui.SameLine();
@@ -618,6 +656,7 @@ internal partial class FsdEngine
                 break;
             }
         }
+        if(shown==0)WrapColor(MutedText,L10n.Text("没有匹配规则，请清空筛选。","No matching rules. Clear the filter."));
     }
 
     private static void DrawRuleSummary(ItemRule r, string[] areas, string[] conditions)

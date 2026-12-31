@@ -412,4 +412,60 @@ public sealed class EntranceNavigationTests
         retry.Finish();
         Assert.False(retry.Begin(11,8000,5,true));
     }
+
+    [Theory]
+    [InlineData(1u, false)]
+    [InlineData(2u, false)]
+    [InlineData(3u, false)]
+    [InlineData(4u, false)]
+    [InlineData(1u, true)]
+    public void Close_range_recovery_must_actually_reposition(uint area, bool front)
+    {
+        Assert.True(EntranceRoute.TryGet(area, out var route));
+        var npc = route.Origin;
+        var goal = route.ApproachPoint(npc, route.Facing);
+        var pos = front ? goal : 2 * npc - goal;
+        var retry = new EntranceNpcRetry();
+        for (int i = 0; i < 3; i++) retry.Sent(42, 1000*i);
+        Assert.True(retry.Begin(42, 3000, Vector3.Distance(npc, pos), true));
+        Assert.Null(retry.Advance(_time=3000, 42, pos, npc, route.Facing, route, _nav, true));
+        Assert.Equal(1, _primary.Starts);
+        Assert.Equal(0, _direct.Starts);
+        Assert.False(_primary.Flew);
+        Assert.True(Vector3.Distance(_primary.Goal, pos) > 1);
+        Assert.True(EntranceRoute.Near(npc, _primary.Goal));
+        Assert.Equal("repositioned", retry.Advance(3900, 42, _primary.Goal, npc, route.Facing, route, _nav, true));
+        _nav.Cancel();
+        retry.Finish();
+        Assert.Equal(3, retry.TotalAttempts);
+        Assert.Equal(0, retry.Attempts);
+    }
+
+
+    [Theory]
+    [InlineData(1u, 2.6760628f, 1.8561207f)]
+    [InlineData(2u, 2.6760628f, 1.90f)]
+    public void Return_from_grip_does_not_stop_after_a_small_nudge(uint area,float before,float after)
+    {
+        Assert.True(EntranceRoute.TryGet(area,out var route));
+        var target=route.Origin;
+        var unit=Vector3.Normalize(route.ApproachPoint(target,route.Facing)-target);
+        var retry=new EntranceNpcRetry();
+        for(int i=0;i<3;i++)retry.Sent(123,1000*i);
+        Assert.True(retry.Begin(123,3000,before,true));
+        string? Step(long t,float dist)=>retry.Advance(_time=t,123,target+unit*dist,target,route.Facing,route,_nav,true);
+        Assert.Null(Step(3000,before));
+        Assert.True(Vector3.Distance(_primary.Goal,route.ApproachPoint(target,route.Facing))<.05f);
+        Assert.Null(Step(3100,2.54f));
+        Assert.Equal("repositioned",Step(3350,after));
+        Assert.Equal(1,_primary.Starts);
+        Assert.Equal(0,_direct.Starts);
+        Assert.False(_primary.Flew);
+        _nav.Cancel();
+        retry.Finish();
+        retry.ClearAttempts();
+        Assert.False(retry.Walking);
+        Assert.Equal(0,retry.TotalAttempts);
+    }
+
 }

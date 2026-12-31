@@ -736,11 +736,13 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 
 	public void ClearHiddenRemoteDraft() => _module.ClearHiddenRemoteDraft();
 
-	public void DrawGuide(Action<Action<uint>> drawHeight)
-	{
-		ThrowIfDisposed();
-		_module.DrawGuide(drawHeight);
-	}
+	public void DrawGuide(Action<Action<uint>> drawHeight) => DrawGuide(drawHeight, null);
+
+    public void DrawGuide(Action<Action<uint>> drawHeight, Action? drawPrivacy)
+    {
+        ThrowIfDisposed();
+        _module.DrawGuide(drawHeight, drawPrivacy);
+    }
 
 	public void DrawMiniStatus(Action expandToMain)
 	{

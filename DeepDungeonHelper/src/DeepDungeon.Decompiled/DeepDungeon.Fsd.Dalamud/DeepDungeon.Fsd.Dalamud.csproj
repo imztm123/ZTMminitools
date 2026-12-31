@@ -16,6 +16,10 @@
     <RootNamespace />
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Resources/Guide/Banners.png" LogicalName="DDH.Guide.Banners.png" />
+    <EmbeddedResource Include="Resources/Guide/Icons.png" LogicalName="DDH.Guide.Icons.png" />
+  </ItemGroup>
+  <ItemGroup>
     <None Remove="Fsd.FloorMaps.1-1-561-0.map.gz" />
     <None Remove="Fsd.FloorMaps.1-1-561-1.map.gz" />
     <None Remove="Fsd.FloorMaps.1-10-597-0.map.gz" />

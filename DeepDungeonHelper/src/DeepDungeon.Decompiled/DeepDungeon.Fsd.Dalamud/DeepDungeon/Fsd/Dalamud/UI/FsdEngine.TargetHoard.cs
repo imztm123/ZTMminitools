@@ -50,12 +50,35 @@ internal partial class FsdEngine
         int index=-1;
         var selected=farming.SelectedSack();
         for (int i=0;i<bands.Count;i++) if (selected==bands[i]) index=i;
-        DrawField(L10n.Text("目标宝藏","Target sack"),GuideIcons.Pack);
-        if (ImGui.Combo("##ddhHoardSack",ref index,_sackLabels,_sackLabels.Length) && (uint)index<bands.Count)
+        ImGui.TextColored(Gold,L10n.Text("目标宝藏","Target sack"));
+        float e=Em,gap=ImGui.GetStyle().ItemSpacing.X,w=ImGui.GetContentRegionAvail().X;
+        float need=e*8;
+        foreach(var b in bands)need=Math.Max(need,TextW(L10n.Text(b.Zh,b.En))+e*3.55f);
+        int cols=w>=need*bands.Count+(bands.Count-1)*gap ? bands.Count : w>=2*need+gap?2:1;
+        float cw=MathF.Floor((w-(cols-1)*gap)/cols);
+        for(int i=0;i<bands.Count;i++)
         {
-            selected=bands[index];
-            (farming.TargetSacks??=new())[farming.DungeonId]=selected.Item;
-            _configuration.Save();
+            if(i%cols!=0)ImGui.SameLine();
+            var option=bands[i];
+            var p=ImGui.GetCursorScreenPos();
+            var size=new System.Numerics.Vector2(cw,e*3.25f);
+            bool click=ImGui.InvisibleButton("##targetSack"+i,size);
+            if(click && i!=index)
+            {
+                index=i;
+                selected=option;
+                (farming.TargetSacks??=new())[farming.DungeonId]=option.Item;
+                _configuration.Save();
+            }
+            PanelSurface(p,p+size,i==index,ImGui.IsItemHovered());
+            var at=p+new System.Numerics.Vector2(.3f,.57f)*e;
+            if(GuideArt.Sack(option.Item) is not { } glyph || !GuideArt.Draw(glyph,at,2.1f*e))
+                PaintIcon(GuideIcons.Hoard,at,2*e);
+            CardText(p+new System.Numerics.Vector2(2.63f,.43f)*e,L10n.Text(option.Zh,option.En),
+                i==index?Gold:Ivory,cw-2.82f*e);
+            LabelAt(p+new System.Numerics.Vector2(2.63f,1.76f)*e,
+                L10n.Text($"{option.First}–{option.Last} 层",$"F{option.First}–{option.Last}"),MutedText);
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip(_sackLabels[i]);
         }
         if (selected==null)
         {
@@ -63,7 +86,7 @@ internal partial class FsdEngine
             return true;
         }
         int start=selected.FirstEntry;
-        string fast=start<selected.First ? L10n.Text($"{start}–{selected.First-1} 层速刷 → ",$"Rush F{start}–{selected.First-1} → ") : "";
+        string fast=start<selected.First ? L10n.Text($"{start}–{selected.First-1} 层速刷 > ",$"Rush F{start}–{selected.First-1} > ") : "";
         WrapColor(SuccessText,L10n.Text($"预计路线　{fast}{Math.Max(start,selected.First)}–{selected.Last} 层挖宝",
             $"Plan   {fast}Hunt F{Math.Max(start,selected.First)}–{selected.Last}"));
         WrapColor(MutedText,L10n.Text("自动选择目标范围内或之前的最高可用入口。每 10 层原档接续，目标层段结束后重置本轮新档。",
@@ -93,8 +116,8 @@ internal partial class FsdEngine
             _configuration.Save();
         }
         WrapColor(MutedText,count
-            ? L10n.Text("只累计本次出本实收，不计原库存。组队按每人实收核对，不相加。达标后不再进本，未到层段末尾时留档。",
-                "Only new sacks count. Party totals must agree and are never summed. Stop after the set and keep an unfinished route’s save.")
+            ? L10n.Text("每组出本核对新增实收，不计原库存，可能超过目标。组队按每人实收核对，不相加。达标后不再进本，未到层段末尾时留档。",
+                "Only new sacks count. Checking after a set can exceed the target. Party totals must agree and are never summed. Stop after the set and keep an unfinished route’s save.")
             : L10n.Text("从入口到目标层段结束计 1 轮。","One route runs from the chosen entrance to the end of the tier."));
     }
 

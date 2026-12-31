@@ -397,9 +397,21 @@ internal sealed class EntranceTravel : IDisposable
                     return Wait(ctx,step,L10n.Text("确认入口位置","Checking arrival"));
                 case EntranceStep.Gather:
                     string count=$"{_scan.Nearby?.ToString() ?? "–"}/{_expected}";
-                    return Wait(ctx,step,L10n.Text("入口集合 ","Gathering ")+count,
-                        _scan.Complete ? L10n.Text("确认全员到场 ","Checking arrival ")+count :
-                        L10n.Text("等待队员到达入口 ","Waiting at entrance ")+count);
+                    string detail = _scan.Complete ? L10n.Text("确认全员到场 ","Checking arrival ")+count :
+                        L10n.Text("等待队员到达入口 ","Waiting at entrance ")+count;
+                    if (_scan.MissingSlot > 0)
+                    {
+                        string why = _scan.Reason switch
+                        {
+                            "zone" => L10n.Text("不在同一地图","different zone"),
+                            "height" or "distance" => L10n.Text("请靠近入口","move closer to the entrance"),
+                            "dead" => L10n.Text("等待复活","waiting for revival"),
+                            "job" or "job-loading" => L10n.Text("请确认职业","check job"),
+                            _ => L10n.Text("等待加载，请核对分区","loading, check instance")
+                        };
+                        detail += L10n.Text($" · 队伍第 {_scan.MissingSlot} 位 · {why}",$" · Party slot {_scan.MissingSlot} · {why}");
+                    }
+                    return Wait(ctx,step,L10n.Text("入口集合 ","Gathering ")+count,detail);
                 case EntranceStep.Manual:
                     return Wait(ctx,step,L10n.Text("请靠近入口 NPC","Move to the NPC"));
                 case EntranceStep.Failed:
@@ -431,10 +443,13 @@ internal sealed class EntranceTravel : IDisposable
             return true;
         }
         var provider=_path.LastProvider;
+        var goal=_path.Target;
+        int attempts=NpcRetry.TotalAttempts;
         Release();
         NpcRetry.Finish();
         ctx.RecordDiagnostic?.Invoke("entrance-interaction",new {
-            area=_route.Area,stage="walk-end",reason,distance,provider
+            area=_route.Area,stage="walk-end",reason,distance,provider,attempts,
+            goalX=goal?.X,goalY=goal?.Y,goalZ=goal?.Z
         });
         return false;
     }

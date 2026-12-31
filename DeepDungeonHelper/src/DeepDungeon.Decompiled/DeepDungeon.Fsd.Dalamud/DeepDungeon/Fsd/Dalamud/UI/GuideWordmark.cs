@@ -1811,4 +1811,54 @@ internal static class GuideWordmark
 		}
 		ImGui.Dummy(new Vector2(available, 21 * scale));
 	}
+
+    internal static void Title(Vector2 corner,float available,float h)
+    {
+        var dl=ImGui.GetWindowDrawList();
+        if (GuideTheme.Block)
+        {
+            var tiles=GuideBlock.TitleTiles;
+            float u=Math.Min(available*.56f/235f,h*.53f/28);
+            var originB=corner+new Vector2(available/2-180*u,h*.107f-10*u);
+            foreach(ulong tile in tiles)
+            {
+                int x=(int)(tile & 511), w=(int)((tile>>9)&511);
+                int y=(int)((tile>>18)&63), hh=(int)((tile>>24)&63);
+                var color=(uint)(tile>>32);
+                if(x<63||x>297||y<10||y+hh>39||color==0xff372610||color==0xff27180b)continue;
+                dl.AddRectFilled(Vector2.Round(originB+new Vector2(x*u,y*u)),Vector2.Round(originB+new Vector2((x+w)*u,(y+hh)*u)),color);
+            }
+            return;
+        }
+        float scale=Math.Min(available*.52f/Width,h*.60f/21);
+        var origin=corner+new Vector2((available-Width*scale)/2,(h*.69f-21*scale)/2);
+        if (GuideTheme.Wild)
+        {
+            // The scratch lettering is tall. Scale the horizontal pen separately
+            // to match the other two themes while keeping the subtitle clear.
+            var pen=new Vector2(GuideArt.TitleWidth(available)/422f,h*.512f/76);
+            var title=corner+new Vector2((available-422*pen.X)/2,(h*.764f-71*pen.Y)/2);
+            for (int pass = 0; pass < 2; pass++)
+			{
+				Vector2 offset = title;
+				uint ink = pass == 0 ? 0xff0b0e10u : 0xffffffffu;
+				Vector2 Point(int j) => offset + new Vector2(Lettering[j], Lettering[j+1]) * pen;
+				for (int i = 0; i < Lettering.Length; i += 6)
+				{
+					var a = Point(i);
+					var b = Point(i+2);
+					var c = Point(i+4);
+					if ((b.X-a.X)*(c.Y-a.Y) < (c.X-a.X)*(b.Y-a.Y)) (b,c) = (c,b);
+					dl.AddTriangleFilled(a,b,c,ink);
+					dl.AddTriangle(a,b,c,ink,pass == 0 ? 4.3f * pen.Y : .65f);
+				}
+			}
+			return;
+		}
+		foreach (var s in Strips)
+		{
+			var p = origin + new Vector2(s.X, s.Y) * scale;
+			dl.AddRectFilled(p, p + new Vector2(s.Length, 1) * scale, s.Color);
+		}
+	}
 }

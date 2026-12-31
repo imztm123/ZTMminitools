@@ -1775,7 +1775,10 @@ internal partial class FsdEngine : IDisposable
 		long hostStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		_ddHost?.Update(framework);
 		_lastHostUpdateTicks = System.Diagnostics.Stopwatch.GetTimestamp() - hostStartTicks;
-		_camera.Update(_ddHost?.FsdActive ?? false, _ddHost?.FloorController.CameraChestPosition, DateTime.UtcNow, _ddHost?.FloorController.BossRequestsNorthCamera ?? false);
+		var focus = _ddHost?.FsdActive == true && _ddHost.Context is { } cameraContext
+            ? cameraContext.EntryView.Current(cameraContext) : null;
+        _camera.Update(_ddHost?.FsdActive ?? false, focus ?? _ddHost?.FloorController.CameraChestPosition,
+            DateTime.UtcNow, _ddHost?.FloorController.BossRequestsNorthCamera ?? false);
 		UpdateCompanionControls(afterHost:true);
 		if (_detailedMapCatalogManager.ActiveRunSnapshot != null)
 		{

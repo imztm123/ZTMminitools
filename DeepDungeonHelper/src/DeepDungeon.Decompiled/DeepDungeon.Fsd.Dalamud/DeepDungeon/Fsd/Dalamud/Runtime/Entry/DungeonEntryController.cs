@@ -183,13 +183,14 @@ internal sealed class DungeonEntryController : IDisposable
         }
         bool retryEligible = EntranceNpcRetry.Eligible(entryUiObservation.Kind, entryUiObservation.QueuePending,
             _verifyOnly, _bound.HasValue, _expectList || _saveSelectionSent, _response.Started);
-        if (!retryEligible && context.Entrance.NpcRetry.Attempts > 0)
+        if (!retryEligible && context.Entrance.NpcRetry.Npc != 0)
         {
             context.RecordDiagnostic?.Invoke("entrance-interaction", new {
                 area = _dungeon.DutyDungeonId, floor = SourceFloor, stage = "ui-observed",
                 ui = entryUiObservation.Kind.ToString(), queued = entryUiObservation.QueuePending,
-                attempts = context.Entrance.NpcRetry.Attempts
+                attempts = context.Entrance.NpcRetry.TotalAttempts
             });
+            context.EntryView.Clear();
             context.Entrance.NpcRetry.ClearAttempts();
         }
         if (RequireProof)
@@ -621,31 +622,82 @@ internal sealed class DungeonEntryController : IDisposable
 		_navigation?.Cancel();
 		if (!_dispatch.CanDispatch(now)) return;
 		float distance = NpcInteractionGuard.InteractionRange.Distance(localPlayer.Position, gameObject.Position);
-        bool canWalk = retryEligible && entrance.CanWalkCloser && _context.Configuration.AutoTravelToEntrance;
-        if (retry.Begin(gameObject.GameObjectId, now, distance, canWalk))
+        if (!retryEligible)
         {
-            TraceNpc(now, "walk-start", distance, false, retry.Attempts);
+            // Verification and transactions use their original single-dispatch path.
+            if (_verifyOnly)
+                _context.EntryView.Aim(gameObject.GameObjectId, _dungeon.NpcDataId, _dungeon.TerritoryIdOutside, now);
+            bool ok = NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, "PT entry", out string message,
+                out _, gameObject.GameObjectId);
+            _dispatch.RecordDispatch(now);
+            if (ok) _lastNativeRequestAt = now;
+            TraceNpc(now, "interact", distance, ok, 0);
+            SetStatus(message);
             return;
         }
-        bool flag = NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, "PT entry", out string status,
-            out ulong interacted, gameObject.GameObjectId);
-		_dispatch.RecordDispatch(now);
-		if (flag)
-		{
-			_lastNativeRequestAt = now;
-            if (canWalk) retry.Sent(interacted, now);
-		}
-        TraceNpc(now, "interact", distance, flag, retry.Attempts);
-		SetStatus(status);
-	}
 
-	private void TraceNpc(long now, string stage, float? distance, bool sent, int attempts)
+        var ctx = _context;
+        if (ctx.Token.IsCancellationRequested || ctx.StatusIsError || ctx.Duty.IsInDuty ||
+            ctx.Duty.StateReadFailed || localPlayer.IsDead || EntranceTravel.BlockReason() != null ||
+            EntryUiReader.HasWindowOrQueue()) return;
+        if (!EntranceRoute.TryGet(_dungeon.DutyDungeonId, out var route) ||
+            Service.ClientState.TerritoryType != route.Zone || !route.MatchesNpc(gameObject.BaseId, gameObject.Position) ||
+            !EntranceRoute.AtInteractionDistance(localPlayer.Position, gameObject.Position))
+        {
+            TraceNpc(now, "invalid-entry-position", distance, false, retry.TotalAttempts);
+            SetStatus(L10n.Text("等待确认入口 NPC 位置","Checking the entrance NPC position"));
+            return;
+        }
+
+        ulong actor = gameObject.GameObjectId;
+        bool selected = NpcInteractionGuard.Selected(gameObject);
+        uint? previous = Service.TargetManager.Target?.BaseId;
+        float? angle = EntranceNpcRetry.Angle(localPlayer.Position, gameObject.Position, localPlayer.Rotation);
+        bool canWalk = entrance.CanWalkCloser && ctx.Configuration.AutoTravelToEntrance &&
+            ctx.FarmingPlan?.TeamMember != true && !Service.Condition[ConditionFlag.Mounted] &&
+            !Service.Condition[ConditionFlag.InFlight];
+        var visible = NpcViewTarget.OnScreen(gameObject.Position);
+        var step = retry.Next(actor, now, distance, selected, angle, canWalk, visible);
+        switch (step)
+        {
+            case EntranceContact.Wait: return;
+            case EntranceContact.Align:
+                ctx.EntryView.Aim(actor, gameObject.BaseId, route.Zone, now);
+                bool turned = NpcInteractionGuard.PrepareEntrance(gameObject, angle is > 40);
+                TraceNpc(now, "orient", distance, false, retry.TotalAttempts, previous, angle, turned, onScreen: visible);
+                SetStatus(L10n.Text("正在选中并面向入口 NPC","Facing the entrance NPC"));
+                return;
+            case EntranceContact.Walk:
+                TraceNpc(now, "walk-start", distance, false, retry.TotalAttempts, previous, angle);
+                return;
+            case EntranceContact.Exhausted:
+                TraceNpc(now, "unanswered", distance, false, retry.TotalAttempts, previous, angle);
+                StopUncertain(L10n.Text("入口 NPC 多次未响应。已停止交互并保留存档，请移至 NPC 正面后重试。",
+                    "No response from the entrance NPC. Save preserved. Move in front of the NPC and retry."));
+                return;
+        }
+
+        string status = L10n.Text("等待选中入口 NPC","Waiting for the entrance NPC to be selected");
+        ulong? nativeResult = null;
+        bool sent = step == EntranceContact.Interact &&
+            NpcInteractionGuard.TryEnter(_dungeon.NpcDataId, actor, out status, out nativeResult);
+        _dispatch.RecordDispatch(now);
+        if (sent) _lastNativeRequestAt = now;
+        retry.Sent(actor, now);
+        TraceNpc(now, sent ? "interact" : "selection-missed", distance, sent, retry.TotalAttempts,
+            previous, angle, null, nativeResult, visible);
+        SetStatus(status);
+    }
+
+	private void TraceNpc(long now, string stage, float? distance, bool sent, int attempts,
+        uint? selectedBaseId = null, float? angle = null, bool? autoFace = null, ulong? nativeResult = null, bool? onScreen = null)
     {
-        if (now < _nextNpcTrace && stage != "walk-start" && !(sent && attempts == 2)) return;
+        if (now < _nextNpcTrace && selectedBaseId == null && !angle.HasValue && stage is not ("walk-start" or "unanswered")) return;
         if (distance is { } meters && !float.IsFinite(meters)) distance = null;
         _nextNpcTrace = now + 5000;
         _context?.RecordDiagnostic?.Invoke("entrance-interaction", new {
             area = _dungeon.DutyDungeonId, floor = SourceFloor, stage, distance, sent, attempts,
+            expectedBaseId = _dungeon.NpcDataId, selectedBaseId, facingErrorDegrees = angle, autoFace, nativeResult, onScreen,
             arrival = NpcInteractionGuard.InteractionRange.StoppingRadius,
             interaction = NpcInteractionGuard.MaxInteractDistance
         });
