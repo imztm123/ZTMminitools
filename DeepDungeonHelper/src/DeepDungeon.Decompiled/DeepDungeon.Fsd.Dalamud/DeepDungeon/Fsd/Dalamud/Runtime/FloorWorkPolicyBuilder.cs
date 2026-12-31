@@ -13,6 +13,9 @@ internal static class FloorWorkPolicyBuilder
 	{
 		if (plan?.IsTeam == true)
 		{
+			if (plan.Target!=null && plan.Mode==FarmingMode.SpeedLeveling)
+                return new(false,false,false,!plan.TeamMember && options.OpenGold,
+                    !plan.TeamMember && options.OpenSilver,!plan.TeamMember && options.OpenBronze,false);
 			if (plan.Mode == FarmingMode.Hoard)
 				return plan.TeamMember
 					? new(false, false, true, true, true, true, false, plan.MemberIndex, plan.MemberCount)

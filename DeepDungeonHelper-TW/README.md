@@ -1,6 +1,13 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.3 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.4 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.4 更新
+
+- 新增「定向挖寶」。在「探索 → 挖寶藏 / 組隊挖寶 → 挖寶方式」選擇，支援四宮 13 種一般寶藏。原有設定預設沿用固定層段，迷宮須已開放。
+- 自動選擇能取得目標寶藏的最高可用入口。前段按速刷練級策略推進，抵達目標層段後自動切換挖寶策略。每 10 層沿用原存檔，刷完目標層段才重置本輪新建的存檔。
+- 可指定完整輪數、無限循環或按本次實收數量停止。每組出本後核對指定寶藏的庫存增加量，原有庫存不計入。提前達標保留未完成層段的存檔。支援本組結束後暫停，本次外掛卸載前可繼續。
+- 固定隊由隊長設定目標與停止條件，隊員選擇組隊定向挖寶並跟隨。全員須更新並各留一個空槽。分別核對每人實收，不加總全隊。無法確認隊伍、存檔或獎勵時停止並保留存檔。
 
 ## 1.0.4.3 更新
 
@@ -47,7 +54,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.3-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.4-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -64,4 +71,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `bb2567df76ef4f2dc0cb428ecd4a446ffd0fca38f42c8b5c8717497e5235ce8e`
+安裝包 SHA-256 `d0bf47ba0d44833d8a382a934575bb03690a8157ff62dc7b185c397c112e9305`

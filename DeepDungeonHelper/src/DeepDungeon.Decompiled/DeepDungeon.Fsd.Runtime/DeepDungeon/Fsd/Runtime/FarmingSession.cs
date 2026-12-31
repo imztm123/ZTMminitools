@@ -9,7 +9,52 @@ namespace DeepDungeon.Fsd.Runtime;
 
 internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 {
-	public FarmingPlan Plan { get; } = plan;
+	public FarmingPlan Plan { get; private set; } = plan;
+    internal int SacksReceived { get; private set; }
+    internal int DirectedSets { get; private set; }
+    internal int DirectedRounds { get; private set; }
+    internal bool ReachedSacks => Plan.Target is { Quantity: >0 } t && SacksReceived>=t.Quantity;
+    internal bool PlanConfirmed { get; private set; } = !plan.TeamMember;
+    internal (ulong Actor,uint Job) Owner { get; private set; }
+
+    internal bool CheckOwner((ulong Actor,uint Job) current)
+    {
+        if (current.Actor==0 || current.Job==0) return false;
+        if (Owner==default) Owner=current;
+        return current==Owner;
+    }
+
+    internal bool AcceptLeaderGoal(TargetHoard goal)
+    {
+        if (!Plan.TeamMember || Plan.Target==null || !goal.Valid(Plan.DungeonId)) return false;
+        if (PlanConfirmed) return Plan.Target==goal;
+        if (DirectedSets!=0 || OwnedSlot>=0) return false;
+        int start=HoardBand.Find(Plan.DungeonId,goal.Item)!.FirstEntry;
+        Plan=Plan with {Target=goal,StartFloor=start,TargetCycles=Math.Max(1,goal.Rounds),Infinite=goal.Rounds==0};
+        NextFloor=start;
+        PlanConfirmed=true;
+        return true;
+    }
+
+    internal bool SelectEntrance(int floor)
+    {
+        if (OwnedSlot>=0 || Plan.TargetBand is not { } band || !PlanConfirmed ||
+            (band.EntryMask & HoardBand.Bit(floor))==0) return false;
+        NextFloor=floor;
+        return true;
+    }
+
+    private TargetHoardMeter? _lastReceipt;
+    internal bool Credit(int entry, TargetHoardMeter receipt)
+    {
+        if (_lastReceipt==receipt) return true;
+        if (NextFloor!=entry || Plan.TargetBand is not { } band || !band.Collects(entry) ||
+            receipt.Item!=band.Item || receipt.Delta is not int increase || increase>int.MaxValue-SacksReceived)
+            return false;
+        SacksReceived+=increase;
+        _lastReceipt=receipt;
+        return true;
+    }
 
 	public PreparedSaveBinding Source { get; private set; } = new PreparedSaveBinding(reusable: false, null, null, plan.MaxFloor, savedClimb: plan.IsSavedClimb);
 
@@ -36,7 +81,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
     public bool TryPauseHoard(bool cycle, bool retry, int completed, int target, bool infinite)
     {
-        if (Plan.Mode != FarmingMode.Hoard || PauseHoard == null || (!cycle && !retry)
+        if (Plan.Mode != FarmingMode.Hoard || PauseHoard == null || (Plan.Target==null && !cycle && !retry)
             || (!infinite && completed >= target)) return false;
         var callback = PauseHoard;
         PauseHoard = null;
@@ -107,7 +152,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public bool TrySetTargets(in FarmingTargets targets)
 	{
-		if (Plan.IsTeam || targets != FarmingTargetPolicy.Constrain(Plan.Mode, targets, Plan.AllowPalaceSilver))
+		if (Plan.Target!=null || Plan.IsTeam || targets != FarmingTargetPolicy.Constrain(Plan.Mode, targets, Plan.AllowPalaceSilver))
 		{
 			return false;
 		}
@@ -156,6 +201,11 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 		_attachCurrentSet = false;
 		NextFloor = decision.NextFloor;
 		Discoveries += discoveries;
+		if (Plan.Target!=null && decision.Error.Length==0)
+        {
+            DirectedSets++;
+            if (decision.CountCycle) DirectedRounds++;
+        }
 		ConsecutiveFailures = FarmingSessionPolicy.AdvanceConsecutiveFailures(ConsecutiveFailures, in result);
 		if (decision.RecoverFailure)
 		{

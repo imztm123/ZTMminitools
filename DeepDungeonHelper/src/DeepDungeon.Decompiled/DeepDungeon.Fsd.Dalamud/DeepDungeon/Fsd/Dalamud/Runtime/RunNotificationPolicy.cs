@@ -89,7 +89,8 @@ internal static class RunNotificationPolicy
 		{
 			return RunNotificationKind.ErrorStopped;
 		}
-		if (reason == "terminal-reward-confirmed" && !infinite && !lastStopWasError)
+		if (reason=="target-hoard-complete" && !lastStopWasError) return RunNotificationKind.AllLoopsCompleted;
+        if (reason == "terminal-reward-confirmed" && !infinite && !lastStopWasError)
 		{
 			return RunNotificationKind.AllLoopsCompleted;
 		}

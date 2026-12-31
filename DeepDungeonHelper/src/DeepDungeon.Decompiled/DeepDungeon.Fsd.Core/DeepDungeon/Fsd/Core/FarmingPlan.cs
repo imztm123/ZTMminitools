@@ -9,6 +9,18 @@ namespace DeepDungeon.Fsd.Core;
 public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFloor, int TargetCycles, bool Infinite, bool BandedEnabled, bool OpenGold, bool OpenSilver, bool OpenBronze)
 {
 	public bool SummitRush { get; init; }
+    public TargetHoard? Target { get; init; }
+    public HoardBand? TargetBand => Target == null ? null : HoardBand.Find(DungeonId,Target.Item);
+
+    // Keep the session and its ownership policy in Hoard. Only the active
+    // set's work orders, strategy key, items and combat policy see SpeedLeveling.
+    public FarmingPlan ForSet(int floor, FarmingTargets speed)
+    {
+        if (TargetBand is not { } band || floor>=band.First) return this;
+        return this with { Mode=FarmingMode.SpeedLeveling, BandedEnabled=false,
+            OpenGold=!TeamMember && speed.Gold, OpenSilver=!TeamMember && speed.Silver,
+            OpenBronze=!TeamMember && speed.Bronze };
+    }
 	public bool IsSavedClimb => SaveUse == SaveUse.SavedClimb;
 
 	public bool ValidSavedClimb() => IsSavedClimb && Mode == FarmingMode.DeepProgression
@@ -19,7 +31,8 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 	public bool AllowPalaceSilver => DungeonId == 1 && Mode == FarmingMode.DeepProgression && !IsTeam;
 	public static int SummitEntry(uint dungeonId) => SpeedLevelingPolicy.GetEntryFloors(dungeonId)[^1];
 
-	public bool IsTeam => FixedParty.Enabled && Mode is FarmingMode.DeepProgression or FarmingMode.Hoard;
+	public bool IsTeam => FixedParty.Enabled && (Mode is FarmingMode.DeepProgression or FarmingMode.Hoard ||
+        Target != null && Mode==FarmingMode.SpeedLeveling);
 	public bool TeamMember => IsTeam && FixedParty.Role == FixedPartyRole.Member;
 	public string TeamRoster { get; init; } = "";
 	public int MemberIndex { get; init; }
@@ -87,7 +100,7 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 	{
 		get
 		{
-			if (DungeonId == 4u && Mode == FarmingMode.Hoard)
+			if (Target == null && DungeonId == 4u && Mode == FarmingMode.Hoard)
 			{
 				return BandedEnabled;
 			}
@@ -189,4 +202,15 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 		};
 		return true;
 	}
+
+    public static bool TryTarget(uint area,TargetHoard goal,FarmingTargets chests,out FarmingPlan? plan)
+    {
+        plan=null;
+        if (!goal.Valid(area)) return false;
+        var band=HoardBand.Find(area,goal.Item)!;
+        plan=new FarmingPlan(FarmingMode.Hoard,SaveUse.Create,band.FirstEntry,Math.Max(1,goal.Rounds),goal.Rounds==0,
+            true,chests.Gold,chests.Silver,chests.Bronze) { DungeonId=area, Target=goal };
+        return true;
+    }
+
 }

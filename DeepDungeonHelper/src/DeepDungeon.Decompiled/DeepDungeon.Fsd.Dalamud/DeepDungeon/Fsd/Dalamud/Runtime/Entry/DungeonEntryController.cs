@@ -21,7 +21,11 @@ internal sealed class DungeonEntryController : IDisposable
 {
 	private readonly DungeonData _dungeon;
 
-	private readonly int _requestedFloor;
+	private int _requestedFloor;
+    internal int AllowedEntrances { get; init; }
+    private bool _floorSent;
+    private bool RequireProof => SaveEventCompat.Strict || _context?.FarmingPlan?.Target!=null;
+    private int NewEntryMask => _saveSelectionSent && _prepared==null && !_floorSent ? AllowedEntrances : 0;
 
 	private readonly int _preferredSlot;
 
@@ -104,9 +108,9 @@ internal sealed class DungeonEntryController : IDisposable
 	public void Prepare(RunContext context)
 	{
 		_context = context;
-        if (SaveEventCompat.Strict)
+        if (RequireProof)
         {
-            SaveEventCompat.ResetRead();
+            if(SaveEventCompat.Strict) SaveEventCompat.ResetRead();
             _operator=CreatedSaveProof.Current();
         }
 		if (!_verifyOnly)
@@ -168,7 +172,15 @@ internal sealed class DungeonEntryController : IDisposable
             }
 			return Result;
 		}
-		EntryUiObservation entryUiObservation = EntryUiReader.Read(_text, SourceFloor);
+		EntryUiObservation entryUiObservation = EntryUiReader.Read(_text, SourceFloor,NewEntryMask);
+        if (NewEntryMask!=0 && entryUiObservation.ChosenFloor>0 && entryUiObservation.ChosenFloor!=SourceFloor)
+        {
+            var candidate=entryUiObservation.ChosenFloor;
+            if (Proof==null || !Proof.SelectNewFloor(candidate,NewEntryMask))
+                return Fail(L10n.Text("新档入口无法验证，已保留存档。","Cannot verify the entrance. Save kept."),true);
+            context.RecordDiagnostic?.Invoke("target-hoard-entrance",new { previous=SourceFloor, candidate, allowed=NewEntryMask });
+            _requestedFloor=candidate;
+        }
         bool retryEligible = EntranceNpcRetry.Eligible(entryUiObservation.Kind, entryUiObservation.QueuePending,
             _verifyOnly, _bound.HasValue, _expectList || _saveSelectionSent, _response.Started);
         if (!retryEligible && context.Entrance.NpcRetry.Attempts > 0)
@@ -180,7 +192,7 @@ internal sealed class DungeonEntryController : IDisposable
             });
             context.Entrance.NpcRetry.ClearAttempts();
         }
-        if (SaveEventCompat.Strict)
+        if (RequireProof)
         {
             var actor=CreatedSaveProof.Current();
             if (actor.Actor==0 || actor.Job==0)
@@ -271,7 +283,7 @@ internal sealed class DungeonEntryController : IDisposable
 				SetStatus("已入场，正在关闭残留入口视窗。");
 				return Result;
 			}
-			if (SaveEventCompat.Strict && Proof!=null &&
+			if (RequireProof && Proof!=null &&
                 !Proof.ConfirmDuty(context.Duty.DungeonId,context.Duty.Floor,CreatedSaveProof.Current(),_entryAcknowledged))
                 return Fail("無法確認本次存檔來源，請手動接管。",true);
             TwTrace.Emit("tw-duty-transition",new {step="entered",dungeon=context.Duty.DungeonId,floor=context.Duty.Floor,
@@ -307,7 +319,7 @@ internal sealed class DungeonEntryController : IDisposable
 				}
 				if (_verifyOnly)
 				{
-                    if(SaveEventCompat.Strict && Proof!=null &&
+                    if(RequireProof && Proof!=null &&
                         !Proof.Continue(SourceFloor,entryUiObservation.Slots,_operator,false))
                         return Fail("暫停前存檔來源不一致。已保留存檔。",true);
 					_verifiedSource = true;
@@ -395,8 +407,8 @@ internal sealed class DungeonEntryController : IDisposable
         bool uncertain = false;
         bool sourceConflict = false;
         string reason = "not-sent";
-        EntryUiObservation current = EntryUiReader.Read(_text, SourceFloor);
-        bool same = EntryResponseGuard.SameWindow(observed, current);
+        EntryUiObservation current = EntryUiReader.Read(_text, SourceFloor,NewEntryMask);
+        bool same = EntryResponseGuard.SameWindow(observed, current) && current.ChosenFloor==observed.ChosenFloor;
         if (!same || context.Duty.IsInDuty || context.Duty.IsTransitioning || DutyState.IsClientTransitioning ||
             context.Duty.StateReadFailed || context.Token.IsCancellationRequested)
         {
@@ -412,7 +424,7 @@ internal sealed class DungeonEntryController : IDisposable
                         sent = EntryUiReader.ActivateChoice((AtkUnitBase*)current.Address, _text["START_MENU_ENTER"]);
                         break;
                     case EntryAction.SelectSave:
-                        if (SaveEventCompat.Strict && Proof != null && (current.Slots == null ||
+                        if (RequireProof && Proof != null && (current.Slots == null ||
                             !Proof.Continue(SourceFloor, current.Slots, _operator, false)))
                         {
                             sourceConflict = true;
@@ -472,7 +484,8 @@ internal sealed class DungeonEntryController : IDisposable
             return StopUncertain(L10n.Text("无法确认入场指令结果，已停止且保留存档。请导出日志。",
                 "Entry result unknown. Stopped with save preserved. Export the log."));
 
-        if (SaveEventCompat.Strict && sent)
+        if (sent && action==EntryAction.SelectFloor) _floorSent=true;
+        if (RequireProof && sent)
         {
             if (action == EntryAction.OpenSaves) _expectList = true;
             if (action == EntryAction.SelectSave)
@@ -483,7 +496,10 @@ internal sealed class DungeonEntryController : IDisposable
                     return Fail("存檔來源確認失敗，已保留存檔。",true);
                 if (_prepared == null)
                 {
-                    Proof = CreatedSaveProof.AfterSelection(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
+                    Proof = AllowedEntrances!=0
+                        ? CreatedSaveProof.ForTarget(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
+                            _operator.Actor,_operator.Job,current.Slots,true,SaveEventCompat.Strict)
+                        : CreatedSaveProof.AfterSelection(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
                         _operator.Actor,_operator.Job,current.Slots,true);
                     if (Proof == null) return Fail("新建存檔的空槽證據不完整，請手動檢查。",true);
                 }

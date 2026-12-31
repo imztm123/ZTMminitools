@@ -140,7 +140,7 @@ public sealed class DeepDungeonUi
 		try
 		{
 			if (slotIndex < 0 || !TryReadSaveSlots(out IReadOnlyList<SaveSlotSnapshot> slots, out _,dungeon,true) ||
-                SaveEventCompat.Strict && (proof==null || !proof.CanSelect(dungeon,slotIndex,slots) || !slots.SequenceEqual(snapshot)) ||
+                (SaveEventCompat.Strict || proof?.Directed==true) && (proof==null || !proof.CanSelect(dungeon,slotIndex,slots) || !slots.SequenceEqual(snapshot)) ||
                 !slots.Any(slot=>slot.Index==slotIndex))
 			{
 				return false;
@@ -569,6 +569,7 @@ public sealed class DeepDungeonUi
 					return ReportSaveReadFailure(addon, $"progress-{j}-not-text", out error);
 				}
 				List<string> list2 = new List<string>();
+                bool completed=false, failed=false;
 				StringBuilder stringBuilder = new StringBuilder();
 				bool flag = false;
 				for (int k = 0; k < itemRenderer->UldManager.NodeListCount; k++)
@@ -590,6 +591,8 @@ public sealed class DeepDungeonUi
 						}
 						if (SaveSlotUiPolicy.IsBlockingMessage(text2, failedLabel, completedLabel))
 						{
+                            completed|=text2==completedLabel;
+                            failed|=text2==failedLabel;
 							flag = true;
 						}
 						else if (text2.Length > 0 && text2.Any(char.IsLetter) && !text2.Any(char.IsDigit))
@@ -602,7 +605,9 @@ public sealed class DeepDungeonUi
 				{
 					return ReportSaveReadFailure(addon, error2, out error);
 				}
-				list.Add((slot.Empty || stringBuilder.Length == 0) ? slot : slot with
+				if(completed && !failed && !slot.Empty && !ptr->GetItemDisabledState(j) && IsSaveListForDeletion(addon))
+                    slot=slot with { CompletedSelectable=true };
+                list.Add((slot.Empty || stringBuilder.Length == 0) ? slot : slot with
 				{
 					RowFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stringBuilder.ToString())))
 				});

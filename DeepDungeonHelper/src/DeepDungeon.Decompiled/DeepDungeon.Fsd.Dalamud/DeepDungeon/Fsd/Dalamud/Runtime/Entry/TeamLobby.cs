@@ -151,11 +151,15 @@ internal static class TeamLobbyChat
 internal sealed class TeamLobby : IDisposable
 {
 	private readonly FarmingPlan _plan;
+    private readonly TargetHoardParty? _directed;
+    internal int SharedMask => _directed?.SharedMask ?? 0;
 	private readonly string _prefix;
 	private DateTime _issued;
     private string _nonce = Guid.NewGuid().ToString("N")[..10];
 	private readonly Dictionary<ulong, DateTime> _ready = new();
 	private string? _challenge;
+    private string? _replied;
+    private DateTime _repliedAt;
 	private DateTime _received;
 	private DateTime _lastSend;
 	private DateTime? _unavailableSince;
@@ -229,13 +233,14 @@ internal sealed class TeamLobby : IDisposable
 		});
 	}
 
-	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin)
+	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin, TargetHoardParty? directed=null)
 	{
 		_origin = origin;
 		_context = context;
 		_floor = floor;
 		_plan = plan;
-		_prefix = Prefix(plan, floor);
+		_directed=directed;
+        _prefix = directed?.Prefix(floor) ?? Prefix(plan, floor);
 		ChatEvents.Message += Receive;
 		Trace("listening");
 	}
@@ -339,9 +344,10 @@ internal sealed class TeamLobby : IDisposable
 				}
 				_replyHold = null;
 				_lastSend = now;
-				if (FixedPartyChatTransceiver.Send(_prefix + "R:" + _challenge + "]"))
-				{
-					_accepted = true;
+				if (SendChallenge("R:",_challenge))
+                {
+                    if (_directed==null) _accepted=true;
+                    else { _replied=_challenge; _repliedAt=now; }
 					_repliesSent++;
 					_waitReason = null;
 					_challenge = null;
@@ -353,8 +359,10 @@ internal sealed class TeamLobby : IDisposable
 			{
 				Waiting(now,_otherFloor.HasValue ? "floor-mismatch" : _challenge != null ? "reply-pending" :
 					_received == default ? "no-valid-ping" : "waiting-new-ping");
-				context.StatusLine = _lastIssue ?? TeamLobbyStatus.Waiting(_floor,true,0,_plan.MemberCount,
-					TeamLobbyStatus.Age(_received,now));
+				context.StatusLine = _lastIssue ?? (_directed?.IsSettlement==true
+                    ? L10n.Text("等待队长核对全员实收。","Waiting for the leader to verify all receipts.")
+                    : TeamLobbyStatus.Waiting(_floor,true,0,_plan.MemberCount,
+					TeamLobbyStatus.Age(_received,now)));
 			}
 			return _accepted;
 		}
@@ -367,17 +375,30 @@ internal sealed class TeamLobby : IDisposable
         int ready = ReadyCount(_ready, now);
 		if (ready == _plan.MemberCount)
 		{
+            if (_directed!=null)
+            {
+                if (_directed.SharedMask==0) return Stop(context,L10n.Text("没有共同可用入口，已保留存档。","No common entrance. Saves preserved."));
+                if ((now-_lastSend).TotalSeconds<1.5) return false;
+                _lastSend=now;
+                string done=TargetHoardParty.CommitPrefix(_prefix)+"P:"+_nonce+"]";
+                if(!FixedPartyChatTransceiver.Send(_directed.Extend(done,true))) return false;
+                Trace("target-agreed",_directed.IsSettlement?"receipts":"entrance");
+                context.RecordDiagnostic?.Invoke("target-hoard-party",new {stage=_directed.IsSettlement?"receipts":"entry",
+                    ready, commonEntrances=_directed.SharedMask, floor=_floor});
+            }
 			_accepted = true;
 			_waitReason = null;
 			Trace("all-ready");
 			return true;
 		}
 		Waiting(now,"missing-replies");
-		context.StatusLine = TeamLobbyStatus.Waiting(_floor,false,ready,_plan.MemberCount,null) + (_lastIssue == null ? "" : "，" + _lastIssue);
+		context.StatusLine = (_directed?.IsSettlement==true
+            ? L10n.Text($"核对全员实收 · {ready}/{_plan.MemberCount}",$"Checking group receipts · {ready}/{_plan.MemberCount}")
+            : TeamLobbyStatus.Waiting(_floor,false,ready,_plan.MemberCount,null)) + (_lastIssue == null ? "" : "，" + _lastIssue);
 		if ((now - _lastSend).TotalSeconds >= 8)
 		{
 			_lastSend = now;
-			bool sent = FixedPartyChatTransceiver.Send(_prefix + "P:" + _nonce + "]");
+			bool sent = SendChallenge("P:",_nonce);
 			if (sent)
 			{
 				_pingSent = now;
@@ -395,16 +416,36 @@ internal sealed class TeamLobby : IDisposable
 		return false;
 	}
 
-	private void Receive(IChatMessage message)
+	private bool SendChallenge(string direction,string nonce)
+    {
+        string message=_prefix+direction+nonce+"]";
+        if (_directed!=null)
+        {
+            message=_directed.Extend(message);
+            if (_directed.SharedMask==0)
+            {
+                _lastIssue=L10n.Text("队员入口解锁信息不可用，未发送就绪。","Entry progress unavailable. Ready reply withheld.");
+                return false;
+            }
+        }
+        return FixedPartyChatTransceiver.Send(message);
+    }
+
+    private void Receive(IChatMessage message)
 	{
-		if (_closed || message.LogKind is not (XivChatType.Party or XivChatType.CrossParty)) return;
+		if (_closed || (_directed!=null && _accepted) || message.LogKind is not (XivChatType.Party or XivChatType.CrossParty)) return;
 		try
 		{
 			string line = message.OriginalMessage.IsEmpty ? message.Message?.TextValue ?? "" : message.OriginalMessage.ToString();
 			if (!line.Contains("[DDHT:", StringComparison.Ordinal)) return;
-			string? payload = TeamLobbyChat.ReadPayload(line, _prefix, _plan.TeamMember ? 'P' : 'R');
+			HoardOffer offer=default;
+            if (_directed!=null && !_directed.Split(ref line,out offer)) return;
+            bool commit=_directed!=null && _plan.TeamMember && line.StartsWith("[DDHT:V",StringComparison.Ordinal);
+            string? payload = TeamLobbyChat.ReadPayload(line,commit?TargetHoardParty.CommitPrefix(_prefix):_prefix,
+                _plan.TeamMember ? 'P' : 'R');
+            if (commit && !TargetHoardParty.CanCommit(_replied,_repliedAt,payload,DateTime.UtcNow)) return;
 			int advertised = 0;
-			if (payload == null && !TeamLobbyStatus.OtherFloor(line,_plan,_floor,out advertised))
+			if (payload == null && (_directed!=null || !TeamLobbyStatus.OtherFloor(line,_plan,_floor,out advertised)))
 			{
 				Trace("marker-mismatch", line.IndexOfAny(['*','＊']) >= 0 ? "masked" : "format");
 				return;
@@ -451,7 +492,25 @@ internal sealed class TeamLobby : IDisposable
 				}
 				return;
 			}
-			_otherFloor = null;
+			if (_directed!=null && !_directed.Agree(id,offer))
+            {
+                _lastIssue=L10n.Text("定向挖宝的目标或本轮实收不一致，已暂停确认。","Target or receipt mismatch. Ready check withheld.");
+                _challenge=null;
+                _ready.Remove(id);
+                _replied=null;
+                Trace("target-mismatch");
+                return;
+            }
+            if (commit)
+            {
+                if (!_verified || _directed!.SharedMask==0) return;
+                _accepted=true;
+                _replied=null;
+                _challenge=null;
+                Trace("target-agreement-received");
+                return;
+            }
+            _otherFloor = null;
 			_lastIssue = null;
 			_waitReason = null;
 			if (_plan.TeamMember)

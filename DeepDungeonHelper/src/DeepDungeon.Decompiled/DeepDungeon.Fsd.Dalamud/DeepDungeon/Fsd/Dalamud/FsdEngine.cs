@@ -418,7 +418,7 @@ internal partial class FsdEngine : IDisposable
 			if (_configuration.Farming.DungeonId == 4)
 			{
 				int fsfScenarioIndex = _fsfScenarioIndex;
-				if ((fsfScenarioIndex == 0 || fsfScenarioIndex == 1) && _configuration.Farming.Mode == FarmingMode.Hoard)
+				if ((fsfScenarioIndex == 0 || fsfScenarioIndex == 1) && _configuration.Farming.Mode == FarmingMode.Hoard && !_configuration.Farming.DirectedHoard)
 				{
 					return _configuration.Farming.GetPreferences(_configuration).BandedEnabled == true;
 				}
@@ -427,7 +427,8 @@ internal partial class FsdEngine : IDisposable
 		}
 	}
 
-	private (ulong Character, FsdFarmingRequest Request, int Completed)? _pausedHoard;
+	private (ulong Character, FsdFarmingRequest Request, int Completed, FarmingSession? Held)? _pausedHoard;
+    private FarmingSession? _resumingTarget;
     private int _resumingHoardLoops;
     private bool HoardPausePending => _ddHost?.ActiveFarming?.Session.PauseHoard != null;
 
@@ -2198,7 +2199,9 @@ internal partial class FsdEngine : IDisposable
 		FarmingMode farmingMode = farming.Mode;
 		FarmingPreferences preferences = farming.GetPreferences(_configuration, farmingMode);
 		bool flag2 = farmingMode == FarmingMode.Aetherpool || farmingMode == FarmingMode.HoardDiscovery;
-		int startFloor = farmingMode == FarmingMode.SpeedLeveling
+		var target=farming.Goal();
+        int startFloor = target!=null ? HoardBand.Find(num,target.Item)?.FirstEntry ?? 0 :
+            farmingMode == FarmingMode.SpeedLeveling
 			? farming.NormalizeSpeedLevelingEntrance(num)
 			: (flag2
 				? 0
@@ -2217,7 +2220,8 @@ internal partial class FsdEngine : IDisposable
 		FsdFarmingRequest request2 = new FsdFarmingRequest(farmingMode, flag2 ? SaveUse.Prepared : SaveUse.Create, startFloor, preferences.Cycles, preferences.Infinite, new FarmingTargets(preferences.BandedEnabled == true, preferences.OpenGold, preferences.OpenSilver, preferences.OpenBronze), request, num)
 		{
 			FixedParty = fixedParty,
-			SummitRush = farming.IsRush(farmingMode)
+			SummitRush = farming.IsRush(farmingMode),
+            Target = target
 		};
 		string error;
 		return new FsdControlResult(TryStartFarming(request2, out error), error);
@@ -2317,7 +2321,22 @@ internal partial class FsdEngine : IDisposable
 			error = L10n.Text("快速登顶从最高入口新建存档，不支持指定层段或存档。", "Summit Rush starts a new save at the highest entrance. Custom floors and saves are unavailable.");
 			return false;
 		}
-		if (!FarmingPlan.TryCreateForRun(farmingMode2, saveUse2, num4, num5, infinite, flag2, flag3, flag4, flag5, out FarmingPlan plan, out error, num6, request.SummitRush))
+		FarmingPlan plan;
+        if (request.Target is { } goal)
+        {
+            if (farmingMode2!=FarmingMode.Hoard || saveUse2!=SaveUse.Create || request.SummitRush ||
+                num7.HasValue || num8.HasValue || stopAfterFloor.HasValue || flag6 || flag7 ||
+                !FarmingPlan.TryTarget(num6,goal,farmingTargets2,out plan))
+            {
+                error=L10n.Text("定向挖宝仅支持为所选地宫的宝藏新建空档。","Select a valid sack and start with a free slot.");
+                return false;
+            }
+            plan=plan with {BandedEnabled=!coordinated || fixedParty.Role==FixedPartyRole.Leader};
+            num4=plan.StartFloor;
+            num5=plan.TargetCycles;
+            infinite=plan.Infinite;
+        }
+        else if (!FarmingPlan.TryCreateForRun(farmingMode2, saveUse2, num4, num5, infinite, flag2, flag3, flag4, flag5, out plan, out error, num6, request.SummitRush))
 		{
 			return false;
 		}
@@ -2473,6 +2492,18 @@ internal partial class FsdEngine : IDisposable
 			return false;
 		}
 		FarmingSession session = new FarmingSession(plan, num8 ?? (-1));
+        if (_resumingTarget is { } held)
+        {
+            if (plan.Target==null || held.Plan.Target!=plan.Target || held.Plan.DungeonId!=plan.DungeonId ||
+                held.Plan.TeamRoster!=plan.TeamRoster || held.Plan.FixedParty!=plan.FixedParty ||
+                held.Owner!=CreatedSaveProof.Current() || held.ReachedSacks ||
+                held.OwnedSlot>=0 && CreatedSaveProof.Get(held)==null)
+            {
+                error=L10n.Text("定向挖宝的角色、职业、队伍或原档凭据不符，已保留存档。","Target run identity, party or save differs. Save preserved.");
+                return false;
+            }
+            session=held;
+        }
 		string detailedMapScenarioKey;
 		if (plan.ShowsDetailedMap)
 		{
@@ -2491,6 +2522,7 @@ internal partial class FsdEngine : IDisposable
 		{
 			ClearStalePauseFeedback();
 			_farmingError = null;
+			if (plan.Target!=null) return true; // Never persist the leader’s goal or replace fixed-set preferences.
 			_configuration.Farming.DungeonId = num6;
 			_configuration.Farming.Mode = farmingMode2;
 			_configuration.Farming.SummitRush = request.SummitRush;
@@ -2933,8 +2965,8 @@ internal partial class FsdEngine : IDisposable
                 var p = session.Plan;
                 var targets = new FarmingTargets(session.BandedEnabled,session.OpenGold,session.OpenSilver,session.OpenBronze);
                 var request = new FsdFarmingRequest(p.Mode,SaveUse.Create,p.StartFloor,target,infinite,targets,
-                    DungeonId:p.DungeonId) { FixedParty=p.FixedParty };
-                _pausedHoard = (character,request,completed);
+                    DungeonId:p.DungeonId) { FixedParty=p.FixedParty, Target=p.Target };
+                _pausedHoard = (character,request,completed,p.Target==null?null:session);
             };
             _farmingError = null;
             return;
@@ -2993,6 +3025,7 @@ internal partial class FsdEngine : IDisposable
                 return new(false,L10n.Text("请切回暂停挖宝的角色。","Resume on the original character."));
             _pausedHoard = null;
             _resumingHoardLoops = pause.Completed;
+            _resumingTarget = pause.Held;
             bool ok = false;
             try
             {
@@ -3002,6 +3035,7 @@ internal partial class FsdEngine : IDisposable
             finally
             {
                 _resumingHoardLoops = 0;
+                _resumingTarget = null;
                 if (!ok) _pausedHoard = pause;
             }
         }

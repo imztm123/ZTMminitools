@@ -46,15 +46,30 @@ internal static class EntryUiReader
 		return flag;
 	}
 
-	public unsafe static EntryUiObservation Read(PtEntryText text, int floor)
+	public unsafe static EntryUiObservation Read(PtEntryText text, int floor, int allowedEntrances=0)
 	{
 		ContentsFinder* ptr = ContentsFinder.Instance();
 		ContentsFinderQueueState? queueState = ((ptr == null) ? ((ContentsFinderQueueState?)null) : new ContentsFinderQueueState?(ptr->QueueInfo.QueueState));
 		bool pending = QueuePending(ptr);
 		bool queueMatches = false;
+        int chosen=0;
 		if (ptr != null)
 		{
 			ContentsFinderQueueInfo* ptr2 = &ptr->QueueInfo;
+			if (allowedEntrances!=0 && pending)
+            {
+                foreach(int candidate in SpeedLevelingPolicy.GetEntryFloors(text.DungeonId))
+                {
+                    if ((HoardBand.Bit(candidate)&allowedEntrances)==0) continue;
+                    bool match=queueState==ContentsFinderQueueState.Ready
+                        ? QueueInfoCompat.PoppedMatches(ptr2,text,candidate)
+                        : QueueInfoCompat.QueuedMatches(ptr2,text,candidate);
+                    if (!match) continue;
+                    if (chosen!=0) return new EntryUiObservation(EntryUiKind.Incomplete,"",0,0,"queue-ambiguous");
+                    chosen=candidate;
+                }
+                if(chosen!=0) floor=chosen;
+            }
 			queueMatches = QueueInfoCompat.PoppedMatches(ptr2, text, floor);
 			if (!queueMatches & pending)
 			{
@@ -131,7 +146,27 @@ internal static class EntryUiReader
 				}
 				else if (array.Contains(text["ENTER_WHICH_Q"]) && labels2.All(text.IsKnownFloorLabel) && text.SupportsStartFloor(floor))
 				{
-					string expected = text.FloorLabel(floor);
+					if (allowedEntrances!=0 && !pending)
+                    {
+                        int available=0;
+                        foreach(int candidate in SpeedLevelingPolicy.GetEntryFloors(text.DungeonId))
+                        {
+                            if ((allowedEntrances&HoardBand.Bit(candidate))==0 || !text.SupportsStartFloor(candidate)) continue;
+                            string label=text.FloorLabel(candidate);
+                            if (!labels2.Contains(label)) continue;
+                            int index=EntryMenuChoice.FindUnique(labels2,label);
+                            if (index<0) return Result(EntryUiKind.Incomplete,"floor-duplicate");
+                            if(list->GetItemDisabledState(index)) continue;
+                            if(!ReadyChoice(addon,list,labels2.Length,index,out var reason))
+                                return Result(EntryUiKind.Incomplete,reason);
+                            available|=HoardBand.Bit(candidate);
+                        }
+                        chosen=HoardBand.Pick(allowedEntrances,available);
+                        if(chosen==0) return Result(EntryUiKind.Incomplete,"floor-unavailable");
+                        floor=chosen;
+                        text2+="|enabled="+available;
+                    }
+                    string expected = text.FloorLabel(floor);
 					num = EntryMenuChoice.FindUnique(labels2, expected);
 					if (num >= 0)
 					{
@@ -204,10 +239,10 @@ internal static class EntryUiReader
 			return Result(entryUiKind, text2, num, rows, why, flag);
 			unsafe EntryUiObservation Result(EntryUiKind k, string key, int index = -1, IReadOnlyList<SaveSlotSnapshot>? slots2 = null, string detail = "", bool disabled = false)
 			{
-				return new EntryUiObservation(disabled ? EntryUiKind.Incomplete : k, name, (nint)addon, addon->Id, $"{name}:{(nint)addon:X}:{addon->Id}:{k}:{key}", index, slots2, detail, pending, queueMatches, disabled, queueState);
+				return new EntryUiObservation(disabled ? EntryUiKind.Incomplete : k, name, (nint)addon, addon->Id, $"{name}:{(nint)addon:X}:{addon->Id}:{k}:{key}", index, slots2, detail, pending, queueMatches, disabled, queueState) { ChosenFloor=chosen };
 			}
 		}
-		return new EntryUiObservation(EntryUiKind.None, "", 0, 0, "none", -1, null, "", pending, queueMatches, ConfirmDisabled: false, queueState);
+		return new EntryUiObservation(EntryUiKind.None, "", 0, 0, "none", -1, null, "", pending, queueMatches, ConfirmDisabled: false, queueState) { ChosenFloor=chosen };
 	}
 
 	public unsafe static bool IsReadList(AtkUnitBase* addon, PtEntryText text)

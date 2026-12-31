@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.10**。 [国服安装包](DeepDungeonHelper-v1.0.4.10.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.1**。 [国服安装包](DeepDungeonHelper-v1.0.5.1.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,15 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.1 更新
+
+- 新增「定向挖宝」。在「探索 → 挖宝藏 / 组队挖宝 → 挖宝方式」选择，支持四宫 13 种常规宝藏。旧配置默认沿用固定层段。
+- 优先选择能刷到目标的最高可用入口。目标层段之前按速刷练级推进，进入目标层段后切换挖宝策略。每 10 层原档接续，目标层段结束后才重置本轮新建的存档。
+- 可按完整轮数、无限循环或本次实收数量运行。每组出本后核对指定宝藏的库存增量，已有库存不计入。提前达标会保留未完成层段的存档。支持本组结束后暂停，暂停记录仅在本次插件运行期间有效。
+- 固定队由队长选择目标和停止条件，队员选择组队定向挖宝并跟随。全员须使用新版、各留一个空槽。每人分别核验实收，队伍数量不相加。无法确认队伍、存档、奖励或实收时停止并保留存档。
+
+安装包 SHA-256 `82ee350b7ec10222140d23538a47d6d258184df0a318e039bba9a5c3da6bf906`
 
 ## 1.0.4.10 更新
 

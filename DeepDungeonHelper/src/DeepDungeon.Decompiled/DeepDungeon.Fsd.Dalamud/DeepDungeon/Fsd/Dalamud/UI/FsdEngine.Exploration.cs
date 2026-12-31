@@ -123,6 +123,7 @@ internal partial class FsdEngine
 		{
 			case FarmingMode.Hoard:
 				{
+                    if (DrawHoardMethod(farming)) break;
 					if (farming.DungeonId == 4u)
 					{
 						int currentItem3 = _fsfScenarioIndex;
@@ -338,7 +339,15 @@ internal partial class FsdEngine
 		FarmingMode farmingMode = _configuration.Farming.Mode;
 		FarmingPreferences preferences = _configuration.Farming.GetPreferences(_configuration, farmingMode);
 		ImGui.BeginDisabled(ProgressionPauseLocked);
-		if ((!_configuration.Farming.TeamEnabled || farmingMode != FarmingMode.DeepProgression)
+		if (_ddHost is { FsdActive:true, ActiveFarming: { Directed:true } activeHunt })
+            DrawTargetProgress(activeHunt.Session);
+        else if (farmingMode==FarmingMode.Hoard && _configuration.Farming.DirectedHoard)
+        {
+            ImGui.BeginDisabled(running);
+            DrawHoardStop(_configuration.Farming);
+            ImGui.EndDisabled();
+        }
+        else if ((!_configuration.Farming.TeamEnabled || farmingMode != FarmingMode.DeepProgression)
 			&& _ddHost?.ActiveFarming?.Session.Plan.IsSavedClimb != true && _checkpoint?.Plan.IsSavedClimb != true)
 			DrawCycleOptions(preferences);
 		ImGui.EndDisabled();
@@ -497,7 +506,12 @@ internal partial class FsdEngine
 		}
 		else if (_pausedHoard is { } paused)
         {
-            ImGui.TextWrapped(L10n.Text($"挖宝已暂停 · 已完成 {paused.Completed} 组，继续后从第 {paused.Request.StartFloor} 层开始。仅本次插件运行期间保留。",
+            if (paused.Held is { } held)
+            {
+                ImGui.TextWrapped(L10n.Text("定向挖宝已暂停。仅本次插件运行期间可续跑。","Target run paused until plugin unload."));
+                DrawTargetProgress(held);
+            }
+            else ImGui.TextWrapped(L10n.Text($"挖宝已暂停 · 已完成 {paused.Completed} 组，继续后从第 {paused.Request.StartFloor} 层开始。仅本次插件运行期间保留。",
                 $"Hoard paused after {paused.Completed} sets. Resume at floor {paused.Request.StartFloor}. Kept until plugin unload."));
             if (ImGui.Button(L10n.Text("清除暂停状态##hoardPause","Clear pause##hoardPause"))) _pausedHoard = null;
         }

@@ -25,17 +25,19 @@ internal partial class FsdEngine
 		bool v2 = obj?.OpenGold ?? preferences.OpenGold;
 		bool v3 = obj?.OpenSilver ?? preferences.OpenSilver;
 		bool v4 = obj?.OpenBronze ?? preferences.OpenBronze;
-		bool assigned = _configuration.Farming.TeamEnabled;
+		bool targeted = farmingMode==FarmingMode.Hoard && _configuration.Farming.DirectedHoard;
+        if(targeted && !num) v=true;
+        bool assigned = _configuration.Farming.TeamEnabled;
 		if (assigned)
 		{
 			var role = _configuration.Farming.PartyFor(farmingMode).Role;
-			(v, v2, v3, v4) = TeamPolicy.Targets(farmingMode, role);
+			if (!targeted || !num) (v, v2, v3, v4) = TeamPolicy.Targets(farmingMode, role);
 			if (farmingMode == FarmingMode.DeepProgression && role == FixedPartyRole.Member)
 				v2 = v3 = false;
 			ImGui.TextDisabled(L10n.Text("组队模式按职责自动分配目标", "Party roles assign targets automatically"));
 		}
 		ImGui.BeginDisabled(ProgressionPauseLocked || num || assigned);
-		ImGui.BeginDisabled(FarmingTargetPolicy.LocksHoard(farmingMode));
+		ImGui.BeginDisabled(targeted || FarmingTargetPolicy.LocksHoard(farmingMode));
 		DrawIcon(GuideIcons.Hoard);
 		bool flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref v);
 		ImGui.EndDisabled();
@@ -66,7 +68,7 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 		if (num4)
 		{
-			preferences.BandedEnabled = v;
+			if (!targeted) preferences.BandedEnabled = v;
 			preferences.OpenGold = v2;
 			preferences.OpenSilver = v3;
 			preferences.OpenBronze = v4;

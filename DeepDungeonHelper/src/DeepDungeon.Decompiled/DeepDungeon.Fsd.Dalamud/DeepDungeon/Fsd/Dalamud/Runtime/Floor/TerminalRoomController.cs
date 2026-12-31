@@ -481,9 +481,12 @@ internal sealed class TerminalRoomController
 		{
 			_ctx.MarkDutyCompleted();
 		}
-		_ctx.TerminalStayRequested = stayInDuty;
+		// Only a validated terminal reward reaches this branch. Directed hoards
+        // must also leave the last set to receive the sacks.
+        stayInDuty &= _ctx.FarmingPlan?.Target==null;
+        _ctx.TerminalStayRequested = stayInDuty;
 		RunContext ctx = _ctx;
-		string statusLine = (Status = (stayInDuty ? $"{_ctx.Duty.Floor} 层奖励已领取，探索结束。" : "100层祭坛互动完成；正常退本。"));
+		string statusLine = (Status = (stayInDuty ? $"{_ctx.Duty.Floor} 层奖励已领取，探索结束。" : "终局奖励已确认，正常退本。"));
 		ctx.StatusLine = statusLine;
 	}
 

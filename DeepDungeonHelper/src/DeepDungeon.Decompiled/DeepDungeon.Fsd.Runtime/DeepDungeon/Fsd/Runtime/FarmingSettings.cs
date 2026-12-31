@@ -20,6 +20,33 @@ public sealed class FarmingSettings
 
 	public bool FinishSelectedHoardCoffers { get; set; }
 
+    // Keep the legacy ten-floor preferences independent, including when changing dungeon.
+    public bool DirectedHoard { get; set; }
+    public Dictionary<uint,uint> TargetSacks { get; set; } = new();
+    public int TargetHoardStop { get; set; } // 0 rounds, 1 unlimited, 2 actual items
+    public int TargetHoardRounds { get; set; } = 1;
+    public int TargetHoardQuantity { get; set; } = 10;
+
+    public HoardBand? SelectedSack()
+    {
+        if (TargetSacks!=null && TargetSacks.TryGetValue(DungeonId,out var item))
+            return HoardBand.Find(DungeonId,item);
+        var bands=HoardBand.For(DungeonId);
+        return bands.Count>0 ? bands[0] : null;
+    }
+
+    public TargetHoard? Goal()
+    {
+        if (Mode!=FarmingMode.Hoard || !DirectedHoard) return null;
+        if (SelectedSack() is not { } band) return new(0,0,0);
+        return TargetHoardStop switch {
+            0 => new(band.Item,0,System.Math.Clamp(TargetHoardRounds,1,TargetHoard.Max)),
+            1 => new(band.Item,0,0),
+            2 => new(band.Item,System.Math.Clamp(TargetHoardQuantity,1,TargetHoard.Max),0),
+            _ => new(0,0,0)
+        };
+    }
+
 	public bool DeepProgressionEmergencyTakeoverEnabled { get; set; }
 
 	public bool SummitRush { get; set; }

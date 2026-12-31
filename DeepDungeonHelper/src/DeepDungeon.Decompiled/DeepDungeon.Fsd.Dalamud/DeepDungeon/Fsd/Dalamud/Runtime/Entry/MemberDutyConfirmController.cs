@@ -19,6 +19,8 @@ internal sealed class MemberDutyConfirmController : IDisposable
 	private string _status = "";
 
 	public string Status => _status;
+    internal int AllowedEntrances { get; init; }
+    internal int ConfirmedFloor { get; private set; }
 
 	public MemberDutyConfirmController(uint dungeonDutyId, int floor)
 	{
@@ -33,7 +35,7 @@ internal sealed class MemberDutyConfirmController : IDisposable
 			return context.Duty.IsInDuty;
 		}
 		_nextRead = now.AddMilliseconds(150);
-		EntryUiObservation ui = EntryUiReader.Read(_text, _floor);
+		EntryUiObservation ui = EntryUiReader.Read(_text, _floor,AllowedEntrances);
 		if (ui.Kind != EntryUiKind.DutyConfirmation
 			|| !ui.QueueMatches
 			|| ui.QueueState != ContentsFinderQueueState.Ready
@@ -42,6 +44,8 @@ internal sealed class MemberDutyConfirmController : IDisposable
 			_status = "等待固定队进本确认窗（目标地宫/层段匹配且 Ready）";
 			return false;
 		}
+		if (AllowedEntrances!=0 && (ui.ChosenFloor==0 || (HoardBand.Bit(ui.ChosenFloor)&AllowedEntrances)==0))
+            return false;
 		if (now - _lastClickAtUtc < TimeSpan.FromMilliseconds(900))
 		{
 			return false;
@@ -49,6 +53,7 @@ internal sealed class MemberDutyConfirmController : IDisposable
 		bool clicked = DeepDungeonUi.ClickCommenceButton();
 		if (clicked)
 		{
+			ConfirmedFloor=AllowedEntrances==0?_floor:ui.ChosenFloor;
 			_lastClickAtUtc = now;
             context.Entrance.Commenced();
 			_status = "已点击 ContentsFinderConfirm 确认按钮，等待进入副本";

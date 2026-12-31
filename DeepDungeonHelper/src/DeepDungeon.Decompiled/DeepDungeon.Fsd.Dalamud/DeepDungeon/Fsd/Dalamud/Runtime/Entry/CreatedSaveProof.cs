@@ -24,6 +24,33 @@ internal sealed class CreatedSaveProof
     private bool _entered;
     private string? _identity;
     internal bool Consumed { get;private set; }
+    internal bool Directed { get; private set; }
+    private bool _summitVerified;
+
+    internal bool PermitSummit(FarmingSession session,bool confirmed)
+    {
+        if (!Directed || !confirmed || Consumed || !_entered || _entry!=session.Plan.TerminalEntryFloor ||
+            session.Plan.TargetBand?.Last!=session.Plan.MaxFloor || Get(session)!=this) return false;
+        return _summitVerified=true;
+    }
+
+    // API 15 represents a freshly empty slot with a validated localized label
+    // and no row fingerprint. Keep the exact observed sibling; never synthesize one.
+    internal static CreatedSaveProof? ForTarget(uint dungeon,int slot,int floor,ulong actor,uint job,
+        IReadOnlyList<SaveSlotSnapshot>? rows,bool sent,bool strict)
+    {
+        if (!SpeedLevelingPolicy.IsValidEntry(dungeon,floor) || rows==null ||
+            !MemberSaveCheck.ValidRows(rows)) return null;
+        var receipt=AfterSelection(dungeon,slot,floor,actor,job,rows,sent);
+        if(receipt==null && !strict && sent && actor!=0 && job!=0 && slot is 0 or 1 &&
+            SpeedLevelingPolicy.IsValidEntry(dungeon,floor) && rows is { Count:2 } &&
+            rows[0].Index==0 && rows[1].Index==1 && rows[slot] is { Empty:true, Enterable:true, StartFloor:0 } &&
+            !string.IsNullOrWhiteSpace(rows[slot].Progress) && !string.IsNullOrWhiteSpace(rows[1-slot].Progress) &&
+            (rows[1-slot].Empty ? rows[1-slot].StartFloor==0 : !string.IsNullOrEmpty(rows[1-slot].RowFingerprint)))
+            receipt=new(dungeon,slot,floor,actor,job,rows[1-slot]);
+        if(receipt!=null) receipt.Directed=true;
+        return receipt;
+    }
 
     private CreatedSaveProof(uint dungeon,int slot,int floor,ulong actor,uint job,SaveSlotSnapshot sibling)
         => (_dungeon,_slot,_entry,_actor,_job,_other)=(dungeon,slot,floor,actor,job,sibling);
@@ -42,6 +69,16 @@ internal sealed class CreatedSaveProof
             rows[slot].Index!=slot || rows[1-slot].Index!=1-slot ||
             string.IsNullOrEmpty(rows[1-slot].RowFingerprint))return null;
         return new CreatedSaveProof(dungeon,slot,floor,actor,job,rows[1-slot]);
+    }
+
+    // Only the new-save menu can change a provisional starting floor.
+    // This cannot move an existing receipt to a different slot or owner.
+    internal bool SelectNewFloor(int floor,int allowed)
+    {
+        if (_entered || Consumed || _identity!=null || !SpeedLevelingPolicy.IsValidEntry(_dungeon,floor)
+            || (HoardBand.Bit(floor)&allowed)==0) return false;
+        _entry=floor;
+        return true;
     }
 
     internal bool ConfirmDuty(uint dungeon,int floor,(ulong Actor,uint Job) who,bool entryAcknowledged)
@@ -119,7 +156,8 @@ internal sealed class CreatedSaveProof
     {
         if(!Matches(dungeon,slot,rows,who))return false;
         var row=rows[slot];
-        return !row.Empty && row.Enterable && row.StartFloor>=_entry && row.StartFloor<=_entry+10 &&
+        bool terminal=Directed && _summitVerified && row.CompletedSelectable && row.StartFloor==_entry+9;
+        return !row.Empty && (row.Enterable || terminal) && row.StartFloor>=_entry && row.StartFloor<=_entry+10 &&
             (_identity==null || _identity==row.Identity) && !string.IsNullOrWhiteSpace(row.RowFingerprint);
     }
     internal void Consume()=>Consumed=true;

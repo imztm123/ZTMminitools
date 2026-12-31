@@ -67,7 +67,7 @@ internal static class TwRowPolicy
         if(string.IsNullOrWhiteSpace(labels.Empty) || labels.Empty.Length>128 ||
             TryFloor(labels.Empty,out _) || SaveSlotUiPolicy.IsBlockingMessage(labels.Empty.Trim(),labels.Failed,labels.Completed) ||
             !labels.Empty.Any(char.IsLetter)) {reason="empty-label-unavailable";return false;}
-        bool empty=false,blocked=false,failed=false;
+        bool empty=false,blocked=false,failed=false,completed=false;
         int start=0;
         var other=new StringBuilder();
         var identity=new List<string>();
@@ -93,7 +93,8 @@ internal static class TwRowPolicy
                     if(start!=0 && start!=floor){reason="conflicting-floors";return false;}
                     start=floor;continue;
                 case "failed": failed=true;break;
-                case "completed": case "blocked": blocked=true;break;
+                case "completed": completed=true;break;
+                case "blocked": blocked=true;break;
                 case "label":
                     if(text.Any(char.IsLetter))identity.Add(text);
                     break;
@@ -104,13 +105,14 @@ internal static class TwRowPolicy
         if(!empty && start==0){reason="progress-unreadable";return false;}
         // Only an explicitly verified delete list can select a failed row.
         // Entry still rejects it. Disabled, ambiguous and completed rows never qualify.
-        bool selectable = !disabled && !blocked &&
+        bool selectable = !disabled && !blocked && !completed &&
             (failed ? deleteList && !empty : empty || start%10==1);
         string progress=empty ? labels.Empty.Trim() : $"第{start}層";
         string source=empty || identity.Count==0 ? "" : Hash(string.Join("\u001f",identity));
         if(!SaveSlotUiPolicy.TryParse(index,progress,labels.Empty,source,selectable,out var parsed,out _) ||
             parsed.Empty!=empty || parsed.StartFloor!=start) {reason="invalid-progress";return false;}
-        slot=parsed with { RowFingerprint=Hash($"{dungeon}/{index}/{start}/{empty}/{other}") };
+        slot=parsed with { CompletedSelectable=deleteList && completed && !empty && !disabled && !failed && !blocked,
+            RowFingerprint=Hash($"{dungeon}/{index}/{start}/{empty}/{other}") };
         reason=blocked?"blocked":failed?"failed":disabled?"disabled":empty?"empty":"occupied";
         return true;
     }

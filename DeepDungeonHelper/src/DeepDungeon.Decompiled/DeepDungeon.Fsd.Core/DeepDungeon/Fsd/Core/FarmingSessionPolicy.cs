@@ -50,6 +50,7 @@ public static class FarmingSessionPolicy
 		// An inactivity removal must outrank even a coincident failure/abort.
 		if (result.InactivityExpelled)
 			return new(false, result.EntryFloor, false, false, "因长时间无操作被系统强制退出，已停止探索并保留存档。");
+		if (plan.Target!=null) return TargetHoard.Decide(plan,in result);
 		if (plan.IsSavedClimb && (!plan.ValidSavedClimb() || !result.DutyCompleted || result.DutyFailed || result.Aborted || result.EntryFloor < plan.StartFloor))
 		{
 			return new(false, result.EntryFloor, false, false, "接手登顶未正常通关，已停止并保留原存档。");

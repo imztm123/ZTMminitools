@@ -62,6 +62,7 @@ public sealed partial class GenericDeleteSaveFlow
     private SaveSlotSnapshot[] _requestedRows;
     private readonly SaveReadWait _requestWait=new();
     private long _deleteClickAt;
+    private bool VerifyReceipt => SaveEventCompat.Strict || Proof?.Directed==true;
     private nint _deleteWindow;
     private ushort _deleteWindowId;
 
@@ -138,7 +139,7 @@ public sealed partial class GenericDeleteSaveFlow
 	public void Prepare(RunContext context)
 	{
 		_ctx = context;
-        if(SaveEventCompat.Strict)
+        if(VerifyReceipt)
         {
             ResetDeleteConsent();
             SaveEventCompat.ResetRead();
@@ -185,7 +186,7 @@ public sealed partial class GenericDeleteSaveFlow
 			_approach.Reset();
 			return false;
 		}
-		if (SaveEventCompat.Strict && !_targetSlotObservedEmptyAfterDelete)
+		if (VerifyReceipt && !_targetSlotObservedEmptyAfterDelete)
         {
             if (Proof==null || Proof.Consumed)
                 return Fail("無法證明存檔為本次探索新建，保留存檔。", "receipt");
@@ -193,7 +194,7 @@ public sealed partial class GenericDeleteSaveFlow
                 return Fail("等待刪除清單或確認結果逾時。請手動檢查存檔，未重送指令。", "request-timeout");
         }
         // No path back to selection, confirmation or NPC requests after verification.
-        if (SaveEventCompat.Strict && VerifiedEmpty)
+        if (VerifyReceipt && VerifiedEmpty)
         {
             if (DateTime.Now < _nextTry) return false;
             bool list = DeepDungeonUi.TryGetVisibleAddon("DeepDungeonSaveData", out var window);
@@ -256,7 +257,7 @@ public sealed partial class GenericDeleteSaveFlow
 		MarkPresence("save", flag2);
 		MarkPresence("menu", flag3);
 		bool flag4 = flag | flag2 | flag3;
-        if (SaveEventCompat.Strict && flag4 && !_targetSlotObservedEmptyAfterDelete && _requestWait.Expired(Environment.TickCount64))
+        if (VerifyReceipt && flag4 && !_targetSlotObservedEmptyAfterDelete && _requestWait.Expired(Environment.TickCount64))
             return Fail("存檔視窗未就緒，已停止。請匯出日誌，未重送指令。", "window-timeout");
 		UpdateNoWindow(flag4);
 		if (flag4)
@@ -291,7 +292,7 @@ public sealed partial class GenericDeleteSaveFlow
                 SetStatus(_dungeon.Name + " Del: waiting for unrelated confirmation (" + error + ")");
 				return false;
 			}
-			if (SaveEventCompat.Strict)
+			if (VerifyReceipt)
             {
                 if (!flag2 || addon2==null || (nint)addon2!=_deleteWindow || addon2->Id!=_deleteWindowId ||
                     _requestedRows==null || Environment.TickCount64-_deleteClickAt>8000)
@@ -365,13 +366,15 @@ public sealed partial class GenericDeleteSaveFlow
 				_nextTry = DateTime.Now.AddMilliseconds(250.0);
 				return false;
 			}
-			if (SaveEventCompat.Strict && !_targetSlotObservedEmptyAfterDelete &&
+			if (VerifyReceipt && !_targetSlotObservedEmptyAfterDelete &&
                 (Proof==null || !Proof.Matches(_dungeon.DutyDungeonId,_slotIndex,slots,CreatedSaveProof.Current())))
                 return Fail("存檔來源、角色或另一槽位已變更，停止清理。", "slot-owner");
             if (slots.Single((SaveSlotSnapshot slot) => slot.Index == _slotIndex).Empty)
 			{
+                if(Proof?.Directed==true && !_deleteSubmittedAt.HasValue)
+                    return Fail(L10n.Text("目标槽在确认重置前已变为空槽，停止操作。","Slot empty before confirmation. Stopped."),"unexpected-empty");
 				bool firstEmpty = !_targetSlotObservedEmptyAfterDelete;
-                if (SaveEventCompat.Strict)
+                if (VerifyReceipt)
                 {
                     if (!AcceptEmpty(slots,CreatedSaveProof.Current(),Environment.TickCount64))
                         return Fail("核對空槽時角色或存檔已變更，停止清理。", "empty-mismatch");
@@ -394,14 +397,14 @@ public sealed partial class GenericDeleteSaveFlow
 			}
 			if (_deleteSubmittedAt.HasValue)
 			{
-				if (SaveEventCompat.Strict && Environment.TickCount64-_deleteSubmittedAt.Value<10000)
+				if (VerifyReceipt && Environment.TickCount64-_deleteSubmittedAt.Value<10000)
                 {
                     _nextTry=DateTime.Now.AddMilliseconds(250);
                     return false;
                 }
                 return Fail($"已送出删除确认，但重新读取后存档 {_slotIndex + 1} 仍非空，无法确认删除结果。", "still-occupied");
 			}
-			if (SaveEventCompat.Strict)
+			if (VerifyReceipt)
             {
                 if (_deleteSlotClickSent)
                 {
@@ -425,7 +428,7 @@ public sealed partial class GenericDeleteSaveFlow
 				return false;
 			}
 			_deleteSlotClickSent = true;
-            if(SaveEventCompat.Strict)
+            if(VerifyReceipt)
             {
                 _requestedRows=slots.ToArray();
                 _deleteClickAt=Environment.TickCount64;

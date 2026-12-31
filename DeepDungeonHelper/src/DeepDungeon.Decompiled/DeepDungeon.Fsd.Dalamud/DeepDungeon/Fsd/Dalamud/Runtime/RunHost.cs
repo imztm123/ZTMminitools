@@ -104,7 +104,7 @@ public sealed class RunHost : IDisposable
 
 	public bool Infinite => _multiLoopDriver?.InfiniteLoop ?? false;
 
-	public string CycleUnit => _context?.FarmingPlan?.CycleUnit ?? "采集轮数";
+	public string CycleUnit => ActiveFarming?.Directed==true ? "定向挖宝轮数" : _context?.FarmingPlan?.CycleUnit ?? "采集轮数";
 
 	public int FarmingFailures => (_attachedScenario as FarmingScenario)?.Session.Failures ?? 0;
 
@@ -313,6 +313,7 @@ public sealed class RunHost : IDisposable
 
 	internal static bool IsCompletedStop(string reason, MultiLoopDriver? driver)
 	{
+		if (reason=="target-hoard-complete") return driver!=null && !driver.LastStopWasError;
 		return (reason == "terminal-reward-confirmed" || reason == "fsd-final-loop-complete")
 			&& driver != null
 			&& !driver.InfiniteLoop
@@ -450,6 +451,11 @@ public sealed class RunHost : IDisposable
 			StopInDutyMovementAfterDutyExit();
 			_context.Grips.Capture(_context);
 			_attachedScenario.Update(framework);
+			if (_attachedScenario is FarmingScenario { Directed:true,Session.PlanConfirmed:true } route)
+            {
+                var target=route.Session.Plan.Target!;
+                _multiLoopDriver.SetTargets(Math.Max(1,target.Rounds),target.Rounds==0);
+            }
 			_lastStatus = _context.StatusLine ?? string.Empty;
 			_lastStatusIsError = _context.StatusIsError;
 			if (_context.Duty.IsInDuty && _context.EntryReadyForDuty && !_context.StatusIsError)
@@ -512,7 +518,14 @@ public sealed class RunHost : IDisposable
 					});
 					StopFsd("requested", null, "UpdateFsdMode");
 				}
-				else if (_attachedScenario.CountsAsCycle && _multiLoopDriver.ShouldStopAfterCurrentRun())
+				else if (_attachedScenario is FarmingScenario { MetQuantity:true } target)
+                {
+                    if (target.CountsAsCycle) _multiLoopDriver.IncrementLoop();
+                    _context.StatusLine=_lastStatus=target.Name+L10n.Text(" · 已达标，停止探索。"," · Target reached. Run complete.");
+                    StopFsd("target-hoard-complete",new { received=target.Session.SacksReceived,
+                        requested=target.Session.Plan.Target!.Quantity, saved=!target.CountsAsCycle },"UpdateFsdMode");
+                }
+                else if (_attachedScenario.CountsAsCycle && _multiLoopDriver.ShouldStopAfterCurrentRun())
 				{
 					string lastStopReason = _multiLoopDriver.LastStopReason;
 					Service.Log.Info("[MultiLoop] Stopping FSD: " + lastStopReason);
@@ -836,7 +849,7 @@ public sealed class RunHost : IDisposable
 
 	public void SetCycleTargets(int cycles, bool infinite)
 	{
-		if (ActiveFarming?.Session.Plan.IsSavedClimb == true) return;
+		if (ActiveFarming?.Session.Plan.IsSavedClimb == true || ActiveFarming?.Directed==true) return;
 		_multiLoopDriver?.SetTargets(cycles, infinite);
 	}
 
