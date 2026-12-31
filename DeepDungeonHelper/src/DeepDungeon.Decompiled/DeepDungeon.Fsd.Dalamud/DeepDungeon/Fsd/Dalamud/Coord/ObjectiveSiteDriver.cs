@@ -1209,11 +1209,14 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		if (partyExit && evidence.PassageActors.Count > 0) _seenPartyLamp = true;
 		PartyLampWaitReason = partyExit && flag10 && num16 == 0 && !passageGoal.HasValue && !awaitingMarkers
 			? DescribeMissingPartyLamp(evidence.PassageActors, _seenPartyLamp) : null;
-		PassageSearchExhausted = !partyExit && flag10 && num16 == 0 && exhausted;
+		PassageSearchExhausted = (!partyExit || Lanterns?.Avoiding == true) && flag10 && num16 == 0 && exhausted;
 		string text2;
 		if (flag10 && num16 == 0 && !passageGoal.HasValue)
 		{
-			text2 = PartyLampWaitReason ?? (PassageSearchExhausted ? "已完成地图标记的出口探查，找不到尚可尝试的灯笼。" : DescribePassageBlock(evidence));
+			text2 = PassageSearchExhausted && Lanterns?.Avoiding == true
+                ? L10n.Text("天宫未找到可安全前往的真灯笼，已停止探索，请手动接管。",
+                    "No safe Beacon of Passage found in Heaven-on-High. Exploration stopped. Please take over.")
+                : PartyLampWaitReason ?? (PassageSearchExhausted ? "已完成地图标记的出口探查，找不到尚可尝试的灯笼。" : DescribePassageBlock(evidence));
 		}
 		else
 		{
@@ -1724,7 +1727,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				evidence.RefreshSequence, Environment.TickCount64);
 		if (verifyingAbsence && Head is { Kind: ObjectiveSiteKind.Passage } prior
 			&& _selectedPassage is { } previous && previous.ActorId == prior.ActorId
-			&& !_failedWorkKeys.ContainsKey(previous.Key)) return previous;
+			&& Lanterns?.Avoids(previous.ActorId) != true && !_failedWorkKeys.ContainsKey(previous.Key)) return previous;
 		long num3;
 		if (CommitProtected)
 		{
@@ -1743,7 +1746,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		goto IL_0274;
 		IL_0274:
 		ulong committed = (ulong)num3;
-		if (!partyExit && committed != 0L)
+		if (!partyExit && committed != 0L && Lanterns?.Avoids(committed) != true)
 		{
 			PassageGoal? selectedPassage = _selectedPassage;
 			if (selectedPassage.HasValue)
@@ -1756,6 +1759,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		bool Eligible(PassageGoal goal) => !_failedWorkKeys.ContainsKey(goal.Key) && !_observedPassageWork.Contains(goal.Key);
+        if (_activity.PassageOpen && !_activity.InCombat && Lanterns is { Avoiding:true } survey)
+            return survey.FindExit(list, list2, _anchors, _navigationMap?.PassageObservationPoints,
+                point => distance.Meters(player,point), Eligible, _selectedPassage, partyExit,
+                Environment.TickCount64, out exhausted);
 		if (partyExit)
 			return PassageGoalPolicy.SelectParty(list, list2, point => distance.Meters(player, point), Eligible,
 				_selectedPassage?.ActorId ?? 0, committed);
@@ -1899,6 +1906,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			if (site.Kind == ObjectiveSiteKind.Passage)
 				Lanterns?.Failed(site.ActorId, failure?.ToString() ?? "unknown");
+            if (site.Kind == ObjectiveSiteKind.PassageSearch && Lanterns?.Avoiding == true)
+                Lanterns.FailedProbe(token.Key);
 			if (site.Kind == ObjectiveSiteKind.ConfirmedChest && site.Chest == FloorChestKind.Banded)
 			{
 				HoardChestRetryEntry entry = floorKnowledge.HoardChestRetry.GetOrCreate(site.Position);

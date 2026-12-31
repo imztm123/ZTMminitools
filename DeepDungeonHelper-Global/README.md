@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.4.7 · Dalamud API 15 · English game client**
+**Global build 1.0.4.8 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.4.8
+
+- Across all four deep dungeons, DDH keeps the first target while waiting for combat to begin. It pauses new pulls near coffers and while retrying them. Existing fights, party support and necessary clearance continue.
+- In Heaven-on-High, DDH avoids suspected false beacons. If no safe exit is visible, it checks other marked rooms, then the remaining reachable rooms and doorways. If the search ends without a safe exit, DDH asks you to take over.
+- The Moon supporter 狐狸 now appears under the same name in all interface languages.
 
 ## Changes in 1.0.4.7
 
@@ -100,7 +106,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.4.7-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.4.8-global.zip).
 
 ## Install
 
@@ -119,8 +125,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.4.6。修复四宫重新入场时可能重复选择同一存档的问题，降低菜单切换期间客户端崩溃的风险。确认窗口稳定后再操作，回应不明时停止并保留存档。正常失败重试及循环规则不变。
+本次同步国服 1.0.4.7。修复四宫开箱、回头重试时频繁切换目标而额外拉怪的问题。天宫绕开已识别的疑似假灯，看不到真灯时主动探查全图。更新月亮支持者「狐狸」的署名。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `28b40e39ff1964372997a405f7ea2d0c7cf993c2beca03e1e5732b61f18ce868`
+SHA-256 `9d3b618d84846bca0f5e5764a3625355581fc5b5bbf0bde53174827429d93fcc`

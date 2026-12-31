@@ -262,7 +262,13 @@ internal sealed class CombatAssistPolicy
         return new(mob, source, HoldFire: mob == null);
     }
 
-	private static void Apply(in CombatTargetChoice decision)
+	// Never revive an excluded, obscured or abandoned target just to keep a pull stable.
+    private static bool CanKeepFirst(RunContext ctx, IBattleChara first, Vector3 origin, float range) =>
+        !ctx.HasHoardBlocker && first.IsTargetable && !first.IsDead && first.CurrentHp > 0 &&
+        ctx.IsNewCombatTargetAllowed(first) && !ctx.IsCombatTargetSuppressed(first.GameObjectId) &&
+        CombatPositionNavigation.CheckAttack(origin, first.Position, range).Allowed;
+
+    private static void Apply(in CombatTargetChoice decision)
 	{
 		IBattleChara target = decision.Target;
 		if (target != null && !target.IsDead && target.IsTargetable)
@@ -334,6 +340,36 @@ internal sealed class CombatAssistPolicy
 				AllowTreasureSupport = allowTreasureSupport
 			}, localPlayer.Position);
 			IBattleChara target = decision.Target;
+            // Arbitrate before giving the target to the item policy, ACR or auto-attack.
+            var pulls = isBossFloor || evadeOnly ? null : floor?.Pulls;
+            var now = DateTime.UtcNow;
+            ulong candidateId = target?.GameObjectId ?? 0;
+            var pull = pulls?.Decide(candidateId, now, flag) ?? PullDecision.Allow;
+            bool support = decision.Source == "summit-support" ||
+                (pull != PullDecision.Allow && target != null && context.FarmingPlan?.IsTeam == true &&
+                    DefaultTargetProvider.IsTeamAttacker(target, localPlayer.GameObjectId));
+            if (support) pull = PullDecision.Allow;
+            if (pull != PullDecision.Allow)
+            {
+                // Only retain our actual hard target. A lost target must not be re-acquired
+                // through a wall or override a mechanic stop or a manual target change.
+                if (pull == PullDecision.KeepFirst && target != null && !decision.HoldFire &&
+                    decision.Source != "encounter" && previousTarget == pulls.Pending(now) &&
+                    Service.TargetManager.Target is IBattleChara first && first.GameObjectId == previousTarget &&
+                    CanKeepFirst(context, first, localPlayer.Position, engageRange))
+                    decision = new CombatTargetChoice(first, "pull-pending");
+                else
+                {
+                    if (pull == PullDecision.KeepFirst) pull = PullDecision.WaitForContact;
+                    decision = new CombatTargetChoice(null,
+                        pull == PullDecision.WaitForChest ? "chest-no-new-pull" : "pull-wait-contact");
+                }
+                _decision = decision;
+                target = decision.Target;
+                // Select() caches even a rejected candidate. Keep ownership accurate
+                // if BeforeCombat suspends this tick to use a floor item.
+                SelectedId = target?.GameObjectId ?? previousTarget;
+            }
             // Test the actual winning candidate, never an arbitrary nearby mob or a stale clearing ID.
             if (!isBossFloor && !passageOpen && floor?.Items.MonitoringRanged == true &&
                 floor.Items.BeforeCombat(target,localPlayer,engageRange,flag,decision.HoldFire,floor.Survey))
@@ -348,7 +384,7 @@ internal sealed class CombatAssistPolicy
 			if (target == null)
 			{
 				// Drop only our own stale target when a teammate's attacker disengages.
-				if ((decision.Source == "summit-support" || (!isBossFloor && (flag || passageOpen))) && previousTarget != 0
+				if ((pull != PullDecision.Allow || decision.Source == "summit-support" || (!isBossFloor && (flag || passageOpen))) && previousTarget != 0
 					&& Service.TargetManager.Target?.GameObjectId == previousTarget)
 					Service.TargetManager.Target = null;
 				if (!flag && !passageOpen && Service.TargetManager.Target is IBattleChara battleChara && (!context.IsNewCombatTargetAllowed(battleChara) || context.IsCombatTargetSuppressed(battleChara.GameObjectId)))
@@ -372,6 +408,10 @@ internal sealed class CombatAssistPolicy
                         Service.TargetManager.Target?.GameObjectId == target.GameObjectId))
                 {
                     context.PrepareCombat(target.GameObjectId);
+                    // Holding a substitute must never extend the wait. A real candidate
+                    // can refresh coverage while the rotation still has the target.
+                    if (pull == PullDecision.Allow && !passageOpen && !support)
+                        pulls?.Prepared(target.GameObjectId, now);
                     if (isBossFloor) _readyBoss = (target.GameObjectId, reach, Service.Framework.LastUpdateUTC);
                 }
 			}
@@ -407,7 +447,8 @@ internal sealed class CombatAssistPolicy
 					currentTargetId = Service.TargetManager.Target?.GameObjectId,
 					selectedTargetId = SelectedId,
 					targetHp = target?.CurrentHp,
-					clearingTargetId = context.ClearingTargetId
+					clearingTargetId = context.ClearingTargetId,
+                    candidateId, pendingPull = pulls?.Pending(now), pullDecision = pull.ToString()
 				});
 			}
 		}

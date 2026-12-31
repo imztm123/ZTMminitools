@@ -23,7 +23,7 @@ internal static class SupporterList
     internal static readonly Supporter[] Entries =
     [
         new(SupporterTier.Sun, "transparent-duck"),
-        new(SupporterTier.Moon, null), // TODO: 匿名支持者，确认公开昵称后替换 null
+        new(SupporterTier.Moon, "狐狸"),
         new(SupporterTier.Moon, null), // TODO: 匿名支持者，确认公开昵称后替换 null
         new(SupporterTier.Star, null)  // TODO: 匿名支持者，确认公开昵称后替换 null
     ];

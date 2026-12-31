@@ -140,13 +140,16 @@ public sealed class DecemberFeatureTests
     }
 
     [Fact]
-    public void Supporter_data_is_anonymous_and_flows_on_narrow_windows()
+    public void Public_supporter_names_are_literal_and_others_remain_anonymous_in_every_language()
     {
         var list = SupporterList.Entries;
         Assert.Equal("transparent-duck", Assert.Single(list, x => x.Tier==SupporterTier.Sun).Nickname);
         Assert.Equal(2,list.Count(x=>x.Tier==SupporterTier.Moon));
         Assert.Single(list,x=>x.Tier==SupporterTier.Star);
-        Assert.All(list.Skip(1),x=>Assert.Null(x.Nickname));
+        var fox = Assert.Single(list,x=>x.Tier==SupporterTier.Moon && x.Nickname!=null);
+        Assert.Equal("狐狸",fox.Nickname);
+        Assert.Single(list,x=>x.Tier==SupporterTier.Moon && x.Nickname==null);
+        Assert.Null(Assert.Single(list,x=>x.Tier==SupporterTier.Star).Nickname);
         Assert.True(SupporterList.Fits(90,75,10,175));
         Assert.False(SupporterList.Fits(90,75,10,174));
         var saved=DdhLanguage.Current;
@@ -156,6 +159,9 @@ public sealed class DecemberFeatureTests
             {
                 DdhLanguage.Select(new(),lang);
                 Assert.All(list,x=>Assert.NotEmpty(x.Label));
+                Assert.Equal("狐狸",fox.Label);
+                Assert.All(list.Where(x=>x.Nickname==null),
+                    x=>Assert.Equal(DdhLanguage.Text("匿名支持者","Anonymous supporter"),x.Label));
                 Assert.Equal(3,list.Select(x=>x.Tooltip).Distinct().Count());
                 Assert.True(FsdEngine.SearchContains(DdhLanguage.Text("特别鸣谢","Special thanks"),"特别鸣谢"));
             }

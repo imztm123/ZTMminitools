@@ -58,7 +58,7 @@ internal sealed class HohLanternSession
     }
 }
 
-internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bool trustedClient,
+internal sealed partial class HohLanternSurvey(byte floor, HohLanternSession session, bool trustedClient,
     Action<string,object> record) : IDisposable
 {
     internal sealed record Route(Vector3[] Points, float Length);
@@ -136,6 +136,7 @@ internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bo
                 if (!seen) changed=true;
             }
             if (changed) ResetPaths();
+            dirty |= ObserveLocations(frame);
             dirty |= changed || previousCount!=_stable.Count;
             _last=frame;
         }
@@ -180,6 +181,7 @@ internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bo
         _cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var token=_cancel.Token;
         // One job at a time per immutable bitmap. Never access the game API off the framework thread.
+        var grid = SafeTerrain(map);
         _work=Task.Run(() =>
         {
             var result = new Dictionary<ulong,Route>();
@@ -189,7 +191,7 @@ internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bo
                 {
                     token.ThrowIfCancellationRequested();
                     if (!c.Eligible || c.Beacon.State!=4 || c.Beacon.ActorId==0) continue;
-                    var path=Plan(map,player,c.Beacon.Position,_search,token);
+                    var path=Plan(grid,player,c.Beacon.Position,_search,token);
                     if (path!=null) result[c.Beacon.ActorId]=path;
                 }
                 return new Routes(result,null);
@@ -292,6 +294,16 @@ internal sealed class HohLanternSurvey(byte floor, HohLanternSession session, bo
     internal void False(ulong id, uint? arg)
     {
         session.False(floor,id,arg,record);
+        if (id!=0 && _last != null)
+            foreach (var a in _last.PassageActors)
+                if (a.GameObjectId==id && a.BaseId==HohLanternPolicy.Lamp &&
+                    !NativePassageAvailability.IsRemoved(a.BaseId,a.SharedTimelineState) && float.IsFinite(a.Position.LengthSquared()))
+                {
+                    _confirmed.Add(id);
+                    _risks[id]=Xz(a.Position);
+                    RefreshObstacles();
+                    break;
+                }
         if (id!=0 && id==_preferred) Fallback("preferred-false");
         ResetPaths();
     }

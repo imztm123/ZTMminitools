@@ -1,6 +1,12 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.3.9 · Dalamud API 13 · .NET 9**
+**台服 1.0.3.10 · Dalamud API 13 · .NET 9**
+
+## 1.0.3.10 更新
+
+- 四宮普通樓層在等待進入戰鬥期間保留原目標。接近寶箱、等待互動結果或返回重試時暫停主動引怪，降低同時引到兩隻怪的機率。既有戰鬥、支援隊友與必要的清怪照常進行。
+- 天之御柱在本次探索驗證燈籠判斷後，會繞開已辨識的疑似假燈。若看不到真燈，先前往其他出口標記，再搜尋其餘可抵達的房間與門口。找不到安全出口時會提示手動接管。
+- 特別鳴謝中一位月亮支持者的署名改為「狐狸」，切換語言時保留原名。
 
 ## 1.0.3.9 更新
 
@@ -18,7 +24,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.3.9-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.3.10-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -35,4 +41,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `8ad20d176528a8fd1feab91279c2ac2ff023c3bac4b07f1ee341de827f718891`
+安裝包 SHA-256 `a2f6a71c63594ae8dba22308f13810553ff455939547c7a3ac8a7103209469a0`

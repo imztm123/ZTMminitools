@@ -364,6 +364,41 @@ public sealed class Batch9OpenChestRecoveryTests
         Assert.Equal(OpStatus.Succeeded,op.Tick(facts,boundary,T0.AddSeconds(23.2),Authority()));
     }
 
+    [Theory]
+    [InlineData(FloorChestKind.Gold)]
+    [InlineData(FloorChestKind.Silver)]
+    [InlineData(FloorChestKind.Bronze)]
+    [InlineData(FloorChestKind.Banded)]
+    public void Pre_contact_wait_does_not_spend_a_coffer_attempt_or_allow_a_fresh_pull(object kind)
+    {
+        var op=new OpenChestOp(new ChestInteractionTarget(Chest,(FloorChestKind)kind));
+        var guard=new FloorPullGuard();
+        var boundary=new FakeNativeBoundary
+        {
+            Observation=Observation(Chest,true,CombatSight.Clear,CombatSight.Clear,false),
+            AcceptOnInteract=true
+        };
+        guard.Prepared(42,T0);
+        var facts=Facts(Chest);
+        for (int ms=0;ms<=2100;ms+=100)
+        {
+            var now=T0.AddMilliseconds(ms);
+            boundary.AllowStart=guard.CanStartChest(now);
+            var result=op.Tick(facts,boundary,now,Authority());
+            guard.Observe(op,op.Objective,null,now);
+            Assert.Equal(PullDecision.WaitForChest,guard.Decide(43,now));
+            if (ms<2000)
+            {
+                Assert.Equal(OpStatus.Running,result);
+                Assert.Equal(0,boundary.TryChestInteractCalls);
+                Assert.Equal(0,op.Attempts);
+            }
+            if (boundary.TryChestInteractCalls>0) break;
+            op.OnNavArrived();
+        }
+        Assert.Equal(1,boundary.TryChestInteractCalls);
+    }
+
     private static OpenChestOp CreateOp(List<(string Event, object Data)>? events = null)
 	{
 		return new OpenChestOp(
@@ -546,10 +581,8 @@ public sealed class Batch9OpenChestRecoveryTests
 			return TimeoutSeconds;
 		}
 
-		public bool CanStartChest(ChestInteractionAttempt attempt)
-		{
-			return true;
-		}
+		internal bool AllowStart = true;
+        public bool CanStartChest(ChestInteractionAttempt attempt) => AllowStart;
 
 		public ChestPositionObservation ObserveChestPosition(ChestInteractionAttempt attempt, FloorObjectEvidenceSnapshot? evidence)
 		{

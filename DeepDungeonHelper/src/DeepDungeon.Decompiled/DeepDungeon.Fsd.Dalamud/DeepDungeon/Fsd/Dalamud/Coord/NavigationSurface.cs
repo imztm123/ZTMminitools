@@ -203,6 +203,8 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 
 	internal Func<Vector2, NavigationCommand, bool>? BlastGuard { get; init; }
 	internal Func<Vector2, NavigationCommand, bool> LanternGuard { get; init; }
+    internal Func<INavigationGrid, INavigationGrid> LanternTerrain { get; init; }
+    private HohLanternGrid _lastLampGrid;
 
 	internal bool NeedsSafetyPlan
 	{
@@ -806,6 +808,19 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		}
 		planningGrid = GetTemporaryPlanningGrid(navBitmap, utcNow);
 		ApplySightTraps(ref planningGrid, utcNow);
+        if (LanternTerrain != null)
+        {
+            if (region == null && _snapshot == null && planningGrid != null)
+                planningGrid = LanternTerrain(planningGrid);
+            var lampGrid = planningGrid as HohLanternGrid;
+            if (!ReferenceEquals(_lastLampGrid, lampGrid))
+            {
+                _lastLampGrid = lampGrid;
+                InvalidatePlanning(utcNow);
+                DropRoute();
+                _nextReplan = utcNow;
+            }
+        }
 		if (_watchdogRetreatPoint.HasValue)
 		{
 			bool retreatInterrupted = BlastGuard?.Invoke(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,

@@ -84,7 +84,10 @@ internal sealed class DefaultTargetProvider : ICombatTargetProvider
 		return true;
 	}
 
-	private static bool TargetsTeammate(ulong targetId, ulong selfId)
+	internal static bool IsTeamAttacker(IBattleChara mob, ulong selfId) =>
+        CombatTargetingHelpers.IsFighting(mob) && TargetsTeammate(mob.TargetObjectId, selfId);
+
+    private static bool TargetsTeammate(ulong targetId, ulong selfId)
 	{
 		if (targetId == 0 || targetId == selfId) return false;
 		for (int i = 0; i < Service.PartyList.Length; i++)

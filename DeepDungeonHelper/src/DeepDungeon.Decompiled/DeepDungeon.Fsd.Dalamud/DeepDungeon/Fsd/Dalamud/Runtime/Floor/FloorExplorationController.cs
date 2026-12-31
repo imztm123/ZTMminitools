@@ -518,6 +518,8 @@ internal sealed class FloorExplorationController : IDisposable
 					? (_ctx?.Encounters as EncounterMechanicHost)?.DragonHeads : null,
 				BlastGuard = _zaghnal.AllowsCommand,
 				LanternGuard = _lanterns == null ? null : AllowsLanternStep,
+                LanternTerrain = _lanterns == null ? null : grid =>
+                    _normalActivity.PassageOpen && !_normalActivity.InCombat ? _lanterns.SafeTerrain(grid) : grid,
 				SightEvidence = () => Kind == FloorRuntimeKind.Normal ? ObjectEvidence.Current : null,
 				ActiveProbe = () => Kind == FloorRuntimeKind.Normal && !_normalActivity.InCombat &&
 					Service.LocalPlayer is { IsDead: false } ? _siteSearch?.Head : null,
@@ -561,7 +563,7 @@ internal sealed class FloorExplorationController : IDisposable
 		IL_02e5:
 		if (_coordReal == null)
 		{
-			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, SelectHoardBlocker, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke());
+			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, SelectHoardBlocker, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke(), pulls: Pulls);
 		}
 		return;
 		IL_00c2:
@@ -608,7 +610,9 @@ internal sealed class FloorExplorationController : IDisposable
 		goto IL_02e5;
 	}
 
-	internal bool ActiveHoardBlocker => _ctx.HasHoardBlocker && _coordPipeline?.ActiveChestOp?.Claim.Verb
+	internal FloorPullGuard Pulls { get; } = new();
+
+    internal bool ActiveHoardBlocker => _ctx.HasHoardBlocker && _coordPipeline?.ActiveChestOp?.Claim.Verb
         is AttackTargetVerb { IsHoardBlocker: true } attack && attack.TargetId == _ctx.ClearingTargetId;
 
     private unsafe EnemyChaseTarget? SelectHoardBlocker(Vector3 player, Vector3 chest, ulong previous)
@@ -1051,8 +1055,10 @@ internal sealed class FloorExplorationController : IDisposable
                     if (chest.NativeStateAvailable)
                         metrics.Chest(chest.Object.GameObjectId, NativeTreasureCompletionPlanner.IsOpenedState((byte)chest.State, (byte)chest.Flags));
         }
+        if (_normalActivity.InCombat) Pulls.Engaged();
         _coordPipeline.Tick(Floor, RoomGraph.GetLocalPlayerRoomIndex(dd), DateTime.UtcNow, localPlayer.Position, _normalActivity.InCombat, localPlayer.IsDead, _normalActivity.PassageOpen, _navigation.NeedsSafetyPlan, passageDestination, passageRoomCenter, num, current, coordReal, passageActorPosition);
-		if (_ctx != null && _coordPipeline.PassageProblem is string problem)
+		Pulls.Observe(_coordPipeline.ActiveChestOp, _coordPipeline.SelectedObjective, _ctx?.ClearingTargetId, DateTime.UtcNow);
+        if (_ctx != null && _coordPipeline.PassageProblem is string problem)
 		{
 			RecordReplayEvent("party-passage-timeout", new { floor = Floor, problem,
 				passage = _coordPipeline.PassageOperation?.WaitEvidence, waitingForUnlock = _siteDriver?.WaitingForUnlock == true });
@@ -2822,7 +2828,14 @@ internal sealed class FloorExplorationController : IDisposable
 
 	private bool AllowsLanternStep(Vector2 player, NavigationCommand command)
 	{
-		if (_lanterns == null || _normalActivity.InCombat || _siteDriver?.Head is not { Kind: ObjectiveSiteKind.Passage } goal ||
+		if (_lanterns == null || _normalActivity.InCombat) return true;
+        // Also guard room searches, smoothed segments and watchdog corrections.
+        if (_normalActivity.PassageOpen && !_lanterns.ClearStep(player,command))
+        {
+            _siteDriver?.MarkRouteDirty();
+            return false;
+        }
+        if (_siteDriver?.Head is not { Kind: ObjectiveSiteKind.Passage } goal ||
 			_siteDriver.CommitProtected || _siteDriver.LanternWaiting || _lanterns.AllowsStep(player,command,goal.ActorId))
 			return true;
 		_siteDriver.MarkRouteDirty();

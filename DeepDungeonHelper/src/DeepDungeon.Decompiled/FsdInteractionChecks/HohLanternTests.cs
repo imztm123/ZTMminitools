@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud;
 using DeepDungeon.Fsd.Dalamud.Coord;
+using DeepDungeon.Fsd.Dalamud.Map;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using MasterPlayer.MechanicRuntime;
 using Xunit;
@@ -219,5 +220,168 @@ public sealed class HohLanternTests
         session.False(97,2,0x502,Record);
         Assert.True(session.Counterexample);
         Assert.Equal(Original,Pick(3300));
+    }
+
+    [Fact]
+    public void HoH42_replay_skips_both_loaded_decoys_probes_room_13_then_transfers_to_live_actor()
+    {
+        var key = new FloorMapKey(2,5,773,2);
+        FloorMap.Reset();
+        try
+        {
+            var map=FloorMap.Get(key,42);
+            Assert.NotNull(map);
+            var grid=new NavBitmap(map!,key,[0,0,0,0,0,10,14,14,22,0,203,15,15,39,0,9,45,45,5,0,0,0,0,0,0]);
+            Vector3 start=new(282.7f,0,259.5f);
+            static Option At(ulong id, int room, float x, float z, uint arg) =>
+                new(new(id,2009507,4,room,new(x,0,z)),arg,true,true,0);
+            var a=At(1073742525,16,282.5829f,341.8852f,0x1E0502);
+            var b=At(1073742527,17,354.366f,355.1756f,0x1D0502);
+            var real=At(1073742530,13,403.5f,299.9f,0x502);
+            var marked=grid.RoomAnchors.Where(r=>r.Room is 13 or 16 or 17)
+                .Select(r=>new PassageSearchPoint(r.Room,r.Pos)).ToArray();
+            Assert.Equal(3,marked.Length);
+            using var sweep=new HohLanternSurvey(42,new(),true,(_,_)=>{});
+            var visible=new List<PassageBeacon>{a.Beacon,b.Beacon};
+            PassageGoal? Pick(long t,PassageGoal? prior=null) =>
+                sweep.FindExit(visible,marked,grid.RoomAnchors,grid.PassageObservationPoints,
+                    p=>Vector3.Distance(start,p),_=>true,prior,false,t,out _);
+            sweep.Observe(Frame(1,a,b),grid,0);
+            var probe=Pick(0);
+            Assert.True(probe is { IsSearch:true, Room:13 });
+            sweep.Observe(Frame(2,a,b),grid,100);
+            Assert.Equal(probe,Pick(100,probe));
+            Assert.False(sweep.ClearStep(new(start.X,start.Z),
+                new(NavigationCommandKind.Move,new(a.Beacon.Position.X,a.Beacon.Position.Z))));
+            var terrain=sweep.SafeTerrain(grid);
+            Assert.Same(terrain,sweep.SafeTerrain(grid));
+            Assert.False(terrain.CanStand(a.Beacon.Position));
+            Assert.False(terrain.CanStand(b.Beacon.Position));
+            Assert.NotNull(HohLanternSurvey.Plan(terrain,start,probe!.Value.Position,new(),default));
+            visible.Add(real.Beacon);
+            sweep.Observe(Frame(3,a,b,real),grid,200);
+            Assert.True(Pick(200,probe) is {IsSearch:true});
+            sweep.Observe(Frame(4,a,b,real),grid,300);
+            var exit=Pick(300,probe);
+            Assert.Equal(real.Beacon.ActorId,exit?.ActorId);
+            var route=HohLanternSurvey.Plan(terrain,start,exit!.Value.Position,new(),default);
+            Assert.NotNull(route);
+            for (int i=1;i<route!.Points.Length;i++)
+            {
+                var p=route.Points[i-1];
+                var q=route.Points[i];
+                Assert.True(sweep.ClearStep(new(p.X,p.Z),new(NavigationCommandKind.Move,new(q.X,q.Z))));
+            }
+        }
+        finally { FloorMap.Reset(); }
+    }
+
+    [Theory]
+    [InlineData(0x1D0502)]
+    [InlineData(0x1E0502)]
+    [InlineData(0x1F0502)]
+    public void Single_decoy_searches_unmarked_rooms_and_doors_then_stops_without_entering_it(int value)
+    {
+        var lamp=Near with {Arg=(uint)value};
+        Map map=new();
+        using var survey=new HohLanternSurvey(97,new(),true,(_,_)=>{});
+        survey.Observe(Frame(1,lamp),map,0);
+        var done=new HashSet<string>();
+        PassageGoal? Pick(long t,out bool exhausted) =>
+            survey.FindExit([lamp.Beacon],[],[(2,new(7,0,5)),(3,new(8,0,6))],
+                [new(3,new(7,0,3),5)],p=>p.X,g=>!done.Contains(g.Key),null,false,t,out exhausted);
+        var first=Pick(0,out _);
+        Assert.True(first is { Room:2,IsSearch:true });
+        survey.FailedProbe(first!.Value.Key);
+        var second=Pick(100,out _);
+        Assert.True(second is { Room:3,IsSearch:true,SearchDoor:0 });
+        done.Add(second!.Value.Key);
+        var door=Pick(200,out _);
+        Assert.True(door is { IsSearch:true,SearchDoor:5 });
+        done.Add(door!.Value.Key);
+        Assert.Null(Pick(300,out var failed));
+        Assert.False(failed);
+        Assert.Null(Pick(3300,out failed));
+        Assert.False(failed);
+        survey.Observe(Frame(2,lamp),map,3400);
+        Assert.Null(Pick(3400,out failed));
+        Assert.True(failed);
+        survey.Observe(Frame(3),map,3600);
+        Assert.True(survey.Avoids(lamp.Beacon.ActorId));
+        survey.Observe(Frame(4,lamp with {Beacon=lamp.Beacon with {State=1024}}),map,3700);
+        Assert.False(survey.Avoiding);
+    }
+
+    [Fact]
+    public void Untrusted_clients_require_a_local_transfer_and_unknown_or_pending_lamps_are_not_promoted()
+    {
+        Map map=new();
+        var session=new HohLanternSession();
+        using var survey=new HohLanternSurvey(42,session,false,(_,_)=>{});
+        survey.Observe(Frame(1,Near),map,0);
+        survey.Observe(Frame(2,Near),map,100);
+        Assert.False(survey.Avoiding);
+        session.Stepped(41,55,0x502,true,0,(_,_)=>{});
+        session.Loaded(2,42,180,(_,_)=>{});
+        var waiting=Far with { Beacon=Far.Beacon with {State=16} };
+        var unknown=Lamp(3,0,8,null);
+        survey.Observe(Frame(3,Near,waiting,unknown),map,200);
+        survey.Observe(Frame(4,Near,waiting,unknown),map,300);
+        Assert.True(survey.Avoids(1));
+        PassageGoal? Pick(bool party) => survey.FindExit([Near.Beacon,waiting.Beacon,unknown.Beacon],
+            [],[(2,new Vector3(8,0,8))],null,p=>p.Length(),_=>true,
+            new PassageGoal(1,waiting.Beacon.Position,2),party,300,out _);
+        Assert.True(Pick(false) is {IsSearch:true});
+        Assert.True(Pick(true) is {ActorId:2});
+    }
+
+    [Fact]
+    public void Blocked_straight_route_detours_and_command_corrections_cannot_cut_the_trigger()
+    {
+        Map map=new();
+        var risk=Lamp(1,6,0,0x1D0502);
+        using var survey=new HohLanternSurvey(42,new(),true,(_,_)=>{});
+        survey.Observe(Frame(1,risk,Far),map,0);
+        var terrain=survey.SafeTerrain(map);
+        Assert.False(terrain.CanTraverse(Vector3.Zero,Far.Beacon.Position));
+        var route=HohLanternSurvey.Plan(terrain,Vector3.Zero,Far.Beacon.Position,new(),default);
+        Assert.NotNull(route);
+        Assert.True(route!.Length>12);
+        Assert.True(survey.ClearStep(new(6,1),new(NavigationCommandKind.Move,new(6,4))));
+        Assert.False(survey.ClearStep(new(6,1),new(NavigationCommandKind.Move,new(6,-4))));
+        Assert.False(survey.ClearStep(new(0,0),new NavigationCommand(NavigationCommandKind.Move,new(9,4)) {Correction=new(6,0)}));
+        survey.Observe(Frame(2,risk with { Beacon=risk.Beacon with {State=1024} },Far),map,100);
+        Assert.Same(map,survey.SafeTerrain(map));
+        Assert.False(terrain.CanTraverse(Vector3.Zero,Far.Beacon.Position));
+    }
+
+    [Theory]
+    [InlineData(4,770,259.6996f,307.137f,321.3753f,334.3307f,295.0535f,358.6997f,
+        new int[]{0,0,0,0,0,10,14,30,6,0,203,47,15,7,0,9,45,45,5,0,0,0,0,0,0})]
+    [InlineData(97,785,281.6307f,257.962f,196.4953f,300.2192f,281.8259f,281.5206f,
+        new int[]{0,0,0,0,0,10,46,14,6,0,43,47,15,7,0,25,205,13,5,0,0,0,0,0,0})]
+    public void Existing_floor_routes_still_reach_the_exit_after_a_false_event(int floor,int territory,
+        float startX,float startZ,float exitX,float exitZ,float decoyX,float decoyZ,int[] flags)
+    {
+        FloorMap.Reset();
+        try
+        {
+            var key=new FloorMapKey(2,(floor-1)/10+1,(uint)territory,2);
+            var map=FloorMap.Get(key,(byte)floor);
+            Assert.NotNull(map);
+            var grid=new NavBitmap(map!,key,flags.Select(x=>(ushort)x).ToArray());
+            var left=Lamp(45,startX,startZ,0x1D0502,1024);
+            var risk=Lamp(46,decoyX,decoyZ,0x1E0502);
+            var real=Lamp(47,exitX,exitZ,0x502);
+            using var survey=new HohLanternSurvey((byte)floor,new(),true,(_,_)=>{});
+            survey.Observe(Frame(1,left,risk,real),grid,0);
+            survey.Observe(Frame(2,left,risk,real),grid,100);
+            var destination=survey.FindExit([left.Beacon,risk.Beacon,real.Beacon],[],grid.RoomAnchors,
+                grid.PassageObservationPoints,p=>Vector3.Distance(left.Beacon.Position,p),_=>true,null,false,100,out _);
+            Assert.Equal(47UL,destination?.ActorId);
+            Assert.NotNull(HohLanternSurvey.Plan(survey.SafeTerrain(grid),left.Beacon.Position,
+                destination!.Value.Position,new(),default));
+        }
+        finally { FloorMap.Reset(); }
     }
 }

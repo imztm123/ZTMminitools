@@ -17,6 +17,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 	private readonly Func<Vector3> _playerPos;
 
 	private readonly Func<FsdChestInteraction?> _chest;
+    private readonly FloorPullGuard _pulls;
 
 	private readonly Func<SiteSearchBoundary?> _search;
 
@@ -44,11 +45,12 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	public string? LastNavFailure => _surface().Failure;
 
-	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<Vector3,Vector3,ulong,EnemyChaseTarget?> hoardBlocker, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, BossNavigationTarget?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null)
+	public RealNativeBoundary(Func<NavigationSurface> surface, Func<Vector3> playerPos, Func<FsdChestInteraction?> chest, Func<SiteSearchBoundary?> search, Func<Vector3, bool, bool, EnemyChaseTarget?> chase, Func<AttackTargetVerb, NavOutcome> attack, Func<Vector3,Vector3,ulong,EnemyChaseTarget?> hoardBlocker, Func<ChestInteractionAttempt, ChestOvercapProgress>? chestOvercap = null, Func<EncounterPlanningSnapshot, BossNavigationTarget?>? selectEncounter = null, Action? beginTemporaryZeroOffset = null, Action? endTemporaryZeroOffset = null, FloorPullGuard pulls = null)
 	{
 		_surface = surface;
 		_playerPos = playerPos;
 		_chest = chest;
+        _pulls = pulls;
 		_search = search;
 		_chase = chase;
 		_chestOvercap = chestOvercap;
@@ -204,7 +206,9 @@ internal sealed class RealNativeBoundary : INativeBoundary
 
 	public bool CanStartChest(ChestInteractionAttempt attempt)
 	{
-		return _chest()?.CanStart(attempt, attempt.Waypoint) ?? false;
+		// Use the existing pre-open wait, without spending a chest attempt.
+        return (_pulls?.CanStartChest(DateTime.UtcNow) ?? true) &&
+            (_chest()?.CanStart(attempt, attempt.Waypoint) ?? false);
 	}
 
 	public ChestOvercapProgress ResolveChestOvercap(ChestInteractionAttempt attempt)
