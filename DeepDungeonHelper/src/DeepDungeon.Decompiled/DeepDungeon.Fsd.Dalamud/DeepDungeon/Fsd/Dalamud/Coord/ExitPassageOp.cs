@@ -39,7 +39,12 @@ internal sealed class ExitPassageOp : FloorOperation
 	private ushort? _lampState;
 	private uint? _lampBaseId;
 	internal object WaitEvidence => new { baseId = _lampBaseId, actorId = _actorId, state = _lampState,
-		partyWait = _partyWaitSeconds, waiting = WaitingForParty, waitingForLamp = WaitingForLamp };
+		partyWait = _partyWaitSeconds, waiting = WaitingForParty, waitingForLamp = WaitingForLamp,
+		stage = _stage.ToString(), actorDistanceXZ = _actorDistance, inTrigger = _insideTrigger,
+		replans = _movement.Replans, transferWait = _transitionWaitSeconds, entry = _stage == Stage.WaitForTransition ? _arrivalReason : null };
+	private float? _actorDistance;
+	private bool _insideTrigger;
+	private string _arrivalReason = "none";
 	private bool _waitingForLamp;
 
 	internal bool WaitingForParty { get; private set; }
@@ -58,6 +63,9 @@ internal sealed class ExitPassageOp : FloorOperation
 
 	private static readonly NavigationRange TriggerRange = HohLanternPolicy.Trigger;
 	internal static readonly NavigationRange PartyRange = new(3.5f);
+	// A grid step plus the controller's stop tolerance can miss the 0.1m
+	// point even when standing well inside the real 1.5m trigger.
+	private static readonly NavigationRange PartyCenter = new(0.5f);
 
 	internal override bool ProtectsCommit => _stage != Stage.Approach;
 
@@ -91,6 +99,8 @@ internal sealed class ExitPassageOp : FloorOperation
 		bool party = FixedPartyRuntimeBridge.TeamSize > 1;
 		_lampState = null;
 		_lampBaseId = null;
+		_actorDistance = null;
+		_insideTrigger = false;
 		_waitingForLamp = false;
 		Vector3? vector2 = _actorTarget();
 		if (_actorId != 0L)
@@ -110,7 +120,13 @@ internal sealed class ExitPassageOp : FloorOperation
 					// A Palace lamp is a valid destination while the party is
 					// fighting (16). Start the transfer clock only once ready (4).
 					_waitingForLamp = party && passageActor.BaseId == 2007188 && _lampState != 4;
-					if (party) vector2 = passageActor.Position;
+					if (party)
+					{
+						vector2 = passageActor.Position;
+						float distance = NavigationRange.Point.Distance(facts.PlayerPosition, passageActor.Position);
+						_actorDistance = float.IsFinite(distance) ? distance : null;
+						_insideTrigger = TriggerRange.Contains(facts.PlayerPosition, passageActor.Position);
+					}
 					if (NativePassageAvailability.IsRemoved(passageActor.BaseId, passageActor.SharedTimelineState))
 					{
 						Failure = FailureKind.PassageRemoved;
@@ -153,6 +169,9 @@ internal sealed class ExitPassageOp : FloorOperation
 		}
 		Vector3 center = vector2 ?? vector;
 		bool near = PartyRange.Contains(facts.PlayerPosition, center);
+		bool liveApproach = party && _actorId != 0 && _lampBaseId.HasValue && vector2.HasValue &&
+			facts.PassageOpen && !facts.InCombat && !facts.PlayerDead;
+		bool inside = liveApproach && _insideTrigger;
 		bool waiting = party && near && !facts.InCombat && !facts.PlayerDead
 			&& (_waitingForLamp || FixedPartyRuntimeBridge.PassageWaitingForLivingPartyMembers?.Invoke(center) != false);
 		if (party && (!vector2.HasValue || facts.InCombat || facts.PlayerDead || !facts.PassageOpen))
@@ -189,6 +208,8 @@ internal sealed class ExitPassageOp : FloorOperation
 		{
 		case Stage.Approach:
 		{
+			if (inside && PartyCenter.Contains(facts.PlayerPosition, center))
+				return BeginPartyWait(waiting, "near-center");
 			if (waiting && vector2.HasValue && FixedPartyRuntimeBridge.LeaderWaitOutside && _partyWaitSeconds < 8f)
 			{
 				WaitingForParty = true;
@@ -199,6 +220,9 @@ internal sealed class ExitPassageOp : FloorOperation
 			bool preferred = !waiting && survey?.IsPreferred(_actorId) == true;
 			if ((party || preferred) && _movement.Stalled(facts, native, authority, vector, 0.1f))
 			{
+				// Prefer centering while moving. Once stalled within the known
+				// trigger, let the transfer timer decide instead of abandoning it.
+				if (inside) return BeginPartyWait(waiting, "in-trigger-stall");
 				if (!preferred) return Replan(native, now, vector);
 				survey!.NavigationStalled(_actorId);
 				native.CancelMovement();
@@ -209,6 +233,8 @@ internal sealed class ExitPassageOp : FloorOperation
 			OpStatus opStatus2 = _nav.Tick(in facts, native, now, in authority);
 			if (opStatus2 == OpStatus.Failed)
 			{
+				if (inside && _nav.Failure == FailureKind.Unreachable)
+					return BeginPartyWait(waiting, "in-trigger-path-end");
 				if (party && _nav.Failure == FailureKind.Unreachable)
 					return Replan(native, now, vector);
 				Failure = _nav.Failure;
@@ -217,6 +243,7 @@ internal sealed class ExitPassageOp : FloorOperation
 			Claim = _nav.Claim;
 			if (opStatus2 == OpStatus.Succeeded)
 			{
+				_arrivalReason = "navigation";
 				_stage = Stage.WaitForTransition;
 			}
 			return OpStatus.Running;
@@ -297,6 +324,18 @@ internal sealed class ExitPassageOp : FloorOperation
 		}
 		case Stage.PushThrough:
 		{
+			// The recovery leg has to leave the actual ring, not hit a
+			// mathematically exact point outside it. Never shortcut inside.
+			if (liveApproach && _actorDistance.HasValue && !_insideTrigger &&
+				PartyCenter.Contains(facts.PlayerPosition, _pushTarget))
+			{
+				_movement.Arrived();
+				_stage = Stage.Approach;
+				_transitionWaitSeconds = 0f;
+				_pushCompleted = true;
+				Claim = MoveClaim.Hold(Priority);
+				return OpStatus.Running;
+			}
 			if (party && _movement.Stalled(facts, native, authority, _pushTarget, 0.1f))
 				return Replan(native, now, _pushTarget);
 			_nav.Retarget(_pushTarget, 0.1f);
@@ -320,6 +359,17 @@ internal sealed class ExitPassageOp : FloorOperation
 		default:
 			return OpStatus.Running;
 		}
+	}
+
+	private OpStatus BeginPartyWait(bool waiting, string reason)
+	{
+		_stage = Stage.WaitForTransition;
+		_arrivalReason = reason;
+		WaitingForParty = waiting;
+		_transitionWaitSeconds = 0;
+		_movement.Arrived();
+		Claim = MoveClaim.Hold(Priority);
+		return OpStatus.Running;
 	}
 
 	private OpStatus Replan(INativeBoundary native, DateTime now, Vector3 destination)

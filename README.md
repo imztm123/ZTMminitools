@@ -24,12 +24,13 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.5.1
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.5.1.zip)
-- [国际服英文客户端版 v1.0.5.2](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- [台服版 v1.0.4.4](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- 国服当前版本为 v1.0.5.2
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.5.2.zip)
+- [国际服英文客户端版 v1.0.5.3](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- [台服版 v1.0.4.5](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
 - 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-31
+- **1.0.5.2 国服热修** 修复四宫组队已进传送圈却反复寻路、异常停机的问题。队友复活后及时释放移动控制，避免影响后续探索。精简机制库，保留四宫机制。 [更新说明](DeepDungeonHelper/README.md#1052-更新)
 - **1.0.5.1 国服更新** 新增四宫定向挖宝，支持单人和固定队。自动选择最高可用入口，前段速刷，目标层段跨组挖宝。可按实收数量、整轮次数或无限循环运行。原有固定层段玩法保留。 [更新说明](DeepDungeonHelper/README.md#1051-更新)
 - **1.0.4.10 国服更新** 修复妖宫 32 层挖宝时在箱子与清怪目标间折返的问题，优化四宫远怪交替消失时的巡房。「辅助」新增自动探索防挂机开关，默认开启，无需绑定快捷键。收到系统预警请及时接管，确认因无操作被强退时停机保档。 [更新说明](DeepDungeonHelper/README.md#10410-更新)
 - **1.0.4.9 国服更新** 修复天宫大平层收箱折返。妖宫 30 层落光优先沿圆环躲避，50 层校正破坑而出伤害半径，90 层优化陨星和击退的重叠处理。U 宫 40 层提前处理旋风与旋风冲。 [更新说明](DeepDungeonHelper/README.md#1049-更新)

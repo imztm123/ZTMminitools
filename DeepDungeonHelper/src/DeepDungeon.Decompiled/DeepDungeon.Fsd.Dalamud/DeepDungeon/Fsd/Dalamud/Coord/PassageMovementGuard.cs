@@ -52,6 +52,14 @@ internal sealed class PassageMovementGuard
 		return _stationary >= 8f || _withoutProgress >= 20f;
 	}
 
+	internal void Arrived()
+	{
+		// The next leg has its own destination and recovery budget.
+		_destination = null;
+		_stationary = _withoutProgress = 0f;
+		Replans = 0;
+	}
+
 	internal bool RegisterFailure()
 	{
 		// The current sample already anchors the next interval. Keep its

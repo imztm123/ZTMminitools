@@ -1,5 +1,6 @@
 <Project>
   <Target Name="CheckDDHRegion" BeforeTargets="PrepareForBuild;GuidePrepareMechanicRuntime">
+    <Error Condition="'$(DDHMechanicProfile)' != 'B' and '$(DDHMechanicProfile)' != 'Full'" Text="DDHMechanicProfile must be B or Full." />
     <Error Condition="'$(DDHRegion)' != 'CN' and '$(DDHRegion)' != 'TW' and '$(DDHRegion)' != 'Global'" Text="Unknown DDHRegion" />
     <Error Condition="('$(DDHRegion)' == 'Global') != ('$(DDHGlobal)' == 'true')" Text="Conflicting DDHRegion and DDHGlobal" />
     <ItemGroup Condition="'$(DDHRegion)' != 'CN'">
@@ -30,12 +31,22 @@
     <Error Condition="'$(DDHRegion)' != 'TW' and '%(_NativeDDH.Filename)' == 'OmenTools' and '%(_NativeDDH.FileHash)' != '$(DDHOmenHash)'" Text="OmenTools hash mismatch" />
     <Error Condition="'$(DDHRegion)' != 'TW' and '%(_NativeDDH.Filename)' == 'FFXIVClientStructs.Expansion' and '%(_NativeDDH.FileHash)' != '$(DDHExpansionHash)'" Text="Expansion hash mismatch" />
   </Target>
-  <!-- This binary-only dependency uses two Core navigation value types.
-       Update its AssemblyRef in an intermediate copy, never the original. -->
-  <PropertyGroup Condition="'$(DDHRegion)' != 'TW' and ('$(MSBuildProjectName)' == 'DeepDungeon.Fsd.Dalamud' Or '$(MSBuildProjectName)' == 'FsdInteractionChecks' Or '$(MSBuildProjectName)' == 'NewFolder3')">
+  <!-- All three consumers must resolve the same file. Build the profile only
+       once per region/configuration, outside the plugin output directory. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'DeepDungeon.Fsd.Dalamud' Or '$(MSBuildProjectName)' == 'FsdInteractionChecks' Or '$(MSBuildProjectName)' == 'NewFolder3'">
     <GuideMechanicOriginal>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</GuideMechanicOriginal>
-    <GuideMechanicCopy>$(IntermediateOutputPath)guide\DeepDungeon.MechanicRuntime.dll</GuideMechanicCopy>
+    <_DdhProfileDir>$(MSBuildThisFileDirectory)..\Build\MechanicProfile</_DdhProfileDir>
+    <GuideMechanicCopy Condition="'$(DDHMechanicProfile)' == 'B'">$(_DdhProfileDir)\obj\$(DDHRegion)\$(Configuration)\profile\DeepDungeon.MechanicRuntime.dll</GuideMechanicCopy>
+    <GuideMechanicCopy Condition="'$(DDHMechanicProfile)' == 'Full' and '$(DDHRegion)' != 'TW'">$(IntermediateOutputPath)guide\DeepDungeon.MechanicRuntime.dll</GuideMechanicCopy>
   </PropertyGroup>
+  <ItemGroup Condition="'$(_DdhProfileDir)' != '' and '$(DDHMechanicProfile)' == 'B'">
+    <ProjectReference Include="$(_DdhProfileDir)\MechanicProfile.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="DdhCheckMechanicOutput" BeforeTargets="ResolveAssemblyReferences"
+          DependsOnTargets="ResolveProjectReferences"
+          Condition="'$(_DdhProfileDir)' != '' and '$(DDHMechanicProfile)' == 'B' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(GuideMechanicCopy)')" Text="Mechanic profile B was not built. Build with project references, or use -p:DDHMechanicProfile=Full." />
+  </Target>
   <ItemGroup Condition="'$(GuideMechanicCopy)' != ''">
     <Reference Update="DeepDungeon.MechanicRuntime">
       <HintPath>$(GuideMechanicCopy)</HintPath>
@@ -75,10 +86,29 @@
   </UsingTask>
 
   <Target Name="GuidePrepareMechanicRuntime" BeforeTargets="ResolveAssemblyReferences"
-          Condition="'$(GuideMechanicCopy)' != ''"
+          Condition="'$(DDHMechanicProfile)' == 'Full' and '$(GuideMechanicCopy)' != ''"
           Inputs="$(GuideMechanicOriginal);$(MSBuildThisFileFullPath);$(DalamudLibPath)\Mono.Cecil.dll"
           Outputs="$(GuideMechanicCopy)">
     <MakeDir Directories="$(IntermediateOutputPath)guide" />
     <GuideBindCore LibPath="$(DalamudLibPath)" SourceFile="$(GuideMechanicOriginal)" OutputFile="$(GuideMechanicCopy)" />
+  </Target>
+  <Target Name="CheckMechanicCopy" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(_DdhProfileDir)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_ExpectedMechanic>$(GuideMechanicCopy)</_ExpectedMechanic>
+      <_ExpectedMechanic Condition="'$(_ExpectedMechanic)' == ''">$(GuideMechanicOriginal)</_ExpectedMechanic>
+    </PropertyGroup>
+    <GetFileHash Files="$(_ExpectedMechanic)">
+      <Output TaskParameter="Items" ItemName="_ExpectedMR" />
+    </GetFileHash>
+    <GetFileHash Files="$(TargetDir)DeepDungeon.MechanicRuntime.dll">
+      <Output TaskParameter="Items" ItemName="_PackagedMR" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_ExpectedHash>@(_ExpectedMR->'%(FileHash)')</_ExpectedHash>
+      <_PackagedHash>@(_PackagedMR->'%(FileHash)')</_PackagedHash>
+    </PropertyGroup>
+    <Error Condition="'$(_ExpectedHash)' == '' or '$(_ExpectedHash)' != '$(_PackagedHash)'"
+           Text="The output MechanicRuntime does not match the selected $(DDHRegion) / $(DDHMechanicProfile) profile." />
   </Target>
 </Project>

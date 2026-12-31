@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
     <AssemblyName>FsdInteractionChecks</AssemblyName>
+    <DefineConstants Condition="'$(DDHMechanicProfile)' == 'Full'">$(DefineConstants);DDH_FULL_RUNTIME</DefineConstants>
     <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(APPDATA)\XIVLauncherCN\addon\Hooks\dev</DalamudLibPath>
   </PropertyGroup>
 
@@ -26,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Map decoding uses the runtime's region-specific bitmap dependency. -->
+    <Reference Include="TerraFX.Interop.Windows">
+      <HintPath Condition="'$(DDHRegion)' == 'TW'">$(DalamudLibPath)\TerraFX.Interop.Windows.dll</HintPath>
+      <HintPath Condition="'$(DDHRegion)' != 'TW'">$(DDHLib)\TerraFX.Interop.Windows.dll</HintPath>
+    </Reference>
     <Reference Include="DeepDungeon.MechanicRuntime">
       <HintPath>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</HintPath>
     </Reference>
@@ -48,6 +54,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <EmbeddedResource Include="MechanicProfile.baseline.txt" LogicalName="DDH.MechanicBaseline" />
+    <EmbeddedResource Include="..\..\Build\MechanicProfile\ProfileB.json" LogicalName="DDH.MechanicPolicy" />
   </ItemGroup>
 
 </Project>

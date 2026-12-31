@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.5.1**。 [国服安装包](DeepDungeonHelper-v1.0.5.1.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.2**。 [国服安装包](DeepDungeonHelper-v1.0.5.2.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,14 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.2 更新
+
+- 修复四宫组队时角色已站在传送圈内，却反复追逐圆心、最终报寻路异常的问题。以当前传送点和角色实际位置判断到达，仍会等待队友集合并确认转层。
+- 队友被手动救起、复活目标变化或换层时，及时结束旧的救援寻路。接近倒地队友时若持续无法移动，会限制重试次数并交还移动控制。
+- 机制库精简至约 12.5 MB，保留四宫机制和 DDH 自定义处理。开发者可按[构建说明](src/Build/MechanicProfile/README.md)切回全量版。
+
+安装包 SHA-256 `8faf446ecbeac9b4f3a7f47929aa182d7090a0d10aa2d79a15506ee31c2f10cb`
 
 ## 1.0.5.1 更新
 

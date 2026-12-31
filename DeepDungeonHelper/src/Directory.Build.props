@@ -3,6 +3,8 @@
     <DDHRegion Condition="'$(DDHRegion)' == '' and '$(DDHGlobal)' == 'true'">Global</DDHRegion>
     <DDHRegion Condition="'$(DDHRegion)' == ''">CN</DDHRegion>
     <DDHGlobal Condition="'$(DDHRegion)' == 'Global'">true</DDHGlobal>
+    <!-- Profile B runs only at build time. Full keeps the existing runtime binding and isolated outputs. -->
+    <DDHMechanicProfile Condition="'$(DDHMechanicProfile)' == ''">B</DDHMechanicProfile>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
     <DDHNet>net10.0</DDHNet>
     <DDHNet Condition="'$(DDHRegion)' == 'TW'">net9.0</DDHNet>
@@ -20,6 +22,10 @@
     <DDHStructHash Condition="'$(DDHRegion)' == 'Global'">1208DA6C5F2196BE3170207F968F36B16DC2B4E8461BD643903F4968551D5E6A</DDHStructHash>
     <DDHApiHash Condition="'$(DDHRegion)' == 'TW'">6218BF178107737995BA1536128C0793FBA546A59D9E7815107D988008493D4D</DDHApiHash>
     <DDHStructHash Condition="'$(DDHRegion)' == 'TW'">2092164134C1EEE0DBFA9782CB5BC9564EE7DAC5F095EA2164846813A8AB7753</DDHStructHash>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DDHMechanicProfile)' == 'Full'">
+    <BaseOutputPath>bin\Full\$(DDHRegion)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj\Full\$(DDHRegion)\</BaseIntermediateOutputPath>
   </PropertyGroup>
   <!-- Explicit offline candidate only. Do not silently change the release dependency set. -->
   <PropertyGroup Condition="'$(DDHRegion)' == 'Global' and '$(DDHGlobalDrTest)' == 'true'">

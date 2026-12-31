@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.2 · Dalamud API 15 · English game client**
+**Global build 1.0.5.3 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.3
+
+- Fixed a party run stopping with a navigation error while already inside the passage circle. DDH checks the live passage and the player's position, waits for the party and still requires a confirmed floor change.
+- Rescue movement releases navigation when a party member is revived manually, the rescue target changes or the party moves to another floor. An unreachable teammate can no longer tie up navigation indefinitely.
+- Reduced the mechanic library to about 12.5 MB. Mechanics for all four Deep Dungeons and DDH's custom handling are retained. The full build remains available to developers.
 
 ## Changes in 1.0.5.2
 
@@ -134,7 +140,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.2-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.3-global.zip).
 
 ## Install
 
@@ -153,8 +159,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.5.1。新增四宫定向挖宝，支持单人和固定队。自动选择最高可用入口，前段速刷，目标层段跨组挖宝。可按实收数量、整轮次数或无限循环运行。原有固定层段玩法保留。
+本次同步国服 1.0.5.2。修复四宫组队已进传送圈却反复寻路、异常停机的问题。队友复活后及时释放移动控制，避免影响后续探索。精简机制库，保留四宫机制。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `60d8a69a4604e378540a331d667fc84ed9c26b280bff7a82a1280f8af0e15365`
+SHA-256 `fdc83ce17f7bb4ad829691ec0a859a432db45457f84aba358ab17ea0b849ea58`

@@ -28,9 +28,9 @@ public sealed class PartyPassageTests : IDisposable
 
 	public void Dispose() => FixedPartyRuntimeBridge.Clear();
 
-	private void Tick(float x = 0, int ticks = 1, ushort state = 4, ulong actor = 123, uint baseId = 2007188)
+	private void Tick(float x = 0, int ticks = 1, ushort state = 4, ulong actor = 123, uint baseId = 2007188, float z = 0f)
 	{
-		var pos = new Vector3(x, -7, 0);
+		var pos = new Vector3(x, -7, z);
 		for (int i = 0; i < ticks; i++)
 		{
 			var lamp = new FloorObjectEvidence(1, actor, (uint)actor, baseId, Vector3.Zero, false, "EventObj", 0, state);
@@ -286,5 +286,126 @@ public sealed class PartyPassageTests : IDisposable
 		}
 
 		public EnemyChaseTarget? ChaseTarget(Vector3 playerPos, bool allowNewTargets) => null;
+	}
+
+	// EO F2: the snapped A* stop was already inside the transfer ring.
+	[Fact]
+	public void Orthos_party_does_not_replan_a_live_exit_when_the_last_grid_cell_is_off_center()
+	{
+		FixedPartyRuntimeBridge.TeamSize = 3;
+		FixedPartyRuntimeBridge.LeaderWaitOutside = true;
+		Vector3 actor = new(-439.8663f, 6.1787844f, 214.0058f), walk = actor with { Y = 6.25f};
+		var exit = new ExitPassageOp(walk, 2, 5, () => new Vector3(-434.9991f, 6.931072f, 220),
+			() => walk, () => actor, 1073796518);
+		var lamp = new FloorObjectEvidence(1, 1073796518, 1073796518, 2013287, actor, false, "EventObj", 0, 4);
+		Vector3 a = new(-439.54645f, 6.1787844f, 214.16774f);
+		Vector3 b = new(-439.5744f, 6.1787844f, 214.1886f);
+		Assert.InRange(NavigationRange.Point.Distance(a, actor), 0.35f, 0.37f);
+		Assert.InRange(NavigationRange.Point.Distance(b, actor), 0.34f, 0.35f);
+		for (int i = 0; i < 265; i++)
+		{
+			var p = i<180?a: b;
+			_waiting = i >= 153 && i < 163;
+			var frame = new FloorObjectEvidenceSnapshot(true, 12, i, T0.AddMilliseconds(i * 100), p, 5, [], [], [], [lamp]);
+			var facts = Facts(p) with { Floor = 2, RoomIndex = 5, PassageOpen = true, Evidence = frame };
+			Assert.Equal(OpStatus.Running, exit.Tick(facts, _native, T0.AddMilliseconds(i * 100), new OpAuthority(true, .1f, 0)));
+			Assert.Null(exit.PartyProblem);
+		}
+		Assert.Contains("WaitForTransition", exit.Describe());
+		Assert.Equal(0, _native.Cancellations);
+		Assert.False(exit.WaitingForParty);
+		Assert.Equal(OpStatus.Succeeded, exit.Tick(Facts(b) with { Floor = 3 }, _native, T0.AddSeconds(30), OpAuthority.None));
+	}
+
+	[Theory]
+	[InlineData(2007188u)]
+	[InlineData(2009507u)]
+	[InlineData(2013287u)]
+	[InlineData(2014756u)]
+	public void In_ring_grid_tolerance_does_not_skip_the_party_or_reentry_checks(uint lamp)
+	{
+		_waiting = true;
+		Tick(.36f, 26, baseId: lamp);
+		Assert.Null(_exit.PartyProblem);
+		Assert.True(_exit.WaitingForParty);
+		Assert.IsType<HoldVerb>(_exit.Claim.Verb);
+		Assert.Contains("wait=0.0", _exit.Describe());
+		_waiting = false;
+		Tick(.36f, 16, baseId: lamp);
+		Assert.Contains("PushThrough", _exit.Describe());
+		Tick(.36f, baseId: lamp);
+		var aim = Assert.IsType<GoToVerb>(_exit.Claim.Verb).Dest;
+		Assert.True(aim.Length() >= 2f);
+		// Still inside the trigger, cannot start the return leg yet.
+		Tick(0, baseId: lamp, z: 1.49f);
+		Assert.Contains("PushThrough", _exit.Describe());
+		// Re-entry uses the same bounded tolerance as the first approach.
+		Tick(0, baseId: lamp, z: 1.74f);
+		Assert.Contains("Approach", _exit.Describe());
+		Tick(.35f, baseId: lamp);
+		Assert.Contains("WaitForTransition", _exit.Describe());
+		Assert.Contains("pushed=True", _exit.Describe());
+		Assert.Null(_exit.PartyProblem);
+		Tick(.35f, 16, baseId: lamp);
+		Assert.NotNull(_exit.PartyProblem);
+		Assert.Contains("重新进圈", _exit.PartyProblem);
+	}
+
+	[Fact]
+	public void Grid_tolerance_does_not_accept_unseen_pending_or_removed_lamps()
+	{
+		_waiting = false;
+		Tick(.35f, 3, actor: 987);
+		Assert.True(_exit.WaitingForLamp);
+		Assert.DoesNotContain("WaitForTransition", _exit.Describe());
+		Tick(.35f, 12, state: 16, baseId: 2009507);
+		Assert.True(_exit.WaitingForLamp);
+		Assert.DoesNotContain("WaitForTransition", _exit.Describe());
+		var lamp = new FloorObjectEvidence(1, 123, 123, 2009507, Vector3.Zero, false, "EventObj", 0, 1024);
+		var pos = new Vector3(.35f, -7, 0);
+		var facts = Facts(pos) with { PassageOpen = true, Evidence = new FloorObjectEvidenceSnapshot(
+			true, 1, 345, T0, pos, 1, [], [], [], [lamp]) };
+		Assert.Equal(OpStatus.Failed, _exit.Tick(facts, _native, T0.AddSeconds(20), new OpAuthority(true, 1, 0)));
+		Assert.Equal(FailureKind.PassageRemoved, _exit.Failure);
+	}
+
+	[Fact]
+	public void Standing_outside_actual_trigger_is_not_a_transfer_and_combat_disables_the_shortcut()
+	{
+		_waiting = false;
+		Tick(1.61f, 9, baseId: 2013287);
+		Assert.Contains("ph=Approach", _exit.Describe());
+		Assert.Equal(1, _native.Cancellations);
+		Vector3 position = new(.34f, -7, 0);
+		var lamp = new FloorObjectEvidence(1, 123, 123, 2013287, Vector3.Zero, false, "EventObj", 0, 4);
+		var evidence = new FloorObjectEvidenceSnapshot(true, 1, 47, T0, position, 5, [], [], [], [lamp]);
+		var facts = Facts(position, true) with { PassageOpen = true, Evidence = evidence };
+		Assert.Equal(OpStatus.Running, _exit.Tick(facts, _native, T0.AddSeconds(10), new OpAuthority(true, 1, 0)));
+		Assert.DoesNotContain("WaitForTransition", _exit.Describe());
+		var living = facts with { InCombat = false};
+		_exit.Tick(living, _native, T0.AddSeconds(11), new OpAuthority(true, 1, 0));
+		Assert.Contains("WaitForTransition", _exit.Describe());
+		Assert.Contains("replans=0", _exit.Describe());
+		Assert.Null(_exit.PartyProblem);
+	}
+
+	[Fact]
+	public void Inside_trigger_edge_can_wait_after_a_stall_without_burning_replan_budget()
+	{
+		_waiting = false;
+		Tick(1.23f, 9, baseId: 2013287);
+		Assert.Contains("WaitForTransition", _exit.Describe());
+		Assert.Null(_exit.PartyProblem);
+		Assert.Equal(0, _native.Cancellations);
+	}
+
+	[Fact]
+	public void Solo_keeps_its_existing_precision_when_close_to_a_grid_cell()
+	{
+		FixedPartyRuntimeBridge.Clear();
+		Tick(.36f, baseId: 2013287);
+		var walk = Assert.IsType<GoToVerb>(_exit.Claim.Verb);
+		Assert.Equal(.1f, walk.Radius);
+		Assert.Contains("ph=Approach", _exit.Describe());
 	}
 }

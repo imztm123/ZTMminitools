@@ -1,6 +1,12 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.4 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.5 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.5 更新
+
+- 修正四宮組隊時角色已在傳送圈內，卻反覆走向圓心、最後出現尋路異常的問題。會依目前傳送點與實際位置判斷是否抵達，仍會等待隊友集合並確認樓層切換。
+- 隊友被手動救起、復活目標變更或換層時，會結束先前的救援尋路。若持續無法靠近倒地的隊友，會限制重試次數並交還移動控制。
+- 機制庫精簡至約 12.5 MB，保留四宮機制與 DDH 的自訂處理。開發者仍可切回完整建置。
 
 ## 1.0.4.4 更新
 
@@ -54,7 +60,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.4-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.5-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -71,4 +77,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `d0bf47ba0d44833d8a382a934575bb03690a8157ff62dc7b185c397c112e9305`
+安裝包 SHA-256 `1d379643479b0972daa6b07da016a4d1e6c1811f2aff1864ec9ac22da2c1b213`

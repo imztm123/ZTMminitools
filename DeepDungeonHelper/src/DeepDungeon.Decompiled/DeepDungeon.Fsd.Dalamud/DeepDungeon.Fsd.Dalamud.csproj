@@ -294,10 +294,17 @@
     <Compile Include="..\Compat\Api15\**\*.cs" Link="Compat\Api15\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="StampTwDiagnostic" BeforeTargets="CoreCompile" Condition="'$(DDHRegion)' == 'TW' and '$(DDHTwBuildId)' != ''">
+    <GetFileHash Condition="'$(DDHMechanicProfile)' == 'B'" Files="$(GuideMechanicCopy)">
+      <Output TaskParameter="Items" ItemName="_ProfiledRuntime" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_RuntimeDigest Condition="'$(DDHMechanicProfile)' == 'B'">@(_ProfiledRuntime->'%(FileHash)')</_RuntimeDigest>
+      <_RuntimeDigest Condition="'$(DDHMechanicProfile)' == 'Full'">$(DDHTwMechanic)</_RuntimeDigest>
+    </PropertyGroup>
     <ItemGroup>
       <_TwStamp Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>TwBuild</_Parameter1><_Parameter2>$(DDHTwBuildId)</_Parameter2></_TwStamp>
       <_TwStamp Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>TwSource</_Parameter1><_Parameter2>$(DDHTwSource)</_Parameter2></_TwStamp>
-      <_TwStamp Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>TwMechanic</_Parameter1><_Parameter2>$(DDHTwMechanic)</_Parameter2></_TwStamp>
+      <_TwStamp Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>TwMechanic</_Parameter1><_Parameter2>$(_RuntimeDigest)</_Parameter2></_TwStamp>
       <Compile Include="$(IntermediateOutputPath)TwBuildInfo.g.cs" />
     </ItemGroup>
     <WriteCodeFragment Language="C#" AssemblyAttributes="@(_TwStamp)" OutputFile="$(IntermediateOutputPath)TwBuildInfo.g.cs" />

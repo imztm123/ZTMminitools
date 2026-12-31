@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build-only dependency. No tooling, source DLL or manifest is copied into DDH. -->
+  <PropertyGroup>
+    <TargetFramework>$(DDHNet)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>DDH.MechanicProfile</AssemblyName>
+    <UseAppHost>false</UseAppHost>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <DalamudLibPath Condition="'$(DalamudLibPath)' == '' and '$(DDHRegion)' == 'CN'">$(APPDATA)\XIVLauncherCN\addon\Hooks\dev</DalamudLibPath>
+    <_Source>$(DDHLib)\DeepDungeon.MechanicRuntime.dll</_Source>
+    <_ProfileOutput>$(MSBuildProjectDirectory)\obj\$(DDHRegion)\$(Configuration)\profile\DeepDungeon.MechanicRuntime.dll</_ProfileOutput>
+    <_Host Condition="'$(DotNetHostPath)' != ''">$(DotNetHostPath)</_Host>
+    <_Host Condition="'$(_Host)' == '' and Exists('$(NetCoreRoot)dotnet.exe')">$(NetCoreRoot)dotnet.exe</_Host>
+    <_Host Condition="'$(_Host)' == ''">dotnet</_Host>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Mono.Cecil" HintPath="$(DalamudLibPath)\Mono.Cecil.dll" Private="true" />
+  </ItemGroup>
+  <Target Name="CreateMechanicProfile" AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(DDHMechanicProfile)' == 'B'">
+    <Exec Command="&quot;$(_Host)&quot; --roll-forward Major &quot;$(TargetPath)&quot; &quot;$(DDHRegion)&quot; &quot;$(DalamudLibPath)\.&quot; &quot;$(_Source)&quot; &quot;$(MSBuildProjectDirectory)\ProfileB.json&quot; &quot;$(_ProfileOutput)&quot;" />
+    <ItemGroup>
+      <FileWrites Include="$(_ProfileOutput);$(_ProfileOutput).receipt" />
+    </ItemGroup>
+  </Target>
+</Project>

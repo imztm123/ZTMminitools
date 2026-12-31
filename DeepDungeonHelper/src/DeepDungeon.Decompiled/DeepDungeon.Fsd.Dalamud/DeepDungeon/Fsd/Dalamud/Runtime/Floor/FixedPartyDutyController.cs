@@ -32,6 +32,10 @@ internal sealed class FixedPartyDutyController : IDisposable
 {
 	private readonly FixedPartyRaiseTracker _raiseTracker = new();
 	private NavigationHelper? _raiseNavigation;
+	private readonly PartyRaiseApproach _approach = new();
+	private RunContext? _owner;
+	private DateTime _retryAt;
+	private ulong _retryTarget;
 	private bool _deathLease;
 	private bool _raiseLease;
 	private bool _raising;
@@ -68,10 +72,20 @@ internal sealed class FixedPartyDutyController : IDisposable
 			}
 			return;
 		}
+		if (!ReferenceEquals(_owner, context))
+		{
+			ReleaseAll(null);
+			_owner = context;
+			_raiseTracker.Clear();
+			_lastFloor = int.MinValue;
+			FixedPartyOffsetBridge.TeamActive = plan.IsTeam;
+		}
 		if (context.Duty.Floor != _lastFloor)
 		{
 			_lastFloor = context.Duty.Floor;
 			_raiseTracker.OnFloorChanged(_lastFloor);
+			_retryTarget = 0;
+			_retryAt = default;
 			CancelRaise(context);
 		}
 		IPlayerCharacter? local = Service.LocalPlayer;
@@ -92,6 +106,7 @@ internal sealed class FixedPartyDutyController : IDisposable
 		}
 		if (local.IsDead)
 		{
+			_aliveStableSince = DateTime.MinValue;
 			CancelRaise(context);
 			if (!_deathLease)
 			{
@@ -157,19 +172,31 @@ internal sealed class FixedPartyDutyController : IDisposable
 	private unsafe void UpdateRaise(RunContext context, IPlayerCharacter local, FarmingPlan plan)
 	{
 		DateTime now = DateTime.UtcNow;
-		if (Service.Condition[ConditionFlag.InCombat] || Service.Condition[ConditionFlag.BetweenAreas])
+		if (context.Duty.IsTransitioning || context.Duty.StateReadFailed ||
+			Service.Condition[ConditionFlag.InCombat] || Service.Condition[ConditionFlag.BetweenAreas] ||
+			Service.Condition[ConditionFlag.BetweenAreas51])
 		{
 			CancelRaise(context);
 			return;
 		}
 		List<FixedPartyRaiseCandidate> party = BuildParty(local);
+		foreach (var candidate in party)
+		{
+			if (candidate.IsSelf || !candidate.IsOnline || !candidate.IsAlive) continue;
+			_raiseTracker.ResetTargetIfAlive(candidate.EntityId, true);
+			if (_retryTarget == candidate.EntityId) _retryTarget = 0;
+		}
 		FixedPartyRaiseCandidate? target = party.Cast<FixedPartyRaiseCandidate?>().FirstOrDefault(c =>
 			c!.Value.IsSelf == false && c.Value.IsOnline && c.Value.InDuty && !c.Value.IsAlive && !c.Value.HasPendingRaise);
-		if (target == null)
+		if (_raising && !PartyRaiseApproach.SameTarget(_raiseTargetId, target))
 		{
-			CancelRaise(context);
+			// A manual revive can replace the first dead candidate with a different person.
+			var previous = party.FirstOrDefault(p => p.EntityId == _raiseTargetId);
+			EndRaise(context, previous.IsAlive ? "revived" : "target-changed");
 			return;
 		}
+		if (!target.HasValue || (_retryTarget == target.Value.EntityId && now < _retryAt))
+			return;
 		// Party revival also requests ground height. Defer it, releasing movement
 		// to normal combat, while a mimic is close to either end of the approach.
 		if (!context.Duty.IsBossFloor && context.Configuration.FlexibleDynamicOffsetEnabled
@@ -207,22 +234,38 @@ internal sealed class FixedPartyDutyController : IDisposable
 			_raiseTargetId = target.Value.EntityId;
 			_raiseTargetPosition = target.Value.IsTargetable ? ResolvePosition(target.Value.EntityId) ?? local.Position : local.Position;
 			context.Navigator.CancelAll();
-			_raiseNavigation ??= new NavigationHelper(context.Navigator);
+			_approach.Reset();
+			RecordRaise(context, "begin");
 		}
 		IGameObject? targetObject = Service.GameObjects.SearchByEntityId((uint)_raiseTargetId);
-		if (targetObject == null)
+		if (targetObject is not IPlayerCharacter pc || !pc.IsDead)
 		{
-			CancelRaise(context);
+			EndRaise(context, "no-longer-down");
 			return;
 		}
 		_raiseTargetPosition = targetObject.Position;
 		float distance = Vector3.Distance(local.Position, _raiseTargetPosition);
-		if (distance > FixedPartyRaisePolicy.UseDistance)
+		if (!float.IsFinite(distance))
 		{
-			_raiseNavigation!.Navigate(_raiseTargetPosition, local.Position, FixedPartyRaisePolicy.UseDistance);
+			EndRaise(context, "invalid-position");
 			return;
 		}
-		_raiseNavigation?.Cancel();
+		if (_castStartedAt == default && distance > FixedPartyRaisePolicy.UseDistance)
+		{
+			_raiseNavigation ??= new NavigationHelper(context.Navigator);
+			var state = _raiseNavigation.Navigate(_raiseTargetPosition, local.Position, FixedPartyRaisePolicy.UseDistance);
+			if (_approach.Exhausted(Environment.TickCount64, local.Position, distance, state))
+			{
+				bool gaveUp = _raiseTracker.RecordAttemptFailed(_raiseTargetId);
+				_retryTarget = _raiseTargetId;
+				_retryAt = now.AddSeconds(1);
+				RecordRaise(context, gaveUp ? "deferred" : "retry", state, distance);
+				CancelRaise(context);
+			}
+			return;
+		}
+		PartyRaiseApproach.Release(ref _raiseNavigation);
+		_approach.Reset();
 		if (!_raiseLease)
 		{
 			_raiseLease = true;
@@ -253,7 +296,7 @@ internal sealed class FixedPartyDutyController : IDisposable
 			}
 			return;
 		}
-		bool targetAlive = targetObject is IPlayerCharacter character && !character.IsDead;
+		bool targetAlive = !pc.IsDead;
 		bool isCasting = Service.Condition[ConditionFlag.Casting] || local.IsCasting;
 		FixedPartyRaiseCastAction castAction = (_castState ??= new FixedPartyRaiseCastState()).Tick(isCasting, targetAlive, now - _castStartedAt);
 		if (castAction != FixedPartyRaiseCastAction.Continue)
@@ -323,9 +366,20 @@ internal sealed class FixedPartyDutyController : IDisposable
 		}
 	}
 
-	private void CancelRaise(RunContext? context)
+	private void RecordRaise(RunContext context, string stage, NavigationState? state = null, float? distance = null)
 	{
-		_raiseNavigation?.Cancel();
+		context.RecordDiagnostic?.Invoke("party-raise", new { floor = context.Duty.Floor, stage,
+			target = _raiseTargetId, attempts = _raiseTracker.Attempts(_raiseTargetId),
+			path = state?.ToString(), distance, leased = _raiseLease, blocked = FixedPartyRuntimeBridge.BlocksFloorExploration });
+	}
+
+	private void CancelRaise(RunContext? context) => EndRaise(context, "released");
+
+	private void EndRaise(RunContext? context, string reason)
+	{
+		var target = _raiseTargetId;
+		PartyRaiseApproach.Release(ref _raiseNavigation);
+		_approach.Reset();
 		ReleaseRaiseLeaseOnly();
 		if (_raising)
 		{
@@ -334,6 +388,9 @@ internal sealed class FixedPartyDutyController : IDisposable
 			_raiseTargetId = 0uL;
 			_castStartedAt = default;
 			_castState = null;
+			_leaseHeldSince = default;
+			context?.RecordDiagnostic?.Invoke("party-raise", new { floor = context.Duty.Floor,
+				stage = reason, target, leased = _raiseLease, blocked = FixedPartyRuntimeBridge.BlocksFloorExploration });
 		}
 	}
 
@@ -353,6 +410,8 @@ internal sealed class FixedPartyDutyController : IDisposable
 		_loggedPhoenixCount = false;
 		_phoenixDownAvailable = false;
 		_nextPhoenixScanAtUtc = DateTime.MinValue;
+		if (context?.Duty?.IsInDuty != true || context.FarmingPlan?.FixedParty.Enabled != true)
+			_owner = null;
 		FixedPartyOffsetBridge.TeamRanged = false;
 		FixedPartyRuntimeBridge.LeaderWaitOutside = false;
 		FixedPartyRuntimeBridge.TeamSize = 0;
@@ -362,8 +421,6 @@ internal sealed class FixedPartyDutyController : IDisposable
 
 	public void Dispose()
 	{
-		_raiseNavigation?.Cancel();
-		_raiseNavigation = null;
 		ReleaseAll(null);
 		_raiseTracker.Clear();
 		FixedPartyOffsetBridge.Release(FixedPartyOffsetBridge.SelfDeathLease);
