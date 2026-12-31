@@ -3,7 +3,7 @@
   "Name": "DeepDungeonHelper（深宮引路人台服版）",
   "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
   "InternalName": "DeepDungeonHelper",
-  "AssemblyVersion": "1.0.4.6",
+  "AssemblyVersion": "1.0.4.7",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 13,
   "LoadRequiredState": 0,

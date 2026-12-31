@@ -33,6 +33,14 @@ internal sealed class DutyActivity(RunContext context, long generation,
     private int _floor, _key;
     private string? _blocked;
     private long _observeUntil, _lastDuplicate=-1;
+    private readonly ActivityFeedback _feedback=new();
+    private int _tried;
+    private int _tries;
+    private long _lastDeferred=-1;
+    private bool Ending(FarmingScenario farming,bool leaving) =>
+        leaving || farming.IsLeavingDuty || farming.IsDeletingSave || farming.IsComplete ||
+        context.TerminalRoomObserved || context.TerminalReviewRequested || context.TerminalStayRequested ||
+        context.TerminalRewardVerified;
     internal bool Expelled => _clock.Expelled;
     internal string StopMessage { get; private set; } = "";
 
@@ -109,10 +117,11 @@ internal sealed class DutyActivity(RunContext context, long generation,
         bool live=identity && Live();
         if (live) _floor=context.Duty.Floor;
         bool armed=_clock.Armed;
-        _clock.Sample(now,live,live && Eligible(farming,leaving));
+        bool exit=Ending(farming,leaving);
+        _clock.Sample(now,live,live && Eligible(farming,leaving),context.DutyCompletionObserved,exit);
         if (armed!=_clock.Armed)
         {
-            _key=0;
+            _key=_tries=_tried=0;
             _blocked=null;
             Record(_clock.Armed?"armed":"suspended");
         }
@@ -126,13 +135,15 @@ internal sealed class DutyActivity(RunContext context, long generation,
             bool valid=identity && now-item.time<=DutyActivityClock.ExitWindow &&
                 (live || _clock.Correlated(item.time)) && (!context.Duty.IsInDuty ||
                  context.Duty.DungeonId==_owner.Dungeon || context.Duty.IsTransitioning);
-            bool accepted=valid && _clock.Receive(signal,now);
+            bool accepted=valid && !_clock.Finished && !context.DutyCompletionObserved && !exit &&
+                _clock.Receive(signal,now);
             bool duplicate=!accepted && valid && (signal.Kind==ActivityKind.Expulsion && Expelled ||
                 signal.Kind==ActivityKind.Warning && _clock.Armed);
             if (!duplicate || _lastDuplicate<0 || now-_lastDuplicate>1000)
             {
                 Record("message",new { item.source, signal.Id, kind=signal.Kind.ToString(),signal.Elapsed,signal.Limit,
-                    accepted, correlated=valid, duplicate, armed=_clock.Armed, sinceRequestMs=_clock.LastRequest<0 ? -1 : now-_clock.LastRequest });
+                    accepted, correlated=valid, duplicate, armed=_clock.Armed,
+                    completed=context.DutyCompletionObserved,leaving=exit,ignoredAfterFinish=_clock.Finished, sinceRequestMs=_clock.LastRequest<0 ? -1 : now-_clock.LastRequest });
                 if (duplicate) _lastDuplicate=now;
             }
             if (!accepted) continue;
@@ -162,12 +173,16 @@ internal sealed class DutyActivity(RunContext context, long generation,
         long now=Environment.TickCount64;
         if (_key!=0)
         {
-            bool seen=now<=_observeUntil && DutyActivityInput.Observed(_key);
-            if (seen || now>_observeUntil)
-            {
-                Record("input-observation",new { key=_key, seen, resetConfirmed=false });
-                _key=0;
-            }
+            var sample=DutyActivityInput.Observe(_key);
+            _feedback.Observe(sample);
+            if (!_feedback.Manual && !_feedback.TimerDropped && now<_observeUntil) return;
+            bool retry=_feedback.Retry && _tries<3;
+            Record("input-observation",new { key=_key, seen=_feedback.Seen, userInput=_feedback.Manual,
+                before=_feedback.Before,after=sample.Timer,clientTimerDropped=_feedback.TimerDropped,
+                retry,resetConfirmed=false });
+            _key=0;
+            if (retry) _clock.RetryUnobserved(now);
+            else _tries=_tried=0;
         }
         if (!_clock.Due(now)) return;
         TrySend(now, farming, id, leaving, floor);
@@ -175,7 +190,8 @@ internal sealed class DutyActivity(RunContext context, long generation,
 
     private void TrySend(long now, FarmingScenario farming,long id,bool leaving,FloorPhaseController floor)
     {
-        int key=0;
+        int key=0, excluded=0;
+        ActivitySample start=default;
         string? Dispatch()
         {
             if (!Eligible(farming,leaving) || !Owned(id) || !Live() ||
@@ -184,18 +200,32 @@ internal sealed class DutyActivity(RunContext context, long generation,
                 return "live-scope";
             if (floor.ForceMovementInteractionProtected || floor.SprintPriority(DateTime.UtcNow).BlocksAutoSprint ||
                 Coord.FixedPartyRuntimeBridge.BlocksFloorExploration) return "interaction";
-            return DutyActivityInput.Dispatch(context.Configuration.SightPriorityHotkey,out key);
+            return DutyActivityInput.Dispatch(_tried | DutyActivityInput.Exclude(0,context.Configuration.SightPriorityHotkey),
+                out key,out start,out excluded);
         }
         if (!_clock.TryDispatch(now, Dispatch, out var block))
         {
-            if (_blocked!=block) Record("deferred",new { reason=block });
+            if (_lastDeferred<0 || now-_lastDeferred>=15000 || _blocked!=block && now-_lastDeferred>=5000)
+            {
+                Record("deferred",new { reason=block,excluded,tried=_tried });
+                _lastDeferred=now;
+            }
+            if (block=="keys-bound" && _tried!=0)
+            {
+                _tries=_tried=0;
+                _clock.WaitForNextInterval(now);
+            }
             _blocked=block;
             return;
         }
         _blocked=null;
         _key=key;
-        _observeUntil=now+500;
-        Record("requested",new { key, window="game", resetConfirmed=false });
+        _feedback.Start(start);
+        _tried=DutyActivityInput.Exclude(_tried,key);
+        _tries++;
+        _observeUntil=now+750;
+        Record("requested",new { key, attempt=_tries, excluded, window="game", before=start.Timer,
+            casting=Service.LocalPlayer?.IsCasting,resetConfirmed=false });
     }
 
     internal static string Describe(uint dungeon,int floor,ActivitySignal signal)

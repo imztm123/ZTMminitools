@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.4 · Dalamud API 15 · English game client**
+**Global build 1.0.5.5 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.5
+
+- Fixed floor 70 of Pilgrim's Traverse when Disorienting Groan overlaps the halo spheres: DDH now keeps you inside the current safe hole, fills in future donut forecasts, and waits for the ring to actually resolve before moving to the next hole or the knockback center.
+- Fixed a false inactivity-expulsion stop after a normal clear or a deliberate exit. A native 914 message after completion no longer cancels the run; a genuine in-duty inactivity removal still stops the run and preserves the save.
+- Improved automatic inactivity prevention with more candidate keys, avoiding lock keys, game-bound keys and DDH hotkeys. Casting and animation locks no longer block dispatch, and send and client feedback are recorded.
 
 ## Changes in 1.0.5.4
 
@@ -148,7 +154,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.4-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.5-global.zip).
 
 ## Install
 
@@ -171,4 +177,4 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `579a8ed11ff5dc739663137ee53f13532c1d6f00a9c6ef3bcf49fe90787d5bc6`
+SHA-256 `2de676a8efba15a70a9fd0643112dbc16e0da886506c0af9143b8255c3f7e0b3`

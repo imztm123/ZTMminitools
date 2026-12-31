@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.5.3**。 [国服安装包](DeepDungeonHelper-v1.0.5.3.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.4**。 [国服安装包](DeepDungeonHelper-v1.0.5.4.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -11,13 +11,21 @@
 - 本项目基于开源项目 [`transparent-duck/NewFolder3`](https://github.com/transparent-duck/NewFolder3) 二次修改与扩展。
 - 原项目版权声明：`[待确认：transparent-duck/NewFolder3 的版权持有人及年份]`。现有工作区源码、上游 README 与 LICENSE 未提供明确的个人版权行，因此此处保留占位符，未编造版权信息。
 - 修改者：`LeftEarbud`
-- 最近修改日期：`2026-12-31`
+- 最近修改日期：`2027-01-01`
 - 主要改动：
   - 重做全中文界面与「说明」页；
   - 新增/调整深宫移动辅助、自动恢复药、感知宝藏到手即用等辅助功能；
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.4 更新
+
+- 修正朝圣交错路 70 层：月环球还在结算时，击退到来会使规划提前把角色带往场中，进而吃到月环。现加入月环阶段安全孔保护，补全后续月环预报，并等当前月环实际结束后再移动；击退仍在全部月环结束后处理。
+- 修正通关或主动退本时收到系统 914 消息，被误判为“长时间无操作被强制退出”而导致 30 层等整组通关后循环意外停止的问题。正常通关退本与存档保留不变；探索中真实的挂机强退仍会停机保档。
+- 改善“自动探索防挂机”：扩大候选按键并避开锁定键、游戏绑定键及 DDH 快捷键；不再因施法或动作后摇让路，记录派发与客户端反馈，重试等待更稳定。
+
+安装包 SHA-256 `533033f1cabe9730a1256fd07df682110dda2eabfcc9823d2b7bc1aa56b32ce4`
 
 ## 1.0.5.3 更新
 

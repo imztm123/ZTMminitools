@@ -47,6 +47,11 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 	private Eo30WingRoute _wingRoute;
 
 	private readonly Action<string, object> _record;
+    private Pt70HintGuard.Handoff _pt70Handoff;
+    private bool _pt70Active;
+    private DateTime _pt70NextLog;
+    private int _pt70Remaining;
+    private string _pt70Phase;
 
 	private readonly DirectMovementController _direct = new DirectMovementController("navigation");
 
@@ -497,6 +502,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		float speed = _movementSpeed();
 		CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
 		INavigationGrid? planningGrid;
+        NavigationCommand? haloMove = null;
 		ObjectiveSiteKind? probe;
 		if (TryConsumeBlockedApproachFailure(utcNow))
 		{
@@ -572,7 +578,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		IL_07b5:
         // Preserve the ordinary planner and follower as a live fallback. Only
         // the current, revalidated command goes through the same output gate.
-        NavigationCommand? wingMove = null;
+        NavigationCommand? wingMove = haloMove;
         if (DragonHeads is { } heads && region == null && Eo30HeadTracker.Applies(_snapshot)
             && goal.EncounterId == _snapshot.EncounterId)
         {
@@ -589,7 +595,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
                 _record("eo30-wing-fallback", new { reason=ex.GetType().Name, ex.Message });
             }
         }
-		if (BossCasts!=null && region==null)
+		if (!haloMove.HasValue && BossCasts!=null && region==null)
             wingMove = CheckBossWindow(goal.EncounterId, speed, planningGrid);
         if (_route == null && !wingMove.HasValue)
 		{
@@ -824,6 +830,43 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
                 _nextReplan = utcNow;
             }
         }
+        // Only the actual PT70 module can publish a halo override. Stop old
+        // watchdog moves before they can issue an out-of-hole command.
+        if (region==null && Pt70HintGuard.Matches(_snapshot))
+        {
+            bool manual=_direct.WasCancelledByUser || Movement.UserMovementInput.IsActive;
+            if (Pt70HintGuard.Select(_snapshot,_observed,speed,planningGrid,manual) is { } halo)
+            {
+                if (_direct.WasCancelledByUser) _direct.ClearCancellation();
+                if (!_pt70Active)
+                {
+                    InvalidatePlanning(utcNow);
+                    DropRoute();
+                    _movementWatchdog.ResetProgress();
+                    _pt70Active=true;
+                }
+                _watchdogRetreatPoint=null;
+                haloMove=_pt70Handoff.Resolve(_snapshot.EncounterId,_observed,halo);
+                if (_pt70Remaining!=halo.Remaining || _pt70Phase!=halo.Phase || utcNow>=_pt70NextLog)
+                {
+                    _pt70Phase=halo.Phase;
+                    _pt70Remaining=halo.Remaining;
+                    _pt70NextLog=utcNow.AddSeconds(1);
+                    _record("pt70-halo-route",new {encounter=_snapshot.EncounterId,phase=halo.Phase,
+                        current=Point(halo.Center),remaining=halo.Remaining,activation=halo.At,clearance=halo.Clearance,
+                        from=Point(_observed.Position),to=Point(haloMove.Value.Target),speed,slack=halo.Slack,settling=haloMove.Value!=halo.Command,
+                        knockbacks=_snapshot.Knockbacks.Length,manual});
+                }
+            }
+        }
+        if (_pt70Active && !haloMove.HasValue)
+        {
+            _pt70Active=false;
+            _pt70Handoff=default;
+            _nextReplan=utcNow;
+            _pt70NextLog=default;
+            _movementWatchdog.ResetProgress();
+        }
 		if (_watchdogRetreatPoint.HasValue)
 		{
 			bool retreatInterrupted = BlastGuard?.Invoke(_observed.Position, new NavigationCommand(NavigationCommandKind.Move,
@@ -877,7 +920,12 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			Diag(utcNow, "movement-locked");
 			return NavigationState.Moving;
 		}
-		if (flag3 | flag6)
+		if (haloMove.HasValue)
+        {
+            probe=null;
+            goto IL_07b5;
+        }
+        if (flag3 | flag6)
 		{
 			_nextReplan = utcNow;
 			EncounterRoute route2 = _route;
@@ -1433,6 +1481,9 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 	public void Cancel()
 	{
         if (BossCasts!=null) ResetBossWindow();
+        _pt70Active=false;
+        _pt70Handoff=default;
+        _pt70NextLog=default;
 		MovementCancelled?.Invoke();
 		NavigationRegionGoal activeRegion = _activeRegion;
 		if (activeRegion != null)

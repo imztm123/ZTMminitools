@@ -1,6 +1,12 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.6 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.7 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.7 更新
+
+- 修正朝聖交錯路 70 層：月環球尚未結算完時，擊退到來會讓規劃提前把角色帶往場中，因而吃到月環。月環階段新增安全孔保護，補齊後續月環預報，等到目前月環實際結束後才移動；擊退仍會在全部月環結束後處理。
+- 修正通關或主動退本時，系統 914 訊息被誤判為閒置強制退出，導致整組通關後循環意外停止的問題。正常通關退本與存檔保留不變；探索中真正被系統強制退出時，仍會停止並保檔。
+- 改善「自動探索防掛機」：擴大候選按鍵並避開鎖定鍵、遊戲綁定鍵與 DDH 快捷鍵；不再因詠唱或動作後搖讓路，並記錄派發及客戶端回饋。
 
 ## 1.0.4.6 更新
 
@@ -68,7 +74,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.6-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.7-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -85,4 +91,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `02445a6644bab82a066446c4641c75220d2739bda88684499dd07756f1048a1c`
+安裝包 SHA-256 `1ee915d038b530d0c2b66567f163a980a83b97bd26e862f14ac56b76b6ef3222`

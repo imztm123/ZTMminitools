@@ -1123,7 +1123,9 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
                 Service.Log.Warning($"[EO30] Head tracking unavailable. Keeping normal hints. {error.Message}");
             }
         }
-		if (dungeon==4 && floor==50 && _encounterSnapshot is { } pt50)
+        if (dungeon==4 && floor==70 && _encounterSnapshot is { } pt70)
+            _encounterSnapshot=Pt70HintGuard.Apply(dungeon,floor,pt70,_aiHints);
+        if (dungeon==4 && floor==50 && _encounterSnapshot is { } pt50)
             _encounterSnapshot=Pt50AmbushRadius.Apply(dungeon,floor,pt50);
         if ((dungeon==4 && floor is 30 or 90) || (dungeon==3 && floor==40))
         {

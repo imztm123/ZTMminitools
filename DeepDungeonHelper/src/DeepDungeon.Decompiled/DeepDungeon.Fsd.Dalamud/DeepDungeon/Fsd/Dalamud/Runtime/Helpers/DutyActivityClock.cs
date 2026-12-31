@@ -16,13 +16,23 @@ internal sealed class DutyActivityClock
     internal bool Expelled { get; private set; }
     internal bool Armed { get; private set; }
     internal bool Closed { get; private set; }
+    internal bool Finished { get; private set; }
     private long _lastWarning = -1;
     private bool _enabled;
     private int _elapsed, _limit;
 
-    internal void Sample(long now, bool ownedLive, bool allowed)
+    internal void Sample(long now, bool ownedLive, bool allowed, bool completed = false, bool leaving = false)
     {
-        if (Closed || Expelled) return;
+        // Final for this attempt only. A floor transition or disabling the
+        // helper must still allow an actual system removal to be reported.
+        if (completed || leaving)
+        {
+            Finished = true;
+            Armed = false;
+            Next = 0;
+            LastLive = -1;
+        }
+        if (Closed || Expelled || Finished) return;
         if (ownedLive) LastLive = now;
         _enabled = allowed;
         if (!ownedLive || !allowed)
@@ -38,7 +48,7 @@ internal sealed class DutyActivityClock
         Next = Math.Max(now + 1500, LastRequest < 0 ? 0 : LastRequest + Interval);
     }
 
-    internal bool Correlated(long now) => !Closed && LastLive >= 0 && now >= LastLive && now - LastLive <= ExitWindow;
+    internal bool Correlated(long now) => !Closed && !Finished && LastLive >= 0 && now >= LastLive && now - LastLive <= ExitWindow;
 
     internal bool Receive(ActivitySignal signal, long now)
     {
@@ -73,6 +83,15 @@ internal sealed class DutyActivityClock
         return true;
     }
 
+    internal void WaitForNextInterval(long now)
+    {
+        if (Due(now)) Next=now+Interval;
+    }
+    internal void RetryUnobserved(long now)
+    {
+        if (Armed && !Closed && !Finished && !Expelled && LastRequest >= 0)
+            Next = Math.Min(Next, Math.Max(now,LastRequest+5000));
+    }
     private void Deferred(long now) { if (Due(now)) Next = now + 1000; }
     private void Requested(long now)
     {
