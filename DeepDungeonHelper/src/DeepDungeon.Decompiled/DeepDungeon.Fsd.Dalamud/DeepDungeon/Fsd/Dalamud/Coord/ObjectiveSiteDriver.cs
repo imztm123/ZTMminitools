@@ -670,7 +670,15 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			IntuitionActive = fk.NativeIntuitionActive,
 			FloorsetHoardOpportunity = floorsetHoardOpportunity
 		});
-		fk.EvidenceState = hoardEvidenceState;
+		if (hoardEvidenceState == HoardEvidenceState.IntuitionDirect &&
+            fk.EvidenceState == HoardEvidenceState.IntuitionNoHoard)
+            _record?.Invoke("hoard-evidence-revised", new {
+                floor = fk.Floor, dungeon = fk.DungeonId, generation = fk.Generation,
+                previous = fk.EvidenceState.ToString(), current = hoardEvidenceState.ToString(),
+                exact = exactHoardPosition.HasValue, banded = fk.ObservedBandedPositions.Count,
+                disposition = fk.HoardDisposition.ToString()
+            });
+        fk.EvidenceState = hoardEvidenceState;
 		List<(int Room, string Key, Vector3 Pos, float P)> list = new();
 		Dictionary<string, double> optionalProb = new Dictionary<string, double>();
 		_palantirCandidateCount = 0;
@@ -1200,7 +1208,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				inCombat = abandonConditions.InCombat,
 				transitioning = abandonConditions.Transitioning,
 				evidenceValid = abandonConditions.EvidenceValid,
-				abandoned = hoardWorkAbandoned
+				abandoned = hoardWorkAbandoned,
+                disposition = fk.HoardDisposition.ToString(),
+                acquired = fk.HoardAcquired, passageOpen, resolved = flag9,
+                evidence = hoardEvidenceState.ToString(), remainingWork = num16
 			});
 		}
 		ObjectiveSite? objectiveSite = null;

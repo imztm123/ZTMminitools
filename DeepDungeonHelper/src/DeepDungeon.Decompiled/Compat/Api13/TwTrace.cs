@@ -49,6 +49,10 @@ internal static class TwTrace
         // Keep the previous cleanup across a new run and movement bursts. Only
         // merge into the exported session, never replay it as a new run event.
         internal readonly Queue<Sample> Cleanup=new();
+        // Separate, bounded export tails. Movement bursts on the next floors
+        // must not erase a vendor transaction or the last orbit diagnostics.
+        internal readonly Queue<Sample> Exchange=new();
+        internal readonly Queue<Sample> Orbit=new();
         internal readonly Dictionary<string,Gate> Gates=new();
         internal readonly Dictionary<string,Sample> Sticky=new();
         internal Sample? LatestDuty;
@@ -71,12 +75,22 @@ internal static class TwTrace
             });
         }
 
-        internal void Enqueue(Sample sample)
+        internal void Enqueue(Sample sample, bool exchangeDetail=false)
         {
             if (Pending.Count==96) { Pending.Dequeue(); Lost++; }
             Pending.Enqueue(sample);
             if (Recent.Count==192) Recent.Dequeue();
             Recent.Enqueue(sample);
+            if (exchangeDetail || sample.eventType is "tw-grip-flow" or "tw-grip-dialog")
+            {
+                if (Exchange.Count == 80) Exchange.Dequeue();
+                Exchange.Enqueue(sample);
+            }
+            if (sample.eventType == "tw-orbit")
+            {
+                if (Orbit.Count == 48) Orbit.Dequeue();
+                Orbit.Enqueue(sample);
+            }
             if (sample.eventType == "tw-save-cleanup")
             {
                 if (Cleanup.Count == 24) Cleanup.Dequeue();
@@ -139,7 +153,7 @@ internal static class TwTrace
                 {
                     j.Sticky[key]=sample;
                 }
-                j.Enqueue(sample);
+                j.Enqueue(sample, key is "grip-menu" or "grip-verify");
             }
         }
         catch(Exception ex) { Report(ex); }
@@ -213,7 +227,10 @@ internal static class TwTrace
             lock(Sync)
             {
                 if(_current is not { } j || !string.Equals(j.Folder,Path.GetFullPath(folder),StringComparison.OrdinalIgnoreCase))return null;
-                samples=j.Header(j.Recent).Concat(j.Cleanup.Where(s=>!j.Recent.Contains(s))).Concat(j.Recent).Append(j.Summary()).OrderBy(s=>s.timestampUtc).ToArray();
+                samples=j.Header(j.Recent).Concat(j.Cleanup.Where(s=>!j.Recent.Contains(s)))
+                    .Concat(j.Exchange.Where(s=>!j.Recent.Contains(s)))
+                    .Concat(j.Orbit.Where(s=>!j.Recent.Contains(s)))
+                    .Concat(j.Recent).Append(j.Summary()).OrderBy(s=>s.timestampUtc).ToArray();
             }
             using var stream=new MemoryStream();
             foreach(var s in samples){JsonSerializer.Serialize(stream,s);stream.WriteByte(10);}

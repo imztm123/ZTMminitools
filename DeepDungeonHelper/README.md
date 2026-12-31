@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.7**。 [国服安装包](DeepDungeonHelper-v1.0.4.7.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.8**。 [国服安装包](DeepDungeonHelper-v1.0.4.8.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,14 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.8 更新
+
+- 修复四宫挖宝时，感知宝藏先判定本层无宝藏、随后又发现宝藏，导致开箱失败后卡在已开启的传送点前超时停机的问题。
+- 出现真实宝藏标记或宝藏箱后更新本层判断。确认重试耗尽且没有其他待办时，继续清怪或前往传送点。放弃的宝箱不计入拾取。
+- 导出日志新增宝藏判断变化、剩余任务和放弃结果。
+
+安装包 SHA-256 `678a47bce6ff7c8437b599d1eac1b2a7a620d9a1238c85944092c3cfe5bddcd5`
 
 ## 1.0.4.7 更新
 

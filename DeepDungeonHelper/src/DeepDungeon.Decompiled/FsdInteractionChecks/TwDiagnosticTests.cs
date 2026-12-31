@@ -302,6 +302,25 @@ public sealed class TwDiagnosticTests : IDisposable
     }
 
     [Fact]
+    public async Task Export_retains_vendor_and_orbit_samples_without_replaying_or_duplicating_them()
+    {
+        TwTrace.Emit("tw-grip-flow",new {stage="transition"});
+        TwTrace.Emit("tw-grip",new {stage="menu"},"grip-menu","1");
+        TwTrace.Emit("tw-grip",new {stage="confirm"},"grip-verify","1");
+        TwTrace.Emit("tw-grip-dialog",new {stage="checked-ready"});
+        TwTrace.Emit("tw-orbit",new {reason="cast-start", action=11919});
+        for (int i=0;i<500;i++)TwTrace.Emit("tw-force-state",new {i});
+        TwTrace.Emit("tw-grip-flow",new {stage="receipt"});
+        using var zip=ZipFile.OpenRead(await Export());
+        var rows=Rows(Text(zip.GetEntry("TW/session-ddrun.jsonl")!));
+        var events=rows.Select(x=>x.GetProperty("eventType").GetString()).ToArray();
+        Assert.Equal(2,events.Count(k=>k=="tw-grip-flow"));
+        Assert.Single(events,k=>k=="tw-orbit");
+        Assert.Single(events,k=>k=="tw-grip-dialog");
+        Assert.Equal(2,events.Count(k=>k=="tw-grip"));
+    }
+
+    [Fact]
     public async Task Export_keeps_previous_cleanup_even_after_the_movement_buffer_rolls_over()
     {
         TwTrace.Emit("tw-save-cleanup",new {step="submitted",slot=1});

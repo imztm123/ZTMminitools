@@ -100,6 +100,9 @@ public sealed class SpinningMob : IDisposable
 	private long _nextGapLog;
 
 	private bool _wasCasting;
+#if DDH_TW
+    private TwOrbit _twOrbit;
+#endif
 
 	public bool IsActive => _isActive;
 
@@ -178,6 +181,9 @@ public sealed class SpinningMob : IDisposable
 		}
 		WasCancelledByUser = userCancelled;
 		_isActive = false;
+#if DDH_TW
+        _twOrbit = null;
+#endif
 		_updateOwner = null;
 		_target = null;
 		_targetId = 0uL;
@@ -208,6 +214,9 @@ public sealed class SpinningMob : IDisposable
 			return false;
 		}
 		_updateOwner = owner;
+#if DDH_TW
+        _twOrbit = owner is SpinBossMovementStrategy ? new TwOrbit() : null;
+#endif
 		return true;
 	}
 
@@ -267,12 +276,18 @@ public sealed class SpinningMob : IDisposable
 		_target = gameObject;
 		if (MechanicExecutionState.MovementBlocked)
 		{
+#if DDH_TW
+            _twOrbit?.Pause(_targetId,"movement-blocked");
+#endif
 			_movement.Release();
 			return false;
 		}
 		string activeOwner = DirectMovementController.ActiveOwner;
 		if (activeOwner != null && activeOwner != _movement.Name)
 		{
+#if DDH_TW
+            _twOrbit?.Pause(_targetId,"other-owner");
+#endif
 			return false;
 		}
 		Vector2 vector = new Vector2(localPlayer.Position.X, localPlayer.Position.Z);
@@ -338,6 +353,19 @@ public sealed class SpinningMob : IDisposable
 		}
 		_wasCasting = flag;
 		bool isLegacyMoveMode = DService.Instance().GameConfig.UiControl.TryGetUInt("MoveMode", out var value) && value == 1;
+#if DDH_TW
+        float radius = _isTargetMoving && _adaptivePhase ? FastOrbitDistance : ComputeTargetRadius(radial, num2, gameObject.Rotation);
+        if (_twOrbit is { } orbit)
+        {
+            float phase = WrapPositiveAngle(_spinSign * (MathF.Atan2(radial.X,radial.Y)-gameObject.Rotation)) * (180f/MathF.PI);
+            float raw = radius;
+            if (_isTargetRotationLocked || _isTargetMoving || !_adaptivePhase || flag) orbit.Reset();
+            else radius = orbit.Radius(vector,num2,phase,raw,num);
+            orbit.Observe(_targetId,radial,gameObject.Rotation,phase,_spinSign,raw,radius,
+                flag ? ((IBattleChara)gameObject).CastActionId : 0,_isTargetMoving,_isTargetRotationLocked,
+                isLegacyMoveMode,_movement.ControlsAvailable,num,activeOwner);
+        }
+#endif
 		if (_adaptivePhase && !_isTargetMoving && num2 <= 2.5f && (flag || _isTargetRotationLocked))
 		{
 			if (TryComputeRearHoldDirection(radial, num2, localPlayer.Rotation, gameObject.Rotation, isLegacyMoveMode, out var direction))
@@ -351,7 +379,9 @@ public sealed class SpinningMob : IDisposable
 			_movement.Release();
 			return true;
 		}
+#if !DDH_TW
 		float radius = ((_isTargetMoving && _adaptivePhase) ? 0.65f : ComputeTargetRadius(radial, num2, gameObject.Rotation));
+#endif
 		Vector2 worldDirectionalInput = (_lastDirection = ComputeDesiredWorldDirection(radial, num2, localPlayer.Rotation, radius, _spinSign, isLegacyMoveMode));
 		_movement.ObserveUserInput = true;
 		_movement.CancelOnManualInput = true;

@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.4.8 · Dalamud API 15 · English game client**
+**Global build 1.0.4.9 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.4.9
+
+- Fixed a stall across all four deep dungeons when an Accursed Hoard marker or banded coffer appeared after the floor was initially marked empty.
+- After exhausting the existing retries, DDH resumes combat or heads to the exit once all other treasure work is complete. Skipped coffers do not count as loot.
+- Exported logs now show updated Hoard evidence, remaining tasks and the final decision.
 
 ## Changes in 1.0.4.8
 
@@ -106,7 +112,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.4.8-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.4.9-global.zip).
 
 ## Install
 
@@ -125,8 +131,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.4.7。修复四宫开箱、回头重试时频繁切换目标而额外拉怪的问题。天宫绕开已识别的疑似假灯，看不到真灯时主动探查全图。更新月亮支持者「狐狸」的署名。
+本次同步国服 1.0.4.8。修复四宫挖宝时先判定无宝藏、随后发现宝藏，开箱重试耗尽后仍原地等待的问题。保留原有拾取核验，补充宝藏判断及放弃原因日志。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `9d3b618d84846bca0f5e5764a3625355581fc5b5bbf0bde53174827429d93fcc`
+SHA-256 `019502b9fe810467b0aee96c615b7572e2fa5c8d8cfc3691abd1b75f9b472d01`

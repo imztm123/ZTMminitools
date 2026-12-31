@@ -263,7 +263,18 @@ internal sealed class FloorKnowledge
 		}
 	}
 
-	internal bool ObserveIntuitionResult(bool hasHoard)
+	// An inherited timeout only describes what was visible at that moment.
+    // A later physical observation must also revoke the stored disposition,
+    // otherwise the planner can find the chest but cannot retire it.
+    private bool HasPhysicalHoard => ExactHoardPosition.HasValue || ObservedBandedPositions.Count != 0;
+
+    private void RevokeNoHoard()
+    {
+        if (HoardDisposition == HoardWorkDisposition.NoHoard)
+            HoardDisposition = HoardWorkDisposition.Unknown;
+    }
+
+    internal bool ObserveIntuitionResult(bool hasHoard)
 	{
 		if (ChatSaysHoard || (!hasHoard && ChatSaysNoHoard))
 		{
@@ -271,7 +282,8 @@ internal sealed class FloorKnowledge
 		}
 		ChatSaysHoard = hasHoard;
 		ChatSaysNoHoard = !hasHoard;
-		if (!hasHoard && !HoardAcquired && HoardDisposition == HoardWorkDisposition.Unknown)
+		if (hasHoard) RevokeNoHoard();
+        if (!hasHoard && !HasPhysicalHoard && !HoardAcquired && HoardDisposition == HoardWorkDisposition.Unknown)
 		{
 			HoardDisposition = HoardWorkDisposition.NoHoard;
 		}
@@ -293,7 +305,7 @@ internal sealed class FloorKnowledge
 		if (!_inheritedWindowElapsed)
 		{
 			_inheritedWindowElapsed = true;
-			if (!HoardAcquired && HoardDisposition == HoardWorkDisposition.Unknown)
+			if (!HoardAcquired && !HasPhysicalHoard && !ChatSaysHoard && HoardDisposition == HoardWorkDisposition.Unknown)
 			{
 				HoardDisposition = HoardWorkDisposition.NoHoard;
 			}
@@ -404,6 +416,7 @@ internal sealed class FloorKnowledge
 	{
 		if (!ExactHoardPosition.HasValue || !(Vector3.DistanceSquared(ExactHoardPosition.Value, position) <= 0.01f) || ExactHoardRoomIndex != roomIndex)
 		{
+			RevokeNoHoard();
 			ExactHoardPosition = position;
 			ExactHoardRoomIndex = roomIndex;
 			Bump();
@@ -419,6 +432,7 @@ internal sealed class FloorKnowledge
 				return;
 			}
 		}
+		RevokeNoHoard();
 		ObservedBandedPositions.Add(position);
 		Bump();
 	}

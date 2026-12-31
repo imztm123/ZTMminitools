@@ -1,6 +1,13 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.3.10 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.1 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.1 更新
+
+- 調整自動繞圈時的半徑修正，依實際移動速度減少貼近首領後忽近忽遠的情況。維持原本的繞圈策略，實際效果仍需遊戲內驗證。
+- 改善聚魔柄的確認流程，核對視窗文字、製作項目、強化消耗與保留值。若有可辨識的確認勾選框，會等待「是」按鈕生效。無法確認時跳過本輪剩餘兌換，不重複送出。
+- 修正四宮挖寶時，先判定沒有寶藏、之後又發現寶藏，導致開箱失敗後停在原地的問題。重試用盡後依原規則繼續探索，未取得的寶藏不列入收穫。
+- 匯出日誌新增繞圈、兌換與寶藏判斷紀錄。
 
 ## 1.0.3.10 更新
 
@@ -24,7 +31,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.3.10-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.1-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -41,4 +48,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `a2f6a71c63594ae8dba22308f13810553ff455939547c7a3ac8a7103209469a0`
+安裝包 SHA-256 `3d390448bd0fcaff9d9ad748a5dc43ec02cebb14d5cfa25e680c115d9804fbda`

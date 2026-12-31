@@ -165,7 +165,57 @@ public sealed class Batch8HoardAbandonAndWatchdogTests
 		Assert.Equal(FloorNoProgressAction.None, roomWatchdog.Observe(in changedRoom, T0.AddSeconds(24.9)));
 	}
 
-	private static HoardAbandonConditions EligibleHoardConditions()
+	[Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    [InlineData(3u)]
+    [InlineData(4u)]
+    public void Late_hoard_replaces_the_inherited_negative_and_can_finish_the_floor(uint dungeon)
+    {
+        // EO23: negative at 1.5s, marker at 9.4s, a revealed chest and exhausted retries.
+        var floor = new FloorKnowledge(3, dungeon, 23, 12, 0);
+        floor.MarkInheritedNoHoard();
+        Assert.Equal(HoardWorkDisposition.NoHoard, floor.HoardDisposition);
+        Assert.False(floor.MarkHoardAbandonedUnreachable());
+        Vector3 pos = new(428.157f, .01f, -300.523f);
+        floor.SetExactHoard(pos,14);
+        Assert.False(floor.InheritedNoHoardInferred);
+        Assert.Equal(HoardWorkDisposition.Unknown,floor.HoardDisposition);
+        floor.ObserveBanded(pos);
+
+        var policy = new HoardAbandonPolicy();
+        var conditions = EligibleHoardConditions() with { TargetKey="hoard:428.157:0.01:-300.523" };
+        Assert.Equal(HoardAbandonDecision.Stabilizing, policy.Observe(conditions,T0));
+        Assert.Equal(HoardAbandonDecision.Abandoned, policy.Observe(conditions,T0.AddMilliseconds(3352)));
+        Assert.True(floor.MarkHoardAbandonedUnreachable());
+        Assert.True(ObjectiveSiteDriver.PassageSearchAllowedAfterHoardAbandon(true,false,
+            floor.HoardDisposition==HoardWorkDisposition.AbandonedUnreachable,true));
+        Assert.False(floor.HoardAcquired);
+        floor.SetExactHoard(pos + Vector3.UnitZ,14);
+        floor.ObserveBanded(pos + Vector3.UnitZ);
+        Assert.Equal(HoardWorkDisposition.AbandonedUnreachable,floor.HoardDisposition);
+        floor.ObserveHoardCount(1);
+        Assert.True(floor.HoardAcquired);
+        Assert.False(floor.MarkHoardAbandonedUnreachable());
+        Assert.Equal(HoardWorkDisposition.Acquired,floor.HoardDisposition);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_visible_banded_chest_outweighs_both_early_and_late_negative_messages(bool early)
+    {
+        var floor = new FloorKnowledge(1,3,23,12,0);
+        if (early) Assert.True(floor.ObserveIntuitionResult(false));
+        floor.ObserveBanded(Vector3.One);
+        if (!early) Assert.True(floor.ObserveIntuitionResult(false));
+        floor.MarkInheritedNoHoard();
+        Assert.False(floor.InheritedNoHoardInferred);
+        Assert.Equal(HoardWorkDisposition.Unknown, floor.HoardDisposition);
+        Assert.True(floor.MarkHoardAbandonedUnreachable());
+    }
+
+    private static HoardAbandonConditions EligibleHoardConditions()
 	{
 		return new HoardAbandonConditions(
 			TargetKey: "hoard:427.4:0.1:-365.5",

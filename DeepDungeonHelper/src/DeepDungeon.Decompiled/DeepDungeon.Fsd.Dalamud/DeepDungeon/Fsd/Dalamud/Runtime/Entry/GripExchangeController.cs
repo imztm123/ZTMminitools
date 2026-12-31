@@ -195,6 +195,11 @@ internal sealed partial class GripExchangeController : IDisposable
                 enabledAtSample = _enabledAtSample, levels.Weapon, levels.Armor, reserve, sameAttempt,
                 dungeonMatch = _dungeon == dungeon.DungeonId, characterMatch = character == _character,
                 ctx.AttemptAborted, ctx.DutyFailureObserved, ctx.StatusIsError, canStart });
+#if DDH_TW
+            TwTrace.Emit("tw-grip-flow",new { stage="budget",area=_dungeon,canStart,
+                _enabledAtSample,sameAttempt,reserve,levels.Weapon,levels.Armor,ctx.DutyFailureObserved,
+                sampleAgeMs=_sample.HasValue?age:-1,emergency=ctx.FarmingPlan?.EmergencyTakeover==true });
+#endif
             if (!canStart)
             {
                 Service.Log.Info($"[Grip] skipped sampleAgeMs={age} enabledAtSample={_enabledAtSample} levels={_sample} reserve={reserve} sameAttempt={sameAttempt} dungeonMatch={_dungeon == dungeon.DungeonId} characterMatch={character == _character} canStart=false");
@@ -226,6 +231,16 @@ internal sealed partial class GripExchangeController : IDisposable
         bool busy = layer != GripDialogLayer.None;
         AtkUnitBase* active = prompt ? yes : menu ? choices : talk ? dialog : eventDialog;
 
+#if DDH_TW
+        if (_phase==Phase.Confirm)
+        {
+            if (!prompt || foreign)
+            {
+                _twConsent.Lost();
+                TraceDialog(foreign?"foreign-window":"waiting-prompt");
+            }
+        }
+#endif
         if (_phase == Phase.WaitClear)
         {
             _nextAction=now+250;
@@ -335,6 +350,12 @@ internal sealed partial class GripExchangeController : IDisposable
 		// Accept a stable +1 without sending Yes if that dialogue has already closed.
 		bool closedBeforeConfirm = _phase == Phase.Confirm && !busy;
 		var receipt = batch.ObserveCount(count, closedBeforeConfirm);
+#if DDH_TW
+        if (receipt!=GripReceipt.Waiting)
+            TwTrace.Emit("tw-grip-flow",new { stage="receipt",area=_dungeon,_vendor.ItemId,
+                count,expected=batch.ExpectedCount,batch.Received,batch.Pending,closedBeforeConfirm,
+                result=receipt.ToString() });
+#endif
         if (receipt != GripReceipt.Waiting)
             ctx.RecordDiagnostic?.Invoke("grip-balance", new { _vendor.ItemId, cost=Cost, count, batch.Received, batch.Pending, rawText=_prompt, validated=_promptValid, receipt=receipt.ToString() });
 		if (receipt == GripReceipt.Unexpected)
@@ -376,7 +397,15 @@ internal sealed partial class GripExchangeController : IDisposable
         }
         if (_phase == Phase.Confirm && prompt)
         {
+#if DDH_TW
+            if (!TryReadGripBody(yes,out var text))
+            {
+                TraceDialog("unreadable-prompt");
+                return false;
+            }
+#else
             if (!DeepDungeonUi.TryGetConfirmationPromptText(yes, out var text, out _, plainText:true) || string.IsNullOrWhiteSpace(text)) return false;
+#endif
             if (_prompt != text || _promptId != yes->Id)
             {
                 _promptId = yes->Id;
@@ -470,6 +499,14 @@ internal sealed partial class GripExchangeController : IDisposable
                 return Skip(ctx, now, busy, disabled
                     ? L10n.Text("制作选项不可用","The crafting option is disabled.")
                     : L10n.Text("无法唯一确认兑换选项或 NPC","Could not verify the vendor or crafting option."));
+#if DDH_TW
+            // Read before Fire, which may close the menu synchronously.
+            _twMenuId=choices->Id;
+            _twConsent=new();
+            _twDialogState=null;
+            _prompt=null;
+            _promptValid=false;
+#endif
 			if (!DeepDungeonUi.Fire(choices, index)) return Skip(ctx, now, busy, L10n.Text("选择制作选项失败", "Could not select crafting option."));
 			batch.RecordMenuSelection();
 			Go(Phase.Confirm, now, 12000, 350);
@@ -478,11 +515,21 @@ internal sealed partial class GripExchangeController : IDisposable
 		}
 		if (_phase == Phase.Confirm && prompt)
 		{
+#if DDH_TW
+            var consent=ReviewGrip(yes,batch,reserve,count,inRange,now);
+            if (consent==TwConsentAction.Stop)
+                return Skip(ctx,now,busy,L10n.Text("无法核实兑换确认窗口，未提交兑换", "Exchange dialog could not be verified. No confirmation sent."));
+            if (consent!=TwConsentAction.Submit) return false;
+#else
 			var button = ((AddonSelectYesno*)yes)->YesButton;
 			if (button == null || !button->IsEnabled) return false;
+#endif
 			if (!GripRecovery.Authorize(batch, reserve, count, _promptValid, inRange)) return Skip(ctx, now, busy, L10n.Text("底线或库存校验失败", "Reserve or inventory check failed."));
 			Go(Phase.Receipt, now, 15000, 350);
 			if (!DeepDungeonUi.Fire(yes, 0)) return Skip(ctx, now, busy, L10n.Text("确认结果未知，停止重试", "Confirmation uncertain. No retry."));
+#if DDH_TW
+            TraceGrip("confirm-sent");
+#endif
 			ctx.RecordDiagnostic?.Invoke("grip-confirm-sent", new { _vendor.ItemId, count, batch.Received, rawText=_prompt, expectedCost=Cost, validated=_promptValid });
 		}
 		return false;
@@ -533,7 +580,11 @@ internal sealed partial class GripExchangeController : IDisposable
         {
             case GripDialogLayer.Prompt:
                 if (_phase != Phase.Closing ||
+#if DDH_TW
+                    !TryReadGripBody(active, out var current) ||
+#else
                     !DeepDungeonUi.TryGetConfirmationPromptText(active, out var current, out _, plainText:true) ||
+#endif
                     !GripDialogCleanup.CanDecline(_vendor, EnglishDialogue, _promptId, _prompt, active->Id, current) &&
                     !(TwTrace.Enabled && _promptValid && active->Id==_promptId && current==_prompt)) return;
                 var no = ((AddonSelectYesno*)active)->NoButton;
@@ -631,6 +682,9 @@ internal sealed partial class GripExchangeController : IDisposable
 	private bool Skip(RunContext ctx, long now, bool busy, string reason)
     {
         StopMovement();
+#if DDH_TW
+        TraceGrip("skipped",reason);
+#endif
         ctx.RecordDiagnostic?.Invoke("grip-skipped", new { reason, phase=_phase.ToString(), busy, Received, cost=Cost });
         Service.Log.Warning($"[Grip] {_phase}: {reason}");
         Service.Chat.Print(L10n.Text($"[深宫引路人] 跳过本轮剩余聚魔柄兑换。{reason}", $"[DDH] Skipping remaining grip exchanges. {reason}"));
@@ -641,6 +695,9 @@ internal sealed partial class GripExchangeController : IDisposable
 
     private void Go(Phase next, long now, int timeout, int delay = 0)
     {
+#if DDH_TW
+        TraceGrip("transition",next.ToString());
+#endif
         _owner?.RecordDiagnostic?.Invoke("grip-phase-transition", new { from=_phase.ToString(), to=next.ToString(),
             elapsedMs=_since == 0 ? 0 : now-_since, retries=_retries, _vendor.ItemId, cost=Cost, Received });
         _since = now;
