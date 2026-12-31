@@ -1,8 +1,16 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.4.9 · Dalamud API 15 · English game client**
+**Global build 1.0.4.10 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.4.10
+
+- Fixed backtracking between coffers as they enter and leave view on large Heaven-on-High floors.
+- Pilgrim’s Traverse 30 checks both directions around the ring during Divine Favor. A platform detour needs a safe way back. Other mechanics keep their existing safety checks.
+- Pilgrim’s Traverse 50 now treats Pit Ambush as a 6m damage radius. The 5m chase step is unchanged.
+- Pilgrim’s Traverse 90 rechecks the route and knockback landing when Hot Iron overlaps Skinflayer.
+- Eureka Orthos 40 starts preparing movement during Twister and Twisting Dive casts. The route accounts for wind circles, the dive and other players without adding cast cancellations.
 
 ## Changes in 1.0.4.9
 
@@ -112,7 +120,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.4.9-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.4.10-global.zip).
 
 ## Install
 
@@ -131,8 +139,8 @@ Build the shared NewFolder3.csproj with `-c Release -p:DDHGlobal=true -p:Dalamud
 
 ## 国际服版说明
 
-本次同步国服 1.0.4.8。修复四宫挖宝时先判定无宝藏、随后发现宝藏，开箱重试耗尽后仍原地等待的问题。保留原有拾取核验，补充宝藏判断及放弃原因日志。
+本次同步国服 1.0.4.9。修复天宫大平层收箱折返。妖宫 30 层落光优先沿圆环躲避，50 层校正破坑而出伤害半径，90 层优化陨星和击退的重叠处理。U 宫 40 层提前处理旋风与旋风冲。
 
 适用于国际服英文客户端。使用上方独立安装源，不能和国服版混装。初次默认英文，可在设置页固定主题旁切换中文。建议先在低层熟悉流程，确认本机可用的 Palantir 和自动输出插件后再开始。
 
-SHA-256 `019502b9fe810467b0aee96c615b7572e2fa5c8d8cfc3691abd1b75f9b472d01`
+SHA-256 `9bc11407d78df190d5d3ca5a3d589169dac9e6860edae69de98b9b58d3ee095d`

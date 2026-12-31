@@ -1,6 +1,15 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.1 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.2 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.2 更新
+
+- 修正天之御柱大房間中，寶箱反覆進出視野導致角色來回折返的問題。
+- 朝聖交錯路 30 層遭到連續追擊時，優先沿圓環移動，必要時才借用有安全退路的平台。保留其他機制的安全檢查。
+- 朝聖交錯路 50 層追擊傷害半徑由 5 公尺修正為 6 公尺，每次追擊距離維持 5 公尺。
+- 朝聖交錯路 90 層隕石與擊退重疊時，重新檢查站位、行走路線及擊退落點。朝聖交錯路依遊戲開放狀態生效。
+- 正統優雷卡 40 層會依旋風與衝鋒讀條提前準備移動，同時避開風圈與隊友，不額外中斷施法。
+- 依死者宮殿、天之御柱及正統優雷卡實際畫面調整聚魔柄製作項目與確認視窗辨識。核對物品與雙項強化消耗後，等待「是」按鈕可用，保留庫存增量核驗。
 
 ## 1.0.4.1 更新
 
@@ -31,7 +40,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.1-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.2-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -48,4 +57,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `3d390448bd0fcaff9d9ad748a5dc43ec02cebb14d5cfa25e680c115d9804fbda`
+安裝包 SHA-256 `9d63f04cfde3745d28d3ccfe0dc8733a41dacaa2903ad87cc094ac69f63312ea`

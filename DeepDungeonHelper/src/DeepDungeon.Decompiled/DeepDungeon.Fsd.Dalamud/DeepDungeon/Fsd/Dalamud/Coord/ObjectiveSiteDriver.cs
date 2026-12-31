@@ -797,6 +797,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				}
 			}
 		}
+        if (floorWorkPolicy.HarvestChests)
+            for (int i=0;i<list2.Count;i++)
+                list2[i]=ChestRouteGuard.Assign(list2[i],dist);
 		if (_chestCapacity.Count > 0)
 		{
 			list2.RemoveAll((ObjectiveSite objectiveSite2) =>
@@ -1302,6 +1305,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			ObjectiveSite valueOrDefault2 = objectiveSite.GetValueOrDefault();
 			_routeWork.Add(new RoomSitePlanner.RouteWorkItem(valueOrDefault2, 0f, 0.0));
 		}
+        if (!CommitProtected && _committedToken.FloorGeneration==fk.Generation)
+            ChestRouteGuard.Retain(_routeWork,Head,floorWorkPolicy.HarvestChests,inCombat);
 		fk.PendingWorkCount = num16;
 		fk.RequiredWorkRemaining = num16;
 		fk.PendingIntelWork = list3.Exists((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.RoomProbe);

@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.8**。 [国服安装包](DeepDungeonHelper-v1.0.4.8.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.9**。 [国服安装包](DeepDungeonHelper-v1.0.4.9.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,16 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.9 更新
+
+- 修复天宫大平层收箱时，宝箱反复进入、离开视野导致角色来回折返的问题。保留当前仍有效的开箱目标，遇到战斗或目标失效时重新安排。
+- 妖宫 30 层「落光」点名自己时，比较顺逆两个方向，优先沿圆环避开剩余追击。必要时可短暂借用平台，提前检查返回圆环的路线。原有其他机制的避让仍然生效。
+- 妖宫 50 层「破坑而出」的追击伤害半径从 5 米校正为 6 米。每次追进距离仍为 5 米。
+- 妖宫 90 层「陨星」与「灭尽」重叠时，重新检查等待位置、行走路线和击退落点，避免原地等待旧方案。
+- U 宫 40 层根据「旋风」「旋风冲」实际读条提前准备移动，兼顾冲锋、风圈和队友位置。保留原有输出控制，不额外取消施法。
+
+安装包 SHA-256 `2580aee5e0ecd068a160f85f53c2767fa3df16e261cad0ab45a69e948c52dea1`
 
 ## 1.0.4.8 更新
 

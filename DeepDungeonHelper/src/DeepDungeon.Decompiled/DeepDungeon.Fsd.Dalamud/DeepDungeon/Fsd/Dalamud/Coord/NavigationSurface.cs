@@ -589,7 +589,9 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
                 _record("eo30-wing-fallback", new { reason=ex.GetType().Name, ex.Message });
             }
         }
-		if (_route == null && !wingMove.HasValue)
+		if (BossCasts!=null && region==null)
+            wingMove = CheckBossWindow(goal.EncounterId, speed, planningGrid);
+        if (_route == null && !wingMove.HasValue)
 		{
 			ReleaseDirect();
 			Diag(utcNow, _failure ?? "planning");
@@ -670,6 +672,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			}
 			correctionApplied = command.Correction.HasValue && correctionDecision == NavigationCorrectionDecision.Allow;
 			_issuedPlanId = _adoptedPlanId;
+            if (BossCasts!=null) ReportBossOutput(command,speed);
 		}
 		catch (Exception ex)
 		{
@@ -1429,6 +1432,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 
 	public void Cancel()
 	{
+        if (BossCasts!=null) ResetBossWindow();
 		MovementCancelled?.Invoke();
 		NavigationRegionGoal activeRegion = _activeRegion;
 		if (activeRegion != null)

@@ -48,13 +48,15 @@ internal sealed class ManualBossMovement
         DeepDungeonFloorClassifier.Classify(state.DungeonId, state.Floor) == DeepDungeonFloorKind.Boss;
 
     internal static bool ShouldDodge(EncounterPlanningSnapshot? snapshot, bool ready, bool blocked,
-        ushort territory, DateTime now, Vector3 player)
+        ushort territory, DateTime now, Vector3 player, BossCastWindows.Frame? window=null)
     {
         return ready && !blocked && snapshot is { BossDead: false, EncounterId: not 0, Hints: not null } s &&
             territory != 0 && territory == s.Territory && !s.UsesDutyTerrain &&
             now >= s.CapturedAt && now - s.CapturedAt <= TimeSpan.FromMilliseconds(500) &&
             float.IsFinite(player.LengthSquared()) && s.Arena.Contains(new WPos(player.X,player.Z) - s.ArenaCenter) &&
-            !s.Hints.HoldMovement(now) && s.RequiresTimedPlanning;
+            !s.Hints.HoldMovement(now) && (s.RequiresTimedPlanning ||
+            (window is {Action:31468 or 31471} && ReferenceEquals(s,window.Snapshot) &&
+                BossCastWindows.Matches(3,40,s) && (window.End-now).TotalSeconds is >= -1.2 and <= 1.2));
     }
 
     internal void Update(IFramework framework, EncounterMechanicHost host, FsdExecutionLease lease,
@@ -91,7 +93,8 @@ internal sealed class ManualBossMovement
             bool ready = snap != null &&
                 host.GetReadiness(snap.EncounterId, snap.BossOID, now).Kind == EncounterReadinessKind.Ready;
             if (!ShouldDodge(snap,ready,host.ManualMovementLocked || tick < _yieldUntil,
-                (ushort)Service.ClientState.TerritoryType,now,player.Position))
+                (ushort)Service.ClientState.TerritoryType,now,player.Position,
+                state.DungeonId==3 && state.Floor==40 ? host.BossWindows.Current : null))
             {
                 Pause();
                 return;
@@ -103,6 +106,8 @@ internal sealed class ManualBossMovement
             _navigation ??= new NavigationSurface(() => null, null, () => _frame)
             {
                 YieldToManualInput = true,
+                BossCasts = (state.DungeonId==3 && state.Floor==40 || state.DungeonId==4 && state.Floor is 30 or 90)
+                    ? host.BossWindows : null,
                 DragonHeads = state.DungeonId == 3 && state.Floor == 30 ? host.DragonHeads : null
             };
             _moving = true;

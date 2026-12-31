@@ -24,12 +24,13 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.4.8
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.4.8.zip)
-- [国际服英文客户端版 v1.0.4.9](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- [台服版 v1.0.4.1](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- 国服当前版本为 v1.0.4.9
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.4.9.zip)
+- [国际服英文客户端版 v1.0.4.10](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- [台服版 v1.0.4.2](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
 - 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2026-12-31
+- **1.0.4.9 国服更新** 修复天宫大平层收箱折返。妖宫 30 层落光优先沿圆环躲避，50 层校正破坑而出伤害半径，90 层优化陨星和击退的重叠处理。U 宫 40 层提前处理旋风与旋风冲。 [更新说明](DeepDungeonHelper/README.md#1049-更新)
 - **1.0.4.8 国服热修** 修复四宫挖宝时先判定无宝藏、随后发现宝藏，开箱重试耗尽后仍原地等待的问题。保留原有拾取核验，补充宝藏判断及放弃原因日志。 [更新说明](DeepDungeonHelper/README.md#1048-更新)
 - **1.0.4.7 国服热修** 修复四宫开箱、回头重试时频繁切换目标而额外拉怪的问题。天宫绕开已识别的疑似假灯，看不到真灯时主动探查全图。更新月亮支持者「狐狸」的署名。 [更新说明](DeepDungeonHelper/README.md#1047-更新)
 - **1.0.4.6 国服热修** 修复四宫重新入场时可能重复选择同一存档的问题，降低菜单切换期间客户端崩溃的风险。确认窗口稳定后再操作，回应不明时停止并保留存档。正常失败重试及循环规则不变。 [更新说明](DeepDungeonHelper/README.md#1046-更新)

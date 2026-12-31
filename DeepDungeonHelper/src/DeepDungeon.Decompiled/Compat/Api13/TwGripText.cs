@@ -136,7 +136,8 @@ internal sealed partial class GripExchangeController
 
     partial void ResolveMenuIndex(string[] labels,ref int index)
     {
-        if(_twText!=null)index=_twText.Find(labels);
+        if (!EnglishDialogue) index=TwGripForms.Recipe(_vendor,labels,_twText,index);
+        else if (_twText!=null) index=_twText.Find(labels);
         TwTrace.Emit("tw-grip",new {stage="menu",_vendor.ItemId,choices=labels.Length,index,
             localized=_twText!=null,expected=_vendor.MenuIndex},"grip-menu",$"{_vendor.ItemId}/{index}");
     }
@@ -145,9 +146,11 @@ internal sealed partial class GripExchangeController
     {
         // Retain the original strict parser for the alternate area-qualified
         // text used by the same vendor on some clients.
+        bool observed=!EnglishDialogue && TwGripForms.Verified(_vendor,prompt);
         if(_twText!=null)valid |= GripVendor.Normalize(prompt)==_twText.Question;
+        valid |= observed;
         TwTrace.Emit("tw-grip",new {stage="confirm",_vendor.ItemId,localized=_twText!=null,
-            cost=Cost,valid},"grip-verify",$"{_vendor.ItemId}/{valid}");
+            cost=Cost,valid,observed},"grip-verify",$"{_vendor.ItemId}/{valid}");
     }
 
     partial void ObserveGripBudget(RunContext context,GripLevels levels)

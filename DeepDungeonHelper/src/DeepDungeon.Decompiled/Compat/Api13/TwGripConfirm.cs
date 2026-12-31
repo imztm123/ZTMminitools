@@ -49,14 +49,50 @@ internal sealed partial class GripExchangeController
     private string? _twDialogState;
     private ushort _twMenuId;
 
-    private static unsafe bool TryReadGripBody(AtkUnitBase* dialog,out string text)
+    private static unsafe bool VisibleText(AtkTextNode* node,out string value)
+    {
+        if (!TwDeleteDialog.TryText(node,out value) || string.IsNullOrWhiteSpace(value)) return false;
+        AtkResNode* part=(AtkResNode*)node;
+        for (int depth=0;part!=null;depth++,part=part->ParentNode)
+            if (depth>=16 || !TwRowReader.Readable(part,(nuint)sizeof(AtkResNode)) ||
+                (part->NodeFlags&NodeFlags.Visible)==0) return false;
+        return true;
+    }
+
+    private unsafe bool TryReadGripBody(AtkUnitBase* dialog,out string text)
     {
         text="";
         if (!TwRowReader.Readable(dialog,(nuint)sizeof(AddonSelectYesno)) ||
             !dialog->IsAddonAndNodesReady()) return false;
         var node=((AddonSelectYesno*)dialog)->PromptText;
-        return TwDeleteDialog.TryText(node,out text) && !string.IsNullOrWhiteSpace(text) &&
-            (node->NodeFlags&NodeFlags.Visible)!=0;
+        if (!VisibleText(node,out var header)) return false;
+        if (EnglishDialogue || !TwGripForms.HeaderOnly(_vendor,header))
+        {
+            text=header;
+            return true;
+        }
+
+        // Some layouts present the coloured cost warning separately. Never
+        // infer a cost from the title, an invisible sibling or a different UI.
+        var list=&dialog->UldManager;
+        if (!TwRowReader.CheckList(list,256)) return false;
+        string? warning=null;
+        int matches=0;
+        for (int i=0;i<list->NodeListCount;i++)
+        {
+            var part=list->NodeList[i];
+            if ((nint)part==(nint)node || !TwRowReader.Readable(part,(nuint)sizeof(AtkResNode)) ||
+                part->Type!=NodeType.Text || !VisibleText((AtkTextNode*)part,out var line)) continue;
+            if (!TwGripForms.CostLine(line))
+            {
+                if (line.Contains("※",StringComparison.Ordinal) || line.Contains("聚魔",StringComparison.Ordinal))
+                    return false;
+                continue;
+            }
+            warning=line;
+            matches++;
+        }
+        return TwGripForms.Join(_vendor,header,warning,matches,out text);
     }
 
     private void TraceGrip(string stage,string? reason=null)
@@ -109,25 +145,35 @@ internal sealed partial class GripExchangeController
         try
         {
             if (Service.Framework?.IsInFrameworkUpdateThread!=true || !inRange || !_promptValid ||
-                _interactedNpc==0 || _npc!=_interactedNpc || !IsCurrentVendor() ||
-                !DeepDungeonUi.TryGetVisibleAddon("SelectYesno",out var live) || live!=dialog ||
+                _interactedNpc==0 || _npc!=_interactedNpc || !IsCurrentVendor())
+            {
+                TraceDialog("vendor-or-range-changed");
+                return TwConsentAction.Stop;
+            }
+            if (!DeepDungeonUi.TryGetVisibleAddon("SelectYesno",out var live) || live!=dialog ||
                 !TwRowReader.Readable(live,(nuint)sizeof(AddonSelectYesno)) ||
                 !live->IsAddonAndNodesReady() || live->Id==0 || live->Id!=_promptId ||
-                _twMenuId==0 || (live->ParentId!=0 && live->ParentId!=_twMenuId) ||
                 !TwRowReader.CheckList(&live->UldManager,256))
             {
-                TraceDialog("identity-changed");
+                TraceDialog("window-changed");
+                return TwConsentAction.Stop;
+            }
+            if (_twMenuId==0 || live->ParentId!=0 && live->ParentId!=_twMenuId)
+            {
+                TraceDialog("menu-parent-mismatch");
                 return TwConsentAction.Stop;
             }
             var popup=(AddonSelectYesno*)live;
             var yes=popup->YesButton;
-            var check=popup->ConfirmCheckBox;
-            if (!TwDeleteDialog.TryText(popup->PromptText,out var body) || string.IsNullOrWhiteSpace(body) ||
-                (popup->PromptText->NodeFlags&NodeFlags.Visible)==0 ||
-                !TwRowReader.Readable(yes,(nuint)sizeof(AtkComponentButton)) ||
+            if (!TryReadGripBody(live,out var body))
+            {
+                TraceDialog("body-unavailable");
+                return _twConsent.Bound ? TwConsentAction.Stop : TwConsentAction.Wait;
+            }
+            if (!TwRowReader.Readable(yes,(nuint)sizeof(AtkComponentButton)) ||
                 !TwDeleteDialog.Control(live,(AtkComponentBase*)yes,out bool yesVisible) || !yesVisible)
             {
-                TraceDialog("controls-loading");
+                TraceDialog("yes-loading");
                 return _twConsent.Bound ? TwConsentAction.Stop : TwConsentAction.Wait;
             }
             if (_prompt!=body)
@@ -138,6 +184,21 @@ internal sealed partial class GripExchangeController
             bool visible=false,enabled=false,ticked=false;
             string label="";
             bool yesEnabled=yes->IsEnabled;
+            // The three observed crafting prompts are plain Yes/No dialogs.
+            // For an exact match never inspect or modify a dormant agreement
+            // control. Wait for both real buttons and the enabled Yes state.
+            bool plain=!EnglishDialogue && TwGripForms.Verified(_vendor,body);
+            if (plain)
+            {
+                var no=popup->NoButton;
+                if (!TwRowReader.Readable(no,(nuint)sizeof(AtkComponentButton)) || no==yes ||
+                    !TwDeleteDialog.Control(live,(AtkComponentBase*)no,out bool shown) || !shown)
+                {
+                    TraceDialog("plain-no-loading",yes:yesEnabled);
+                    return _twConsent.Bound ? TwConsentAction.Stop : TwConsentAction.Wait;
+                }
+            }
+            var check=plain ? null : popup->ConfirmCheckBox;
             if (check!=null)
             {
                 if (!TwRowReader.Readable(check,(nuint)sizeof(AtkComponentCheckBox)) ||
@@ -171,9 +232,10 @@ internal sealed partial class GripExchangeController
             {
                 TwConsentAction.Check=>"check",
                 TwConsentAction.Notify=>"notify",
-                TwConsentAction.Submit=>visible?"checked-ready":"plain-ready",
+                TwConsentAction.Submit=>plain?"craft-ready":visible?"checked-ready":"plain-ready",
                 TwConsentAction.Stop=>"guard-stopped",
-                _=>!visible && !yesEnabled?"yes-disabled":ticked && !yesEnabled?"waiting-yes":"stabilizing"
+                _=>plain ? yesEnabled?"craft-stabilizing":"craft-wait-yes" :
+                   !visible && !yesEnabled?"yes-disabled":ticked && !yesEnabled?"waiting-yes":"stabilizing"
             };
             TraceDialog(stage,visible,enabled,ticked,yesEnabled,visible,label.Length);
             if (step==TwConsentAction.Check && visible)

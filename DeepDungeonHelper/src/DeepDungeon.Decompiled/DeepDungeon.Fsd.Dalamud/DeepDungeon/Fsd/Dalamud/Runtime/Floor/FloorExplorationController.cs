@@ -514,7 +514,10 @@ internal sealed class FloorExplorationController : IDisposable
 		{
 			_navigation = new NavigationSurface(() => _navBitmap, RecordReplayEvent, ReadNavigationSnapshot)
 			{
-				DragonHeads = Kind == FloorRuntimeKind.Boss && Floor == 30 && DungeonId == 3
+				BossCasts = Kind == FloorRuntimeKind.Boss &&
+                    ((DungeonId==4 && Floor is 30 or 90) || (DungeonId==3 && Floor==40))
+                    ? (_ctx?.Encounters as EncounterMechanicHost)?.BossWindows : null,
+                DragonHeads = Kind == FloorRuntimeKind.Boss && Floor == 30 && DungeonId == 3
 					? (_ctx?.Encounters as EncounterMechanicHost)?.DragonHeads : null,
 				BlastGuard = _zaghnal.AllowsCommand,
 				LanternGuard = _lanterns == null ? null : AllowsLanternStep,

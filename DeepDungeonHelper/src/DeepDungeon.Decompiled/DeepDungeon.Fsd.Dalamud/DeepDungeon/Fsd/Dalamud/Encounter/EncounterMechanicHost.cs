@@ -48,6 +48,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
     private IDisposable? _chargeEvents;
     private readonly Pt99ArenaGuard _pt99 = new();
     internal Eo30HeadTracker DragonHeads { get; } = new();
+    internal BossCastWindows BossWindows { get; } = new();
+    private DateTime _windowErrorAt;
     private DateTime _headRetry;
     private IDisposable? _pt99MapEffects;
     private readonly AIHints _aiHints = new AIHints();
@@ -267,6 +269,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
             _chargeEvents = world.Actors.CastEvent.Subscribe((actor, ev) =>
             {
                 if (world.CurrentZone == 1101) DragonHeads.Effect(actor,ev,world);
+                if (world.CurrentZone is 1102 or 1289 && ev.Action.Type==BossMod.ActionType.Spell)
+                    BossWindows.Effect(actor.InstanceID,ev.Action.ID,world.CurrentTime);
                 _chargeHints.Effect(actor.InstanceID,actor.OID,ev.Action.ID,world.CurrentTime);
                 if (ev.Action.Type == BossMod.ActionType.Spell && actor.Type is ActorType.Enemy or ActorType.Helper &&
                     world.Party.Player() is { IsDead:false } me && world.CurrentZone == _healthTerritory)
@@ -1093,12 +1097,14 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_chargeHints.Reset();
 		_planningBuilder?.Reset();
 			_encounterSnapshot = null;
+            BossWindows.Reset();
 			return;
 		}
 		if (_session.World.Party.Player() == null)
 		{
 			_planningBuilder?.Reset();
 			_encounterSnapshot = null;
+            BossWindows.Reset();
 			return;
 		}
 		if (_planningBuilder == null)
@@ -1117,7 +1123,23 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
                 Service.Log.Warning($"[EO30] Head tracking unavailable. Keeping normal hints. {error.Message}");
             }
         }
-		if (_encounterSnapshot is { Territory: 1290 } pt99)
+		if (dungeon==4 && floor==50 && _encounterSnapshot is { } pt50)
+            _encounterSnapshot=Pt50AmbushRadius.Apply(dungeon,floor,pt50);
+        if ((dungeon==4 && floor is 30 or 90) || (dungeon==3 && floor==40))
+        {
+            try { BossWindows.Capture(_session.World,_encounterSnapshot,dungeon,floor); }
+            catch (Exception ex)
+            {
+                BossWindows.Reset();
+                if (DateTime.UtcNow>=_windowErrorAt)
+                {
+                    _windowErrorAt=DateTime.UtcNow.AddSeconds(5);
+                    Service.Log.Warning($"[DDH] Cast observation unavailable: {ex.GetType().Name}");
+                }
+            }
+        }
+        else BossWindows.Reset();
+        if (_encounterSnapshot is { Territory: 1290 } pt99)
             _encounterSnapshot = _pt99.Protect(pt99);
         else if (_encounterSnapshot is { Territory: 1103, BossOID: 15772 } special &&
             _session.BossModules.ActiveModule?.PrimaryActor is { } primary && primary.InstanceID == special.EncounterId &&
@@ -1140,6 +1162,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 	private void ResetPlanningSnapshot()
 	{
         DragonHeads.Reset();
+        BossWindows.Reset();
         _headRetry = default;
 		_planningBuilder?.Reset();
 		_encounterSnapshot = null;
