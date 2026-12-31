@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.4.10",
+    "AssemblyVersion": "1.0.5.1",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.10-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.10-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.4.10-global.zip",
-    "LastUpdate": "1798712037",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.1-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.1-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.1-global.zip",
+    "LastUpdate": "1798714422",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Fixed coffer backtracking in Heaven-on-High. Improved Divine Favor, Pit Ambush and the Hot Iron knockback overlap in Pilgrim’s Traverse. Earlier movement for Twister and Twisting Dive in Eureka Orthos."
+    "Changelog": "Fixed coffer and combat route reversals on Pilgrim’s Traverse F32 and repeated interruptions from distant enemies. Added an opt-out inactivity prevention switch in Assist. No hotkey required. Take over on warnings. Confirmed inactivity removal stops the loop and preserves the save."
   }
 ]

@@ -1,4 +1,5 @@
 using System.Numerics;
+using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.Coord;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using Xunit;
@@ -55,4 +56,96 @@ public sealed class ChestRouteGuardTests
             B with {Position=A.Position},B with {Position=new(float.NaN,1,2)}})
             Assert.False(ChestRouteGuard.Retain([TaskFor(A),TaskFor(invalid)],B,true,false));
     }
+
+    [Fact]
+    public void PT32_exit_popping_in_does_not_abandon_the_chest_to_start_a_pull()
+    {
+        var chest = A with { Key="chest:1073745759", Position=new(-356,0,441), RoomIndex=21 };
+        ObjectiveSite? head = null;
+        int kept=0;
+        for(int step=0;step<367;step++)
+        {
+            // 184 marker plans, 183 live beacon plans. Both chests still eligible.
+            var observed=chest with { Id=step%2==0 ? -3 : 1, RoomIndex=step%2==0 ? 21 : -1 };
+            System.Collections.Generic.List<ObjectiveSite> route = step%2==0 ? [observed] : [];
+            if (ChestRouteGuard.ContinueOptional(route, [B,observed], head,false,false,true)) kept++;
+            Assert.Equal(observed,Assert.Single(route));
+            head=route[0];
+        }
+        Assert.Equal(183,kept);
+    }
+
+    [Fact]
+    public void Optional_chest_never_replaces_required_work_or_defeats_filters()
+    {
+        foreach(var replacement in new[]{B, A with { Kind=ObjectiveSiteKind.Hoard },A with { Chest=FloorChestKind.Banded },
+            A with { Status=ObjectiveSiteStatus.Done }, A with { Position=B.Position }, A with { Chest=FloorChestKind.Silver }})
+        {
+            Assert.False(ChestRouteGuard.ContinueOptional([], [replacement], A,false,false,true));
+            if (replacement.Kind!=ObjectiveSiteKind.ConfirmedChest || replacement.Chest==FloorChestKind.Banded ||
+                replacement.Key==A.Key)
+                Assert.False(ChestRouteGuard.ContinueOptional([replacement], [A], A,false,false,true));
+        }
+        Assert.False(ChestRouteGuard.ContinueOptional([], [], A,false,false,true));
+        Assert.False(ChestRouteGuard.ContinueOptional([], [A], null,false,false,true));
+        Assert.False(ChestRouteGuard.ContinueOptional([], [A], A,true,false,true));
+        Assert.False(ChestRouteGuard.ContinueOptional([], [A], A,false,true,true));
+        Assert.False(ChestRouteGuard.ContinueOptional([], [A], A,false,false,false));
+    }
+
+
+    [Fact]
+    public void Ordinary_detours_can_reorder_or_drop_an_approach_without_granting_rights_to_closed_chests()
+    {
+        System.Collections.Generic.List<ObjectiveSite> route=[B];
+        Assert.True(ChestRouteGuard.ContinueOptional(route,[A,B],A,false,false,false));
+        Assert.Equal(new[]{A,B},route);
+        Assert.False(ChestRouteGuard.ContinueOptional(route,[A,B],A,false,false,true));
+        Assert.False(ChestRouteGuard.ContinueOptional([B],[B],A,false,false,true));
+        foreach(var kind in new[]{ObjectiveSiteKind.RoomProbe,ObjectiveSiteKind.Passage,ObjectiveSiteKind.Candidate,
+            ObjectiveSiteKind.HoardIndicator,ObjectiveSiteKind.Hoard,ObjectiveSiteKind.PassageSearch})
+            Assert.False(ChestRouteGuard.ContinueOptional([B with {Kind=kind}], [A,B], A,false,false,true));
+    }
+
+
+    [Fact]
+    public void PT32_optional_room_is_stable_in_either_load_order_and_never_changes_exit_identity()
+    {
+        var rooms=new RoomSitePlanner.RoomDistanceEstimator(
+            [(16,new(-364,0,346.0514f)),(21,new(-364,0,419.1201f))],(_,_)=>null);
+        Vector3 lamp=new(-364.1983f,2,456.0354f);
+        var actor=new PassageGoal(rooms.RoomOf(lamp),lamp,1073745751);
+        Assert.Equal(-1,actor.Room);
+        var marker=new PassageGoal(21,new(-364,0,419.1201f));
+        Assert.Equal(21,rooms.RoomOf(new(-356,2,441)));
+        foreach(var current in new[]{actor,marker,actor,marker})
+            Assert.Equal(21,ChestRouteGuard.DetourRoom(current,21));
+        Assert.Equal(-1,ChestRouteGuard.DetourRoom(actor,-1));
+        Assert.Equal(-1,ChestRouteGuard.DetourRoom(null,21));
+        Assert.Equal(16,ChestRouteGuard.DetourRoom(actor with {Room=16},21));
+        Assert.Equal(-1,actor.Room);
+        Assert.Equal(lamp,actor.Position);
+    }
+
+
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void Moving_across_visibility_edge_only_changes_source_not_room(bool open,bool combat)
+    {
+        var actor=new PassageGoal(-1,new(-364.1983f,2,456.0354f),1073745751);
+        var search=new PassageGoal(21,new(-364,0,419.1201f));
+        var room=ChestRouteGuard.DetourRoom(search,-1);
+        Assert.Equal(21,room);
+        for(int i=0; i<367;i++)
+        {
+            bool visible=i%2==0;
+            Assert.Equal(room,ChestRouteGuard.DetourRoom(visible?actor:search,visible?21:-1));
+        }
+        // Stability of metadata must not grant a lock during combat or after unlock.
+        Assert.Equal(!combat && !open,ChestRouteGuard.ContinueOptional([], [A], A,open,combat,true));
+    }
+
 }

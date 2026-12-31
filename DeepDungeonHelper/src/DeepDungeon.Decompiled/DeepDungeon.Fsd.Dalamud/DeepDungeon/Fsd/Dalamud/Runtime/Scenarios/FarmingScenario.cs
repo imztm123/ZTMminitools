@@ -242,6 +242,12 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		{
 			return;
 		}
+		if (context.Activity is { Expelled:true } removal)
+        {
+            context.StatusLine=removal.StopMessage;
+            context.StatusIsError=_complete=true;
+            return;
+        }
 		// Once save cleanup has committed, only poll the exchange. Never
 		// run deletion, pause verification or cycle accounting a second time.
 		if (_settled)
@@ -429,7 +435,8 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 				_restDone = true;
 			}
 			_aborted |= context.AttemptAborted;
-			FarmingAttemptResult result = new FarmingAttemptResult(_entryFloor, context.DutyCompletionObserved, context.DutyFailureObserved, context.HarvestComplete, _aborted);
+			FarmingAttemptResult result = new FarmingAttemptResult(_entryFloor, context.DutyCompletionObserved, context.DutyFailureObserved, context.HarvestComplete, _aborted)
+                { InactivityExpelled = context.Activity?.Expelled == true };
 			if (session.Plan.EmergencyTakeover)
 			{
 				_aborted = true;
@@ -886,11 +893,13 @@ internal sealed class FarmingScenario(FarmingSession session) : IScenario, IDisp
 		});
 		ctx.TerminalRewardsRequired = (_entryFloor == 91 && ResultAltarPolicy.TryGet(_dungeon.DungeonId, 100, out var _)) || (_entryFloor == 191 && Potd200RewardPolicy.IsTerminal(_dungeon.DungeonId, 200));
 		ctx.EntryReadyForDuty = true;
+        try { ctx.Activity?.Enter(session.Plan); }
+        catch (Exception error) { ctx.Activity?.Record("entry-failed",new { reason=error.GetType().Name }); }
 	}
 
 	internal void ObserveDutyTimeout(global::Dalamud.Game.Chat.IChatMessage message)
 	{
-		if (_timeout is not { Confirmed:false } timer || !timer.InTimeWindow(Environment.TickCount64) ||
+		if (_context?.Activity?.Expelled == true || _timeout is not { Confirmed:false } timer || !timer.InTimeWindow(Environment.TickCount64) ||
 			!_entered || _settled || _complete || _aborted ||
 			_exit != null || _context is not { EntryReadyForDuty:true } ctx ||
 			ctx.StatusIsError || ctx.AttemptAborted || ctx.DutyCompletionObserved || ctx.DutyFailureObserved ||

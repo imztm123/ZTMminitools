@@ -22,6 +22,9 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 public sealed class RunHost : IDisposable
 {
 	private readonly FsdSettings _configuration;
+    private readonly NativeDeepDungeonLogMessageSource _activitySource;
+    internal Func<string,string>? ActivityNotice;
+    private bool _activityFault;
 
 	private readonly IEncounterSource _encounters;
 
@@ -129,6 +132,7 @@ public sealed class RunHost : IDisposable
 		_endTemporaryZeroOffset = endTemporaryZeroOffset;
 		_hostVersion = hostVersion;
 		ArgumentNullException.ThrowIfNull(logMessageSource, "logMessageSource");
+        _activitySource=logMessageSource;
 		_floorController = new FloorPhaseController(logMessageSource, floorEvidenceObserver, runTelemetryObserver, spinBossMovementFactory, hostVersion);
 		_exit = new ExitPolicyController();
 	}
@@ -343,7 +347,25 @@ public sealed class RunHost : IDisposable
 		RunContext context = _context;
 		if (context != null)
 		{
-			DutyState duty = context.Duty;
+			if (context.Activity is { } activity && ActiveFarming is { } farming && context==_activeDutyAttemptContext)
+            {
+                bool hold=false;
+                try { hold=activity.Before(farming,_activeDutyAttemptGeneration,IsLeavingDuty); }
+                catch (Exception ex) { ReportActivityError(activity,ex); }
+                if (activity.Expelled)
+                {
+                    context.StatusLine=_lastStatus=activity.StopMessage;
+                    context.StatusIsError=_lastStatusIsError=true;
+                    StopFsd("inactivity-expelled",new { preserveSave=true },"Update");
+                    return;
+                }
+                if (hold)
+                {
+                    StopInDutyMovementAfterDutyExit();
+                    return;
+                }
+            }
+            DutyState duty = context.Duty;
             if (TwTrace.Enabled && duty is { IsInDuty:false, IsTransitioning:false, StateReadFailed:false } &&
                 context.FarmingPlan is { DungeonId:4 } && !PilgrimsTraverseAvailability.IsAvailable)
             {
@@ -389,8 +411,21 @@ public sealed class RunHost : IDisposable
 		if (_isFsdMode)
 		{
 			UpdateFsdMode(framework);
+            if (_isFsdMode && _context==_activeDutyAttemptContext &&
+                _context?.Activity is { } late && ActiveFarming is { } current)
+            {
+                try { late.After(current,_activeDutyAttemptGeneration,IsLeavingDuty,_floorController); }
+                catch (Exception ex) { ReportActivityError(late,ex); }
+            }
 		}
 	}
+
+	private void ReportActivityError(DutyActivity activity,Exception error)
+    {
+        if (_activityFault) return;
+        _activityFault=true;
+        activity.Record("unavailable",new { reason=error.GetType().Name });
+    }
 
 	private bool IsSessionStatsActive()
 	{
@@ -865,7 +900,9 @@ public sealed class RunHost : IDisposable
 			{
 				OnDutyWiped(context, generation, args);
 			};
-			_activeDutyAttemptGeneration = generation;
+			context.Activity=new DutyActivity(context,generation,_activitySource,ActivityNotice);
+            _activityFault=false;
+            _activeDutyAttemptGeneration = generation;
 			_activeDutyAttemptContext = context;
 			_dutyCompletedHandler = dutyCompletedDelegate;
 			_dutyWipedHandler = dutyWipedDelegate;
@@ -903,7 +940,8 @@ public sealed class RunHost : IDisposable
 	{
 		lock (_dutyAttemptEventLock)
 		{
-			Action<IDutyStateEventArgs> dutyCompletedHandler = _dutyCompletedHandler;
+			_activeDutyAttemptContext?.Activity?.Dispose();
+            Action<IDutyStateEventArgs> dutyCompletedHandler = _dutyCompletedHandler;
 			Action<IDutyStateEventArgs> dutyWipedHandler = _dutyWipedHandler;
 			if (dutyCompletedHandler == null && dutyWipedHandler == null)
 			{

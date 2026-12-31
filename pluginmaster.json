@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.9.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.9.zip",
-        "LastUpdate": "1798712037",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.10.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.10.zip",
+        "LastUpdate": "1798714422",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.4.9",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.9.zip",
-        "Changelog": "修复天宫大平层收箱折返。妖宫 30 层落光优先沿圆环躲避，50 层校正破坑而出伤害半径，90 层优化陨星和击退的重叠处理。U 宫 40 层提前处理旋风与旋风冲。",
+        "AssemblyVersion": "1.0.4.10",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.4.10.zip",
+        "Changelog": "修复妖宫 32 层挖宝时在箱子与清怪目标间折返的问题，优化四宫远怪交替消失时的巡房。「辅助」新增自动探索防挂机开关，默认开启，无需绑定快捷键。收到系统预警请及时接管，确认因无操作被强退时停机保档。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

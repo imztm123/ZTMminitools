@@ -10,6 +10,7 @@ public static class FarmingSessionPolicy
 
 	public static bool ReachedStopBoundary(FarmingPlan plan, in FarmingAttemptResult result)
 	{
+		if (result.InactivityExpelled) return false;
 		if (plan.Mode == FarmingMode.DeepProgression)
 		{
 			int? stopAfterFloor = plan.StopAfterFloor;
@@ -32,6 +33,7 @@ public static class FarmingSessionPolicy
 
 	public static int AdvanceConsecutiveFailures(int consecutiveFailures, in FarmingAttemptResult result)
 	{
+		if (result.InactivityExpelled) return consecutiveFailures;
 		if (result.DutyFailed)
 		{
 			return consecutiveFailures + 1;
@@ -45,6 +47,9 @@ public static class FarmingSessionPolicy
 
 	public static FarmingSessionDecision Decide(FarmingPlan plan, in FarmingAttemptResult result, int consecutiveFailures)
 	{
+		// An inactivity removal must outrank even a coincident failure/abort.
+		if (result.InactivityExpelled)
+			return new(false, result.EntryFloor, false, false, "因长时间无操作被系统强制退出，已停止探索并保留存档。");
 		if (plan.IsSavedClimb && (!plan.ValidSavedClimb() || !result.DutyCompleted || result.DutyFailed || result.Aborted || result.EntryFloor < plan.StartFloor))
 		{
 			return new(false, result.EntryFloor, false, false, "接手登顶未正常通关，已停止并保留原存档。");

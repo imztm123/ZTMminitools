@@ -54,6 +54,8 @@ public sealed class FsdSettings : MovementOptions
 
 	public bool AutoTravelToEntrance { get; set; } = true;
 
+	public bool PreventDutyInactivity { get; set; } = true;
+
 	// Independent of the run-owned movement channel and the forced-movement setting.
 	public bool ManualBossMovement { get; set; }
 

@@ -89,6 +89,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	private double? _routeRate;
 
 	private string _routeSkipped = "";
+	private bool _keptOptionalChest;
+    private int _detourRoom = -1;
 
 	private int _routeProductive;
 
@@ -579,6 +581,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				route = _routeWork.Count,
 				selected = SelectedKeys(),
 				skipped = _routeSkipped,
+				keptOptionalChest = _keptOptionalChest,
+				passageRoom = _selectedPassage?.Room,
+				detourRoom = _detourRoom,
+				passageIsSearch = _selectedPassage?.IsSearch,
 				productive = _routeProductive,
 				passageOpen = _routePassageOpen,
 				resolved = _routeResolved,
@@ -899,8 +905,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		bool passageOpen = _activity.PassageOpen;
 		_routePassageOpen = passageOpen;
 		bool inCombat = _activity.InCombat;
-		PassageGoal? passageGoal = (_selectedPassage = SelectPassageGoal(dd, evidence, playerPos, dist, out var exhausted));
-		int num5 = passageGoal?.Room ?? (-1);
+		PassageGoal? passageGoal = (_selectedPassage = SelectPassageGoal(dd, evidence, playerPos, dist, out var exhausted, out int singleMarker));
+		int num5 = _detourRoom = ChestRouteGuard.DetourRoom(passageGoal,singleMarker);
 		Vector3 passagePos = passageGoal?.Position ?? playerPos;
 		List<ObjectiveSite> list3 = new List<ObjectiveSite>();
 		List<ObjectiveSite> list4 = new List<ObjectiveSite>();
@@ -1087,6 +1093,12 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		list13.AddRange(roomlessRequired);
+		bool canHunt = _filter.HuntMobs || inCombat || floorWorkPolicy.LeaderCanClear(fk.HoardAcquired, passageOpen);
+		_keptOptionalChest = _committedToken.FloorGeneration == fk.Generation &&
+			list3.Count == 0 && list6.Count == 0 &&
+			!floorWorkPolicy.HarvestChests && !_failedWorkKeys.ContainsKey("quota") &&
+			ChestRouteGuard.ContinueOptional(list13, list4, Head, passageOpen, inCombat, canHunt);
+		if (_keptOptionalChest) num13++;
 		int num15 = list6.Count;
 		foreach (ObjectiveSite item14 in list3)
 		{
@@ -1126,7 +1138,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		bool flag9 = !awaitingMarkers && ((flag2 | flag7) || (hoardEvidenceState == HoardEvidenceState.BlindSearch && num15 == 0));
 		int num16 = list3.Count + list6.Count + num13;
-		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, _filter.HuntMobs || inCombat || floorWorkPolicy.LeaderCanClear(fk.HoardAcquired, passageOpen), _failedWorkKeys.ContainsKey("quota")))
+		if (QuotaFallbackAllowedAfterHoardAbandon(passageOpen, inCombat, num16 == 0, canHunt, _failedWorkKeys.ContainsKey("quota")))
 		{
 			list2.Add(new ObjectiveSite(-1, ObjectiveSiteKind.Quota, -1, (ChasePositionProvider?.Invoke()).GetValueOrDefault(playerPos), ObjectiveSiteSource.RewardOf(ObjectiveSiteKind.Quota, FloorChestKind.Bronze), 10f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, "quota", 0uL));
 		}
@@ -1306,7 +1318,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			_routeWork.Add(new RoomSitePlanner.RouteWorkItem(valueOrDefault2, 0f, 0.0));
 		}
         if (!CommitProtected && _committedToken.FloorGeneration==fk.Generation)
-            ChestRouteGuard.Retain(_routeWork,Head,floorWorkPolicy.HarvestChests,inCombat);
+            ChestRouteGuard.Retain(_routeWork,Head,floorWorkPolicy.HarvestChests ||
+                (!passageOpen && list3.Count == 0 && list6.Count == 0),inCombat);
 		fk.PendingWorkCount = num16;
 		fk.RequiredWorkRemaining = num16;
 		fk.PendingIntelWork = list3.Exists((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.RoomProbe);
@@ -1672,7 +1685,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		return (Route: Array.Empty<RunFloorRoutePointFact>(), Unavailable: "no reachable passage objective is available");
 	}
 
-	private unsafe PassageGoal? SelectPassageGoal(InstanceContentDeepDungeon* dd, FloorObjectEvidenceSnapshot evidence, Vector3 player, RoomSitePlanner.RoomDistanceEstimator distance, out bool exhausted)
+	private unsafe PassageGoal? SelectPassageGoal(InstanceContentDeepDungeon* dd, FloorObjectEvidenceSnapshot evidence, Vector3 player, RoomSitePlanner.RoomDistanceEstimator distance, out bool exhausted, out int singleMarker)
 	{
 		exhausted = false;
 		List<PassageBeacon> list = new List<PassageBeacon>(evidence.PassageActors.Count);
@@ -1735,6 +1748,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				}
 			}
 		}
+		singleMarker = num == 1 && list.Count == 1 && dd->DeepDungeonId != 2 &&
+            list[0].BaseId != 2009507 && list[0].ActorId != 0 ? list2[0].Room : -1;
 		// The object list can briefly lose the lamp when crossing rooms.
 		// Never carry a missing actor across floors or over positive removal evidence.
 		bool partyExit = FixedPartyRuntimeBridge.TeamSize > 1 && _activity.PassageOpen;

@@ -1,6 +1,13 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.2 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.3 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.3 更新
+
+- 修正朝聖交錯路 32 層挖寶時在樓梯口反覆折返的問題。傳送裝置在載入範圍邊緣出現或消失時，可繼續靠近有效的順路寶箱。發現寶藏、進入戰鬥、開啟通道或確認無法抵達時，仍會重新選擇目標。
+- 四宮搜尋房間時，若兩隻遠處的敵人交替出現，並在同一房間內反覆失去同一目標，會優先完成當前搜尋。已進入戰鬥的敵人照常處理。
+- 「輔助」新增「自動探索防掛機」，預設開啟，無須綁定快捷鍵。僅在自動探索進入副本後嘗試，避開手動輸入、詠唱及互動。若仍收到系統閒置警告，請及時接手。實際效果待實機驗證。
+- 確認本人因長時間無操作遭強制退出時，會停止循環並保留存檔。關閉防掛機後仍保留此項保護。
 
 ## 1.0.4.2 更新
 
@@ -40,7 +47,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.2-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.3-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
@@ -57,4 +64,4 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 本專案免費開源，原作者為 [transparent-duck](https://github.com/transparent-duck/NewFolder3)。[透過 Patreon 支持維護](https://www.patreon.com/17395251/join)。
 
-安裝包 SHA-256 `9d63f04cfde3745d28d3ccfe0dc8733a41dacaa2903ad87cc094ac69f63312ea`
+安裝包 SHA-256 `bb2567df76ef4f2dc0cb428ecd4a446ffd0fca38f42c8b5c8717497e5235ce8e`

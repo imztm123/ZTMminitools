@@ -31,6 +31,7 @@ internal partial class FsdEngine
         new(Page.Assist,"恢复药剂","Potions","回血 恢复药 预设 库存 预警 阈值 复活 不死鸟 血量 藥水 healing preset"),
         new(Page.Assist,"探索策略","Run strategy","魔陶器 原型 保留 优先级 道具决策 决策日志 远程威胁 item decisions 使用条件 自动使用 传送门 魔香 魔石 亚灵体 增加宝箱 改变敌人 解除诅咒 提高掉落 形态变化 Witching 感知宝藏 怪物名单 黑名单 白名单 预设 模板 简介 趣味 时间管理大师 残血战神 玻璃大炮 赌狗永不为奴 召唤师体验卡 分享 导入 导出 实况条件 styles description time health 魔法效果解除 强化攻击 强化防御 全景 咒印解除 大漩涡 缓速 恐慌装甲 减少敌人 重生 preset pomander serenity magicite incense demiclone blacklist whitelist"),
         new(Page.Assist,"自动进食","Food","食物 自动吃食物 吃饭 eat meal"),
+        new(Page.Assist,"自动探索防挂机","Inactivity prevention","挂机 掛機 閒置 无操作 無操作 強制退出 防掉线 afk idle automatic exploration"),
         new(Page.Assist,"自动位移","Automatic movement","自动走位 手动 手打 首领 Boss 躲避 走位 dodge manual"),
         new(Page.Assist,"移动辅助","Movement","分宫 四宫 冲刺 跳过状态 防击退 强制移动 防擊退 強制移動 提高移动速度 加速 移速 sprint knockback speed"),
         new(Page.Settings,"探索设置","Run settings","自动前往深宫（入口） 自動前往深宮（入口） 自动前往迷宫入口 自動前往迷宮入口 出行方式 常规移动 常規移動 快速传送 快速傳送 智能潜水 智能潛水 飞行导航 飛行導航 不可用 回退 台服 travel mode normal travel quick travel smart dive fly flying unavailable fallback 自动步行 步行 寻路 导航 Navex vnavmesh walk navigation 传送 传送费用 水晶 乙太之光 傳送 集合 组队 入口 NPC teleport tp travel party gather entrance aetheryte"),

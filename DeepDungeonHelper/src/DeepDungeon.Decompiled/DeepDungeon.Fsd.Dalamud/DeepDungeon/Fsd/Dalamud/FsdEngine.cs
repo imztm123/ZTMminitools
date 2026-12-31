@@ -1621,6 +1621,7 @@ internal partial class FsdEngine : IDisposable
 				DutyState dutyState = _dutyState ?? throw new InvalidOperationException("Shared deep-dungeon state was not initialized.");
 				_ddHost = new RunHost(_configuration, _encounters, dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
 				_ddHost.FloorController.SummitReached = OnSummitReached;
+				_ddHost.ActivityNotice = NotifyDutyActivity;
 				Service.Log.Info("[FsdEngine] Run host created.");
 			}
 			TryInvokePalantirFetch();
@@ -2567,6 +2568,7 @@ internal partial class FsdEngine : IDisposable
 			{
 				_ddHost = new RunHost(_configuration, _encounters, _dutyState, _logMessageSource, _floorEvidenceObserver, _runTelemetryObserver, _spinBossMovementFactory, _beginTemporaryZeroOffset, _endTemporaryZeroOffset, _hostVersion, OnRunStopEvent);
 				_ddHost.FloorController.SummitReached = OnSummitReached;
+				_ddHost.ActivityNotice = NotifyDutyActivity;
 			}
 			_activitySessionGeneration++;
 			_remoteRun = new RemoteRun(completedLoops);

@@ -26,7 +26,8 @@ internal sealed class ChaseMobsOp : FloorOperation
 	// Repeatedly reacquiring a far-away target at the object-table boundary
 	// can cancel the same room search before the player ever reaches its center.
 	private readonly Action<string, object>? _record;
-	private ulong _farTarget, _lostTarget;
+	private ulong _farTarget, _lostTarget, _previousLoss;
+    private DateTime _previousLossAt;
 	private int _targetRoom = -1;
 	private DateTime _lostAt, _commitUntil;
 	private const float FarDistance = 80f;
@@ -39,7 +40,8 @@ internal sealed class ChaseMobsOp : FloorOperation
 
 	private void ResetSearchCommit()
 	{
-		_farTarget = _lostTarget = 0;
+		_farTarget = _lostTarget = _previousLoss = 0;
+        _previousLossAt = default;
 		_lostAt = _commitUntil = default;
 		_targetRoom = -1;
 	}
@@ -54,7 +56,7 @@ internal sealed class ChaseMobsOp : FloorOperation
 			ResetSearchCommit();
 			return;
 		}
-		if (_targetRoom != facts.RoomIndex || (_lostTarget != 0 && target.GameObjectId != _lostTarget))
+		if (_targetRoom != facts.RoomIndex)
 			ResetSearchCommit();
 		_targetRoom = facts.RoomIndex;
 		_farTarget = target.GameObjectId;
@@ -68,12 +70,17 @@ internal sealed class ChaseMobsOp : FloorOperation
 			ResetSearchCommit();
 			return;
 		}
-		if (_farTarget == _lostTarget && now - _lostAt <= TimeSpan.FromSeconds(8))
+		// Two different spawns can both flicker at the loading boundary.
+        // A-B is not enough: require A-A or A-B-A within the original window.
+        bool Repeated(ulong id, DateTime at) => _farTarget == id && now >= at && now - at <= TimeSpan.FromSeconds(8);
+        if (Repeated(_lostTarget, _lostAt) || Repeated(_previousLoss, _previousLossAt))
 		{
 			_commitUntil = now.AddSeconds(15);
 			_nextSearch = default;
 		}
-		_lostAt = now;
+		_previousLoss = _lostTarget;
+        _previousLossAt = _lostAt;
+        _lostAt = now;
 		_lostTarget = _farTarget;
 		_farTarget = 0;
 	}

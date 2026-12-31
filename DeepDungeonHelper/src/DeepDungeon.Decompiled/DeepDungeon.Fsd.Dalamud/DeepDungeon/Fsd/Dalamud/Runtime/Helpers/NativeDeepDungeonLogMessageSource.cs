@@ -143,6 +143,14 @@ public sealed class NativeDeepDungeonLogMessageSource : IDisposable
 	{
 		switch (item.LogMessageId)
 		{
+		case 97u:
+		case 914u:
+		case 915u:
+		case 916u:
+		case 1479u:
+		case 1533u:
+		case 2609u:
+		case 11665u:
 		case 7222u:
 		case 7256u:
 		case 7272u:

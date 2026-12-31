@@ -318,4 +318,29 @@ public sealed class Batch4OpenChestCombatChaseTests
 			return Proactive && !allowNewTargets ? null : Chase;
 		}
 	}
+
+    [Theory]
+    [InlineData(1073762939,4,true)]
+    [InlineData(1073762941,4,false)]
+    [InlineData(1073762939,10,false)]
+    public void Alternating_distant_losses_require_a_repeated_id_in_one_short_window(uint last, double gap, bool commit)
+    {
+        var op=new ChaseMobsOp(FloorObjectiveKind.FinishCombatBeforePassage);
+        var b=NewPatrol();
+        var other=new EnemyChaseTarget(1073762940,Bridge - Vector3.UnitX*115);
+        LoseTarget(op,b,BridgeFacts,Distant,0);
+        LoseTarget(op,b,BridgeFacts,other,2);
+        LoseTarget(op,b,BridgeFacts,new(last,Bridge+Vector3.UnitX*110),gap);
+        b.Chase=other;
+        op.Tick(BridgeFacts,b,T0.AddSeconds(gap+1),Drive);
+        Assert.Equal(!commit,b.LastAllowNewTargets);
+        if(!commit) return;
+        Assert.Equal(RoomCenter,Assert.IsType<GoToVerb>(op.Claim.Verb).Dest);
+        b.Proactive=false;
+        b.Chase=new EnemyChaseTarget(42,Bridge);
+        op.Tick(BridgeFacts with { InCombat=true },b,T0.AddSeconds(gap+1.3),Drive);
+        Assert.Equal(42UL,Assert.IsType<AttackTargetVerb>(op.Claim.Verb).TargetId);
+        Assert.Equal(OpStatus.Succeeded,op.Tick(BridgeFacts with { PassageOpen=true },b,T0.AddSeconds(gap+2),Drive));
+    }
+
 }

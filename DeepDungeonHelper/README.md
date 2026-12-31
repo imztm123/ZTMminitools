@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.4.9**。 [国服安装包](DeepDungeonHelper-v1.0.4.9.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.4.10**。 [国服安装包](DeepDungeonHelper-v1.0.4.10.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,15 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.4.10 更新
+
+- 修复妖宫 32 层挖宝在楼梯口反复掉头的问题。传送装置在加载范围边缘出现或消失时，仍可继续接近有效的顺路宝箱。发现宝藏、进战、开门和确认不可达时，按原规则重新选择目标。
+- 四宫巡房时，如果两只远怪交替出现并在同一房间内反复丢失，优先完成当前巡房。已产生仇恨的敌人照常处理。
+- 「辅助」新增「自动探索防挂机」，默认开启，无需绑定快捷键。只在自动探索入本后尝试，避开玩家输入、读条和交互。若仍收到系统无操作预警，请及时接管。实际效果待实机验证。
+- 确认本人因无操作被强制退出时，停止循环并保留存档。关闭防挂机后仍保留这项保护。
+
+安装包 SHA-256 `0fb5509773475565ae01660ef94b7daf0007077c6a03346e0a3e8c24970cb614`
 
 ## 1.0.4.9 更新
 

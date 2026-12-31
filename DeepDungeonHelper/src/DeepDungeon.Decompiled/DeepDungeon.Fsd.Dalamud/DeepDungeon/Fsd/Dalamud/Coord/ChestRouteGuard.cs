@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Numerics;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Core;
 using Work=DeepDungeon.Fsd.Dalamud.Coord.RoomSitePlanner.RouteWorkItem;
 
 namespace DeepDungeon.Fsd.Dalamud.Coord;
@@ -35,4 +36,39 @@ internal static class ChestRouteGuard
         }
         return false;
     }
+
+    // A distant exit can alternate between a map-room search and a live
+    // beacon. Losing its incidental detour must not turn an active approach
+    // into a new pull. Only take the same chest from this rebuild's filtered
+    // optional set. The operation keeps its own failure/interaction budget.
+    internal static bool ContinueOptional(List<ObjectiveSite> route, List<ObjectiveSite> optional,
+        ObjectiveSite? current, bool passageOpen, bool combat, bool canHunt)
+    {
+        if (passageOpen || combat || (route.Count == 0 && !canHunt) ||
+            current is not { } prior || !Ordinary(prior)) return false;
+        // Another ordinary detour can replace this one even when there is
+        // no quota. Never pull discovery, passage or required work forward.
+        foreach (var next in route)
+            if (!Ordinary(next) || next.Key == prior.Key) return false;
+        foreach (var site in optional)
+        {
+            if (!Ordinary(site) || site.Key != prior.Key || site.Chest != prior.Chest ||
+                !(Vector3.DistanceSquared(site.Position, prior.Position) <= 0.01f)) continue;
+            route.Insert(0,site);
+            return true;
+        }
+        return false;
+    }
+
+
+    // A single reachable map marker is stable even if the live actor lies
+    // beyond RoomOf's 30m radius. This ONLY orders optional detours.
+    // It never supplies an exit destination or an identity for a HoH lamp.
+    internal static int DetourRoom(PassageGoal? goal, int uniqueMarker)
+    {
+        if (uniqueMarker >= 0 &&
+            goal is { IsSearch:false, Room:<0 }) return uniqueMarker;
+        return goal?.Room ?? -1;
+    }
+
 }

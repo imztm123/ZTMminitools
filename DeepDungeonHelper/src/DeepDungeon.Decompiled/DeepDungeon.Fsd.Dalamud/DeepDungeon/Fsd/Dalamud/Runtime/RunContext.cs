@@ -89,6 +89,7 @@ public sealed class RunContext : IDisposable
 	public bool StatusIsError;
 
 	internal bool EntryReadyForDuty = true;
+	internal DutyActivity? Activity;
 
 	private readonly object _suppressedCombatTargetsLock = new object();
 

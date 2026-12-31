@@ -54,7 +54,8 @@ internal partial class FsdEngine
 		{
 			return;
 		}
-		if (_remoteRun.Stop(Remote, stopEvent.Kind) is { } kind)
+		// The inactivity notice has the last validated floor and is already queued.
+        if (_remoteRun.Stop(Remote, stopEvent.Kind) is { } kind && stopEvent.Reason != "inactivity-expelled")
 			QueueRemote(kind, stopEvent.Reason);
 		_notificationController?.NotifyStop(stopEvent.Kind, _activitySessionGeneration);
 	}

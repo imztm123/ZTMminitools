@@ -29,6 +29,7 @@ internal partial class FsdEngine
 	{
 		DrawRefreshCompanions();
 		DrawBossMovementAssist();
+		DrawDutyActivity();
 		ImGui.BeginDisabled(ProgressionPauseLocked);
 		try
 		{
