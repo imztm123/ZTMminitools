@@ -381,6 +381,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			_legacyNoticePending = false;
 			_application.PrintCommandMessage(ConfigurationUpgrade.FallbackNotice(L10n.Current));
 		}
+		_shortcuts.GameInput();
 		_screenshotMode.Update();
 		_yAxis.UpdateTemporaryZeroOffsetSafety(_application.CurrentDeepDungeonState);
 		_application.Update(framework);

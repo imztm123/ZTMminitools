@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.5.5**。 [国服安装包](DeepDungeonHelper-v1.0.5.5.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.6**。 [国服安装包](DeepDungeonHelper-v1.0.5.6.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,14 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.6 更新
+
+- 修正妖宫 70 层月环与分段直线攻击重叠时起步过晚的问题，优化 U 宫 10 层地雷边缘的站位。保留原有避障和最多 64 次补算。
+- 新增「金箱溢出时使用」和 V9 预设。满 3 个又开到同类时，可用一份刷新攻防强化或妖宫加速，再尝试拾取。同步更新五套内置预设。
+- 改进截图模式和快捷偏移的按键绑定，提供「选键」列表。即刻传送默认关闭，已有的开关设置保留。
+- 金箱溢出与普通层满仓是两种独立条件。传送点已开启时仍可处理当前金箱，同层不同箱分别判断。保留量、库存条件、固定队权限和互斥组继续生效。旧版 V1–V8 仍可导入，已有预设和副本不会自动改写。
+- 首领战会尽量为起步和转向预留时间。若角色等待读条结束才移动，请检查输出插件的移动限制。
 
 ## 1.0.5.5 更新
 

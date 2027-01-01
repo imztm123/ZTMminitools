@@ -7,7 +7,7 @@ namespace NewFolder3;
 
 internal enum GuideShortcut { None, Height, Screenshot }
 
-internal sealed class GuideShortcuts(Configuration config)
+internal sealed partial class GuideShortcuts(Configuration config)
 {
     private GuideShortcut _capture, _conflict;
     private int _seen = -10, _quietUntil = -10, _dispatched = -10;
@@ -51,6 +51,7 @@ internal sealed class GuideShortcuts(Configuration config)
     {
         _seen = frame;
         _quietUntil = frame + 1;
+        if (_capture!=slot){ _edge=ImGuiKey.None; _sampling=false; }
         _capture = slot;
     }
 
@@ -68,24 +69,46 @@ internal sealed class GuideShortcuts(Configuration config)
         bool clicked = GuideTheme.Bevel(height ? "##heightBind" : "##shotBind", label, width, _capture == slot);
         bool clear = ImGui.IsItemClicked(ImGuiMouseButton.Right);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(L10n.Text("支持 Ctrl、Shift、Alt 组合。Esc 取消，右键清除。",
-                "Ctrl, Shift and Alt supported. Esc cancels. Right-click to clear."));
+            ImGui.SetTooltip(L10n.Text("支持字母、数字、F1–F12 等，可搭配 Ctrl、Shift、Alt。Esc 取消，右键清除。也可点「选键」。",
+                "Use letters, digits, F1–F12 and more with Ctrl, Shift or Alt. Esc cancels. Right-click clears. You can also use Pick key."));
         if (clear) Save(slot, ImGuiKey.None, 0, frame);
         else if (clicked) Capture(_capture == slot ? GuideShortcut.None : slot, frame);
-        else if (_capture == slot)
+        if (_capture==slot)
         {
-            Capture(slot, frame);
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape, false)) Capture(GuideShortcut.None, frame);
-            else if (!ImGui.GetIO().WantTextInput && !ImGui.IsAnyItemActive())
+            Capture(slot,frame);
+            var native=TakeEdge(slot,out int mods);
+            bool blocked=ImGui.GetIO().WantTextInput || !ScreenshotMode.CanUseKeys();
+            if (!clicked && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !ImGui.IsItemHovered())
+                Capture(GuideShortcut.None,frame);
+            else if(!blocked)
             {
-                for (var key = ImGuiKey.LeftArrow; key <= ImGuiKey.KeypadEqual; key++)
+                // Request exclusive keyboard input on the click frame, not
+                // just after a key was already processed by the game.
+                var key=native;
+                if (ImGui.IsKeyPressed(ImGuiKey.Escape,false)) key=ImGuiKey.Escape;
+                if (key==ImGuiKey.None)
                 {
-                    if (!Bindable(key) || !ImGui.IsKeyPressed(key, false)) continue;
-                    if (Modifiers() <= 7 && ScreenshotMode.CanUseKeys()) Save(slot, key, Modifiers(), frame);
-                    break;
+                    mods=Modifiers();
+                    for (var k=ImGuiKey.LeftArrow;k<=ImGuiKey.KeypadEqual;++k)
+                        if (Bindable(k) && ImGui.IsKeyPressed(k,false)) { key=k;break; }
                 }
+                if (key==ImGuiKey.Escape)
+                {
+                    Consume(key);
+                    Capture(GuideShortcut.None,frame);
+                }
+                else if (Bindable(key) && (uint)mods<=7)
+                {
+                    Consume(key);
+                    Save(slot,key,mods,frame);
+                }
+                else ImGui.SetNextFrameWantCaptureKeyboard(true);
             }
+            else ImGui.TextWrapped(L10n.Text("请切回游戏并退出聊天输入，或点「选键」直接选择。","Focus the game and leave text input, or click Pick key."));
         }
+        DrawPicker(slot,frame);
+        if(_saveError==slot && Environment.TickCount64<_errorUntil)
+            ImGui.TextWrapped(L10n.Text("保存快捷键失败，已恢复原设置。","Could not save the shortcut. Previous binding restored."));
         if ((_conflict == slot && Environment.TickCount64 < _conflictUntil) || (!height && Conflicting))
         {
             ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Gold);
@@ -99,6 +122,8 @@ internal sealed class GuideShortcuts(Configuration config)
     private void Save(GuideShortcut slot, ImGuiKey key, int mods, int frame)
     {
         Capture(GuideShortcut.None,frame);
+        int oldKey=slot==GuideShortcut.Height ? config.HeightKey : config.ScreenshotKey;
+        int oldMods=slot==GuideShortcut.Height ? config.HeightModifiers : config.ScreenshotModifiers;
         if (!Assign(slot,key,mods))
         {
             _conflict = slot;
@@ -106,7 +131,14 @@ internal sealed class GuideShortcuts(Configuration config)
             return;
         }
         _conflict = GuideShortcut.None;
-        config.Save(config.Fsd);
+        try { config.Save(config.Fsd); _saveError=GuideShortcut.None; }
+        catch (Exception)
+        {
+            if(slot==GuideShortcut.Height) (config.HeightKey,config.HeightModifiers)=(oldKey,oldMods);
+            else (config.ScreenshotKey,config.ScreenshotModifiers)=(oldKey,oldMods);
+            _saveError=slot;
+            _errorUntil=Environment.TickCount64+4000;
+        }
     }
 
     internal GuideShortcut Resolve(int frame, ImGuiKey key, int mods, bool pressed,
@@ -120,17 +152,73 @@ internal sealed class GuideShortcuts(Configuration config)
         return action;
     }
 
+    private bool _ctrl,_shift,_alt;
+    private void DrawPicker(GuideShortcut slot,int frame)
+    {
+        string id=slot==GuideShortcut.Height ? "##heightList" : "##screenshotList";
+        string label=L10n.Text("选键","Pick key");
+        if(ImGui.GetContentRegionAvail().X>ImGui.CalcTextSize(label).X+ImGui.GetFontSize()*5)ImGui.SameLine();
+        if(ImGui.SmallButton(label+id))
+        {
+            Capture(GuideShortcut.None,frame);
+            int mods=slot==GuideShortcut.Height ? config.HeightModifiers : config.ScreenshotModifiers;
+            _ctrl=(mods&1)!=0;_shift=(mods&2)!=0;_alt=(mods&4)!=0;
+            ImGui.OpenPopup(id);
+        }
+        if(!ImGui.BeginPopup(id))return;
+        _quietUntil=frame+1;
+        try
+        {
+            ImGui.Checkbox("Ctrl",ref _ctrl); ImGui.SameLine();
+            ImGui.Checkbox("Shift",ref _shift); ImGui.SameLine();
+            ImGui.Checkbox("Alt",ref _alt);
+            int mods=(_ctrl?1:0)|(_shift?2:0)|(_alt?4:0);
+            ImGui.SetNextItemWidth(Math.Max(14*ImGui.GetFontSize(),ImGui.GetContentRegionAvail().X));
+            bool chosen=false;
+            if(ImGui.BeginCombo("##chooseKey",L10n.Text("选择主键","Choose a key"),ImGuiComboFlags.HeightLarge))
+            {
+                try
+                {
+                    for(var key=ImGuiKey.LeftArrow;key<=ImGuiKey.KeypadEqual;++key)
+                    {
+                        if(!Bindable(key) || !ImGui.Selectable(KeyLabel(key,mods)))continue;
+                        Save(slot,key,mods,frame);
+                        chosen=true;
+                        break;
+                    }
+                }
+                finally { ImGui.EndCombo(); }
+            }
+            if(chosen)ImGui.CloseCurrentPopup();
+        }
+        finally { ImGui.EndPopup(); }
+    }
+
     internal GuideShortcut Poll()
     {
-        int frame = ImGui.GetFrameCount();
-        if (_quietUntil >= frame) return GuideShortcut.None;
-        var key = (ImGuiKey)config.HeightKey;
-        if (!Bindable(key) || !ImGui.IsKeyPressed(key, false))
+        int frame=ImGui.GetFrameCount();
+        if(_capture!=GuideShortcut.None && _seen!=frame)Capture(GuideShortcut.None,frame);
+        int mods=Modifiers();
+        bool text=ImGui.GetIO().WantTextInput,editing=ImGui.IsAnyItemActive();
+        Listen(Environment.TickCount64,mods,text || (_capture==GuideShortcut.None && editing));
+        var edge=TakeEdge(GuideShortcut.None,out int nativeMods);
+        if(_quietUntil>=frame || text || editing || _capture!=GuideShortcut.None)return GuideShortcut.None;
+        var key=(ImGuiKey)config.HeightKey;
+        if(!Bindable(key) || mods!=config.HeightModifiers || !ImGui.IsKeyPressed(key,false))
         {
-            key = (ImGuiKey)config.ScreenshotKey;
-            if (!Bindable(key) || !ImGui.IsKeyPressed(key, false)) return GuideShortcut.None;
+            key=(ImGuiKey)config.ScreenshotKey;
+            if(!Bindable(key))return GuideShortcut.None;
+            if(edge==key)mods=nativeMods;
+            else if(!ImGui.IsKeyPressed(key,false))return GuideShortcut.None;
         }
-        return Resolve(frame, key, Modifiers(), true, ScreenshotMode.CanUseKeys(),
-            ImGui.GetIO().WantTextInput, ImGui.IsAnyItemActive());
+        var result=Resolve(frame,key,mods,true,ScreenshotMode.CanUseKeys(),text,editing);
+        if(result==GuideShortcut.Screenshot)
+        {
+            Consume(key);
+            // ImGui and the game can report the same key one frame apart.
+            _quietUntil=frame+1;
+        }
+        return result;
     }
+
 }

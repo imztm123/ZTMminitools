@@ -601,6 +601,10 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
         if (!wingMove.HasValue && region==null && ExflammeusRoute.Matches(_snapshot))
             wingMove = EarlyExflammeus(speed,planningGrid);
         else if (!ExflammeusRoute.Matches(_snapshot)) _exflammeus?.Reset();
+        if (!wingMove.HasValue && region==null &&
+            (Eo10MineClearance.Matches(_snapshot) || Pt70HintGuard.Matches(_snapshot)))
+            wingMove=ShortBossStep(goal.EncounterId,speed,planningGrid);
+        else if (_mineStep!=null || _glowerStep!=null) ResetShortSteps();
         if (_route == null && !wingMove.HasValue)
 		{
 			ReleaseDirect();
@@ -1488,6 +1492,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 
 	public void Cancel()
 	{
+        ResetShortSteps();
         if (BossCasts!=null) ResetBossWindow();
         _exflammeus?.Reset();
         _pt70Active=false;

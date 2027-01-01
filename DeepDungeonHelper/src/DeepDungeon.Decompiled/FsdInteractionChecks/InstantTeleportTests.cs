@@ -14,11 +14,13 @@ namespace FsdInteractionChecks;
 public sealed class InstantTeleportTests
 {
 	[Fact]
-	public void Old_config_defaults_to_enabled_and_false_is_persisted()
+	public void Fresh_and_missing_keys_stay_off_and_both_saved_values_are_preserved()
 	{
-		Assert.True(new FsdSettings().InstantTeleportEnabled);
+		Assert.False(new FsdSettings().InstantTeleportEnabled);
 		var old = JsonSerializer.Deserialize<FsdSettings>("{}")!;
-		Assert.True(old.InstantTeleportEnabled);
+		Assert.False(old.InstantTeleportEnabled);
+		var on = JsonSerializer.Deserialize<FsdSettings>("{\"InstantTeleportEnabled\":true}")!;
+		Assert.True(on.InstantTeleportEnabled);
 		var off = JsonSerializer.Deserialize<FsdSettings>("{\"InstantTeleportEnabled\":false}")!;
 		Assert.False(off.InstantTeleportEnabled);
 		var restored = JsonSerializer.Deserialize<FsdSettings>(JsonSerializer.Serialize(off))!;

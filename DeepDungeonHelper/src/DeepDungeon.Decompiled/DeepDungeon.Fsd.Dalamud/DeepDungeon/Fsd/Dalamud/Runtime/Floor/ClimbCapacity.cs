@@ -34,4 +34,14 @@ internal static class ClimbCapacity
         p.Climb && !p.Boss && p.Threat.NearbyCount >= 2 && p.Effects.Danger == 1 &&
         p.Effects.Status is 2 or 5 && (p.Tier == 0 || p.Dungeon == 3 && p.Tier == 1);
 
+
+    internal static bool CanRefresh(uint area,int floor,uint slot,FarmingMode mode,FixedPartyOptions party,
+        int stock,bool usable,byte ban,int reserve) =>
+        area is >=1 and <=4 && floor>0 && StrategyBook.GoldBuff((int)area,(int)slot) &&
+        DeepDungeonFloorClassifier.Classify(area,floor)==DeepDungeonFloorKind.Mob &&
+        stock==3 && usable && reserve is >=0 and <3 &&
+        FixedPartyItemPolicy.AllowsAutomaticFloorItems(party) &&
+        FarmingItemPolicy.For(mode).AllowsCombatBuff(stock,false,overcapRelief:true) &&
+        DeepDungeonFloorItemUsePolicy.CanUsePomanders(ban);
+
 }

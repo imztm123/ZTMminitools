@@ -138,4 +138,115 @@ public sealed class GuideShortcutTests
         }
         finally { DdhLanguage.Select(new(),original); GuideTheme.SelectTheme(theme); }
     }
+    [Theory]
+    [InlineData(Key.A,0x41)]
+    [InlineData(Key.Key0,0x30)]
+    [InlineData(Key.F6,0x75)]
+    [InlineData(Key.F12,0x7b)]
+    [InlineData(Key.Keypad7,0x67)]
+    [InlineData(Key.Home,0x24)]
+    [InlineData(Key.RightArrow,0x27)]
+    [InlineData(Key.GraveAccent,0xc0)]
+    [InlineData(Key.Escape,0x1b)]
+    public void Capture_reads_and_consumes_only_the_key_being_bound(Key key,int vk)
+    {
+        var cfg=new Configuration();
+        var keys=new GuideShortcuts(cfg);
+        Assert.Equal(vk,GuideShortcuts.VirtualCode(key));
+        keys.Capture(Slot.Screenshot,10);
+        int consumed=0;
+        keys.Listen(1000,0,false);
+        keys.ReadGame(1001,k=>k==vk?3:0,k=>consumed=k,()=>true);
+        Assert.Equal(vk,consumed);
+        Assert.Equal(key,keys.TakeEdge(Slot.Screenshot,out var mods));
+        Assert.Equal(0,mods);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.Screenshot,out _));
+        Assert.Equal(Slot.None,keys.Resolve(11,key,0,true,true,false,false));
+        Assert.Equal(0,cfg.ScreenshotKey);
+        keys.ReadGame(1002,k=>k==vk?9:0,_=>{},()=>true);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.Screenshot,out _));
+    }
+
+    [Fact]
+    public void Only_down_bit_requires_a_fresh_edge_and_a_closed_picker_expires()
+    {
+        var keys=new GuideShortcuts(new());
+        keys.Capture(Slot.Height,1);
+        keys.Listen(1000,0,false);
+        bool down=true;int consumed=0;
+        void Tick(int t)=>keys.ReadGame(t,k=>k==0x50 && down?1:0,k=>consumed++,()=>true);
+        Tick(1001);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.Height,out _));
+        down=false; Tick(1002);
+        down=true; Tick(1003);
+        Assert.Equal(Key.P,keys.TakeEdge(Slot.Height,out _));
+        Assert.Equal(1,consumed);
+        Tick(1350);
+        Assert.Equal(1,consumed);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.Height,out _));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void Game_keys_match_the_exact_chord_and_leave_chat_and_other_bindings_alone(int expected)
+    {
+        var keys=new GuideShortcuts(new());
+        Assert.True(keys.Assign(Slot.Screenshot,Key.K,expected));
+        int consumed=0;
+        int mods=0;
+        int Read(int k)=>k switch
+        {
+            0x11=>mods&1,
+            0x10=>(mods>>1)&1,
+            0x12=>(mods>>2)&1,
+            0x4b=>3,
+            _=>throw new InvalidOperationException("Unrelated key read outside capture")
+        };
+        keys.Listen(100,expected,true);
+        keys.ReadGame(101,Read,_=>consumed++,()=>true);
+        keys.Listen(102,expected,false);
+        keys.ReadGame(103,Read,_=>consumed++,()=>false);
+        Assert.Equal(0,consumed);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
+        mods=expected^1;
+        keys.ReadGame(104,Read,_=>consumed++,()=>true);
+        Assert.Equal(0,consumed);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
+        keys.ReadGame(105,_=>0,_=>consumed++,()=>true);
+        mods=expected;
+        keys.ReadGame(106,Read,k=>{Assert.Equal(0x4b,k);consumed++;},()=>true);
+        Assert.Equal(1,consumed);
+        Assert.Equal(Key.K,keys.TakeEdge(Slot.None,out var observed));
+        Assert.Equal(expected,observed);
+        keys.ReadGame(107,Read,k=>consumed++,()=>true);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
+        keys.ReadGame(108,_=>4,k=>consumed++,()=>true);
+        keys.ReadGame(109,Read,k=>consumed++,()=>true);
+        Assert.Equal(Key.K,keys.TakeEdge(Slot.None,out _));
+    }
+
+    [Fact]
+    public void Capture_can_be_cancelled_without_swallowing_unrelated_game_keys()
+    {
+        var keys=new GuideShortcuts(new());
+        int consumed=0;
+        keys.Capture(Slot.Screenshot,100);
+        keys.Listen(100,1,false);
+        keys.ReadGame(101,k=>k==0x42?3:-1,k=>consumed++,()=>true);
+        Assert.Equal(Key.B,keys.TakeEdge(Slot.Screenshot,out int mods));
+        Assert.Equal(1,mods);
+        keys.Capture(Slot.None,101);
+        keys.ReadGame(102,_=>0,k=>consumed++,()=>true);
+        keys.ReadGame(103,_=>3,k=>consumed++,()=>true);
+        Assert.Equal(1,consumed);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
+    }
+
 }

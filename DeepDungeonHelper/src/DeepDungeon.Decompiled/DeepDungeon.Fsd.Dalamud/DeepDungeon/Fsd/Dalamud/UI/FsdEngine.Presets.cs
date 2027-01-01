@@ -421,7 +421,7 @@ internal partial class FsdEngine
         {
             if (!StrategyBook.TryReadPreset(ImGui.GetClipboardText(),out value) || value==null)
             {
-                _strategyNotice=L10n.Text("请复制完整的 V1–V8 预设代码，检查名称、评分、药剂、名单和规则。","Copy a complete V1–V8 preset. Check the name, ratings, potions, lists and rules.");
+                _strategyNotice=L10n.Text("请复制完整的 V1–V9 预设代码，检查名称、评分、药剂、名单和规则。","Copy a complete V1–V9 preset. Check the name, ratings, potions, lists and rules.");
                 return;
             }
         }

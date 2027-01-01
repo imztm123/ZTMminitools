@@ -116,6 +116,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
         var scope = book.Find(plan.DungeonId, StrategyBook.ModeKey(plan.Mode, plan.FixedParty.Enabled, plan.SummitRush),
             duty.Floor, slot, out bool multiple);
         if (scope == null) return null;
+        if (scope.Trigger == ItemTrigger.GoldOverflow) return StrategyBook.Blocked;
         if (!multiple)
         {
             if (scope.GroupUsed(_usedGroups)) return StrategyBook.Blocked;
@@ -273,7 +274,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
         {
             if (!StrategyBook.MatchesMode(rule.Mode,mode) || rule.Dungeon != 0 && rule.Dungeon != dd->DeepDungeonId ||
                 dd->Floor < rule.First || dd->Floor > rule.Last) continue;
-            if (rule.Priority != priority || rule.Trigger is ItemTrigger.Default or ItemTrigger.Never) continue;
+            if (rule.Priority != priority || rule.Trigger is ItemTrigger.Default or ItemTrigger.Never or ItemTrigger.GoldOverflow) continue;
             if (rule.GroupUsed(_usedGroups))
             {
                 Explain(rule.Slot,CountStock(dd,rule.Slot),rule.Reserve,ItemReason.ClosedGroup,rule,"group");
@@ -469,7 +470,15 @@ internal sealed partial class FloorItemExecutor : IDisposable
         var chosen = Rule(slotIndex);
         if (ReferenceEquals(chosen, StrategyBook.Blocked)) return false;
         if (chosen?.Trigger==ItemTrigger.AtCapacity) reason += " (full capacity)";
-		long sightLogSequenceBeforeDispatch = _chatWatchers?.SightLogSequence ?? 0;
+        return DispatchPomander(slotIndex,dd,reason,purpose,count,chosen);
+    }
+
+    // Normal and receipt-authorized uses share the exact same send, cooldown,
+    // group and inventory-confirmation machinery.
+    private unsafe bool DispatchPomander(uint slotIndex,InstanceContentDeepDungeon* dd,string reason,
+        FloorItemUsePurpose purpose,int count,ItemRule? chosen)
+    {
+        long sightLogSequenceBeforeDispatch = _chatWatchers?.SightLogSequence ?? 0;
 		long mazerootLogSequenceBeforeDispatch = _chatWatchers?.MazerootLogSequence ?? 0;
 		if (slotIndex == 13)
 		{
@@ -501,7 +510,7 @@ internal sealed partial class FloorItemExecutor : IDisposable
 				reason = reason,
 				countBeforeDispatch = count,
                 group = _pendingGroup, stockCheck = chosen?.Stock,
-                threat = ThreatLog(slotIndex),
+                threat = ThreatLog(slotIndex,chosen),
 				intuitionAttemptId = num
 			});
 			if (slotIndex == 13)

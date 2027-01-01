@@ -1567,7 +1567,15 @@ internal sealed class FloorExplorationController : IDisposable
 			});
 			return;
 		}
-		currentInteractionAttempt.PendingGoldOvercapSlotIndex = slotIndex.Value;
+		if (currentInteractionAttempt.NativeDispatchCount==0 || currentInteractionAttempt.AcceptanceRecorded) return;
+        if ((currentInteractionAttempt.GoldSource!=0 && currentInteractionAttempt.GoldSource!=currentInteractionAttempt.EntityId) ||
+            (currentInteractionAttempt.PendingGoldOvercapSlotIndex is { } previous && previous!=slotIndex.Value))
+        {
+            currentInteractionAttempt.GoldCapacityDeferred=true;
+            return;
+        }
+        currentInteractionAttempt.GoldSource=currentInteractionAttempt.EntityId;
+        currentInteractionAttempt.PendingGoldOvercapSlotIndex = slotIndex.Value;
 		RecordReplayEvent("gold-chest-overcap-correlated", new
 		{
 			floor = Floor,
@@ -1606,7 +1614,8 @@ internal sealed class FloorExplorationController : IDisposable
 			uint valueOrDefault = pendingGoldOvercapSlotIndex.GetValueOrDefault();
 			// A skipped TW attempt may only be reopened after actual space
             // appears. Do not reuse its receipt as authorisation to spend.
-            return attempt.Gold == null && CanUseGoldOvercapRelief(valueOrDefault, _scopeDd);
+            return attempt.Gold == null && CanUseGoldOvercapRelief(valueOrDefault,_scopeDd,out bool refresh) &&
+                (!refresh || attempt.OwnsGold(valueOrDefault,attempt.GoldEntity) && !Items.HasSpentOnChest(attempt.GoldEntity,valueOrDefault));
 		}
 		if (attempt.PendingSilverOvercapStoneRowId.HasValue)
 		{
@@ -1621,12 +1630,20 @@ internal sealed class FloorExplorationController : IDisposable
         (dd->DeepDungeonId==3 && slot==11 && _ctx?.FarmingPlan?.Mode==FarmingMode.DeepProgression &&
             Items!=null && Items.FullGoldAllowed(dd,slot));
 
-    private unsafe bool CanUseGoldOvercapRelief(uint slot, InstanceContentDeepDungeon* dd)
-	{
-        if (dd==null || slot>=dd->Items.Length || !OvercapSlotAllowed(slot,dd) ||
-            !IsPomanderAvailableForFloorUse(slot)) return false;
+    private unsafe bool CanUseGoldOvercapRelief(uint slot, InstanceContentDeepDungeon* dd,out bool refresh)
+    {
+        refresh=false;
+        if (dd==null || slot>=dd->Items.Length || !OvercapSlotAllowed(slot,dd)) return false;
+        if (Items.GoldRefreshAllowed(dd,slot,false,out _) is { } allow)
+        {
+            refresh=true;
+            return allow;
+        }
+        if (!IsPomanderAvailableForFloorUse(slot)) return false;
+        // Legacy AtCapacity keeps its original status guard. It has no V9
+        // permission to overwrite the current buff just because stock is full.
         if (_ctx?.FarmingPlan?.Mode==FarmingMode.DeepProgression && dd->Items[(int)slot].Count==3 &&
-            (Items.Smart || Items.IsCapacityRule(slot)) &&
+            Items.IsCapacityRule(slot) &&
             (slot==2 && HasLocalPlayerStatus(687) || slot==3 && HasLocalPlayerStatus(1100) ||
              slot==11 && dd->DeepDungeonId==4 && HasLocalPlayerStatus(4718))) return false;
         if (slot==10 && _ctx?.FarmingPlan?.Mode==FarmingMode.DeepProgression)
@@ -1639,7 +1656,18 @@ internal sealed class FloorExplorationController : IDisposable
             && ShouldUseGoldChestOvercapPomander(slot);
 	}
 
-	private unsafe ChestOvercapProgress ResolveTrackedGold(ChestInteractionAttempt attempt,GoldReceipt receipt)
+    private unsafe bool LiveGoldSource(ChestInteractionAttempt attempt, uint slot,InstanceContentDeepDungeon* dd)
+    {
+        if (IsDisposed || dd==null || dd->DeepDungeonId!=DungeonId || dd->Floor!=Floor ||
+            attempt!=CurrentInteractionAttempt || !attempt.OwnsGold(slot,attempt.GoldEntity) ||
+            Items.HasSpentOnChest(attempt.GoldEntity,slot)) return false;
+        var current=ObjectEvidence.Current;
+        return current.Available && current.Chests.Any(ch=>ch.Kind==FloorChestKind.Gold &&
+            ch.Object.EntityId==attempt.GoldEntity && ch.Object.IsTargetable &&
+            Vector3.DistanceSquared(ch.Object.Position,attempt.Waypoint.Position)<.25f);
+    }
+
+    private unsafe ChestOvercapProgress ResolveTrackedGold(ChestInteractionAttempt attempt,GoldReceipt receipt)
     {
         var dd=_scopeDd;
         if (dd==null || IsDisposed || _ctx==null || _ctx.Duty.IsTransitioning ||
@@ -1655,8 +1683,9 @@ internal sealed class FloorExplorationController : IDisposable
         bool busy=ItemUse.Pending!=null || Service.Condition[ConditionFlag.InCombat] || _ctx.Duty.StateReadFailed;
         uint? observed=receipt.Slot;
         int count=observed.HasValue ? FloorItemExecutor.CountStock(dd,(int)observed.Value) : -1;
+        bool refresh=false;
         bool usable=!busy && !receipt.Spent && count==3 && observed is { } candidate &&
-            !Items.HasSpentOnChest(attempt.EntityId,candidate) && CanUseGoldOvercapRelief(candidate,dd);
+            !Items.HasSpentOnChest(attempt.EntityId,candidate) && CanUseGoldOvercapRelief(candidate,dd,out refresh);
         var step=receipt.Decide(count,busy,usable);
         switch(step)
         {
@@ -1678,7 +1707,8 @@ internal sealed class FloorExplorationController : IDisposable
                     return ChestOvercapProgress.Waiting;
                 }
                 if (observed is { } slot && !ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() &&
-                    TryUsePomander(slot,dd,"gold overcap relief ("+DescribePomanderSlot(slot)+")",FloorItemUsePurpose.GoldChestOvercap))
+                    (refresh ? attempt.OwnsGold(slot,attempt.EntityId) && Items.RefreshFromGold(dd,slot,attempt.EntityId)
+                        : TryUsePomander(slot,dd,"gold overcap relief ("+DescribePomanderSlot(slot)+")",FloorItemUsePurpose.GoldChestOvercap)))
                 {
                     receipt.MarkSpent();
                     Items.RecordChestSpend(attempt.EntityId,slot);
@@ -1754,11 +1784,18 @@ internal sealed class FloorExplorationController : IDisposable
 			{
 				return ChestOvercapProgress.Waiting;
 			}
-			if (!CanUseGoldOvercapRelief(valueOrDefault, scopeDd))
+			if (!CanUseGoldOvercapRelief(valueOrDefault,scopeDd,out bool refresh))
 			{
 				return ChestOvercapProgress.PolicySkipped;
 			}
-			if (!Items.MayRetryChest(attempt.EntityId,valueOrDefault)) return ChestOvercapProgress.PolicySkipped;
+            if (refresh)
+            {
+                if (!LiveGoldSource(attempt,valueOrDefault,scopeDd)) return ChestOvercapProgress.PolicySkipped;
+                if (Items.RefreshFromGold(scopeDd,valueOrDefault,attempt.GoldEntity))
+                    Items.RecordChestSpend(attempt.GoldEntity,valueOrDefault);
+                return ChestOvercapProgress.Waiting;
+            }
+            if (!Items.MayRetryChest(attempt.EntityId,valueOrDefault)) return ChestOvercapProgress.PolicySkipped;
             if (!ItemUse.DispatchedThisUpdate && CanAttemptPomanderUse() && !Service.Condition[ConditionFlag.InCombat] &&
                 TryUsePomander(valueOrDefault, scopeDd, "gold overcap relief (" + DescribePomanderSlot(valueOrDefault) + ")", FloorItemUsePurpose.GoldChestOvercap))
                 Items.RecordChestSpend(attempt.EntityId,valueOrDefault);

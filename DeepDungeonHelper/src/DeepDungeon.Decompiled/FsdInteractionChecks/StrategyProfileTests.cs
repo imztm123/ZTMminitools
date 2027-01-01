@@ -39,7 +39,7 @@ public sealed class StrategyProfileTests
         {
             var p=Share(c);
             var code=StrategyBook.Export(p);
-            Assert.Equal(8,p.Version);
+            Assert.Equal(9,p.Version);
             Assert.DoesNotContain("Icon",code);
             var dest=new FsdSettings();
             DdhLanguage.Select(dest,language);
@@ -70,7 +70,7 @@ public sealed class StrategyProfileTests
             dest.AutoUseGenericRecoveryPotion=false;
             Assert.False(book.MatchesCurrent(dest,copy));
             var rename=copy.WithDetails("Custom B","New description");
-            Assert.Equal(8,rename.Version);
+            Assert.Equal(9,rename.Version);
             Assert.True(book.Store(rename,copy));
             Assert.Equal(copy.Ratings,book.Saved[0].Ratings);
             var loaded=JsonSerializer.Deserialize<FsdSettings>(JsonSerializer.Serialize(dest))!;
@@ -110,7 +110,7 @@ public sealed class StrategyProfileTests
         var partial=StrategyBook.Capture(c,"My preset",null,new(3,3,3),false,false);
         Assert.Null(partial.Recovery);
         Assert.Null(partial.Enemies);
-        Assert.Equal(8,partial.Version);
+        Assert.Equal(9,partial.Version);
         c.Strategies.Allow="current";
         c.GenericRecoveryPotionItemId=4551;
         Assert.True(StrategyBook.Apply(c,partial));

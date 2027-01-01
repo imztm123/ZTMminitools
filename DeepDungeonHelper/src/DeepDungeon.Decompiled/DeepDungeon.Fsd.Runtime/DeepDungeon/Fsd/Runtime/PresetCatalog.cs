@@ -33,19 +33,19 @@ public static class PresetCatalog
         static string T(string zh,string en) => DdhLanguage.Text(zh,en);
         return [
             new(Make(T("时间管理大师","Against the Clock"),
-                T("时间宽裕就囤货，快超时就放开手脚。按本组剩余时间与预计用时的差值调整攻击强化和妖宫加速。富余 15 分钟留 2 个，5–15 分钟留 1 个，不足 5 分钟不再保留。时间不够时普通层提前使用，计时未知时留 1 个。首领层优先使用。","Save supplies when ahead. Keep two Strength and PT Haste with 15+ minutes to spare, one with 5–15 or no timer, none below 5. If behind, use them before combat. Spend on boss floors."),
+                T("时间宽裕就囤货，快超时就放开手脚。按本组剩余时间与预计用时的差值调整攻击强化和妖宫加速。富余 15 分钟留 2 个，5–15 分钟留 1 个，不足 5 分钟不再保留。时间不够时普通层提前使用，计时未知时留 1 个。首领层优先使用。\n金箱溢出时刷新攻防和妖宫加速。","Save supplies when ahead. Keep two Strength and PT Haste with 15+ minutes to spare, one with 5–15 or no timer, none below 5. If behind, use them before combat. Spend on boss floors.\nGold overflow: Strength, Steel, PT Haste."),
                 Clock),0,4,11,5,1,5) { Feature=PresetFeature.Timing },
             new(Make(T("残血战神","Last Stand"),
-                T("血线越低，越舍得用。普通层战斗中血量降到 60% 时尝试补防御，保留 1 个。降到 40% 且自动恢复药都用不了时可用最后一个，并尝试天宫石化、妖宫宿命或 U 宫大漩涡。大漩涡仍需自身仇恨怪至少 3 只。","At 60% HP in combat, use Steel while keeping one. At 40% with no ready auto-potion, spend the last one and try Petrification, Poisonfruit or Storms. Storms still needs three enemies on you."),
+                T("血线越低，越舍得用。普通层战斗中血量降到 60% 时尝试补防御，保留 1 个。降到 40% 且自动恢复药都用不了时可用最后一个，并尝试天宫石化、妖宫宿命或 U 宫大漩涡。大漩涡仍需自身仇恨怪至少 3 只。\n金箱溢出时可提前补防御。","At 60% HP in combat, use Steel while keeping one. At 40% with no ready auto-potion, spend the last one and try Petrification, Poisonfruit or Storms. Storms still needs three enemies on you.\nGold overflow can refresh Steel."),
                 LastStand,85,70),0,1,3,3,2,4) { Feature=PresetFeature.Rescue },
             new(Make(T("玻璃大炮","Glass Cannon"),
-                T("适合地下偏移跑图。进战优先强化攻击，妖宫同时用加速。普通层防御留给即将主动攻击或已经惹上的远程怪。首领层开放攻防。近战或地面跑图需谨慎。","For below-floor runs. Spend Strength and PT Haste in combat. On normal floors Steel is for ranged enemies you are about to pull or already fighting. Use both buffs on bosses. Risky at ground level."),
+                T("适合地下偏移跑图。进战优先强化攻击，妖宫同时用加速。普通层防御留给即将主动攻击或已经惹上的远程怪。首领层开放攻防。近战或地面跑图需谨慎。\n金箱溢出时刷新攻防和妖宫加速。","For below-floor runs. Spend Strength and PT Haste in combat. On normal floors Steel is for ranged enemies you are about to pull or already fighting. Use both buffs on bosses. Risky at ground level.\nGold overflow: Strength, Steel, PT Haste."),
                 Cannon),0,1,2,2,5,1) { Feature=PresetFeature.Burst },
             new(Make(T("赌狗永不为奴","One More Coffer"),
-                T("赌的是下一只箱子。挖宝或练级优先增加下一层宝箱，普通层开门前用提高掉落。禁用减少敌人，不改变敌人。不开启额外宝箱选项，想摸哪些箱子请在「寻宝」页选择。","For hoards and leveling. Prioritize more coffers next floor and Fortune before passage opens on normal floors. No Flight or Alteration. Choose the coffer types yourself under Loot."),
+                T("赌的是下一只箱子。挖宝或练级优先增加下一层宝箱，普通层开门前用提高掉落。禁用减少敌人，不改变敌人。不开启额外宝箱选项，想摸哪些箱子请在「寻宝」页选择。\n金箱溢出时刷新攻防。","For hoards and leveling. Prioritize more coffers next floor and Fortune before passage opens on normal floors. No Flight or Alteration. Choose the coffer types yourself under Loot.\nGold overflow: Strength and Steel."),
                 Loot,45,75,true),0,1,4,3,2,2,true) { Feature=PresetFeature.Loot },
             new(Make(T("召唤师体验卡","Let the Primals Handle It"),
-                T("天宫限定。普通层从 71 层起魔石总数至少 2 枚就积极清场，91 层起不再保留。奥丁留给 90 层温罗，没有奥丁就尝试普通魔石。石化敌人和魔石同层互斥。","Heaven-on-High. From floor 71, use normal magicite when carrying at least two stones. Spend freely from 91. Save Odin for Onra on 90. Use a normal stone if needed. Petrification and magicite share a group."),
+                T("天宫限定。普通层从 71 层起魔石总数至少 2 枚就积极清场，91 层起不再保留。奥丁留给 90 层温罗，没有奥丁就尝试普通魔石。石化敌人和魔石同层互斥。\n金箱溢出时刷新攻防。","Heaven-on-High. From floor 71, use normal magicite when carrying at least two stones. Spend freely from 91. Save Odin for Onra on 90. Use a normal stone if needed. Petrification and magicite share a group.\nGold overflow: Strength and Steel."),
                 Summon),2,2,104,4,4,3) { Feature=PresetFeature.Magicite }
         ];
     }
@@ -57,13 +57,19 @@ public static class PresetCatalog
         create(rules);
         int[] modes=loot ? [1,7,5,9] : [4,6,8];
         var all=modes.SelectMany(m=>rules.Select(r=>r with {Mode=m})).ToArray();
-        return new StrategyPreset(6,name,dungeonHp,generalHp,false,all) { Description=description };
+        return new StrategyPreset(System.Math.Max(6,StrategyBook.ShareVersion(all)),name,dungeonHp,generalHp,false,all) { Description=description };
     }
 
     private static ItemRule R(int slot,ItemTrigger trigger,int priority=5,int keep=0,int area=0,
         int first=1,int last=199,RunGate gate=RunGate.None,int group=0) =>
         new(area,0,first,area>1 ? System.Math.Min(last,99) : last,slot,keep,trigger,priority)
         { Situation=gate,UseGroup=group };
+
+    private static void Refresh(List<ItemRule> list,int area,params int[] slots)
+    {
+        foreach (int slot in slots)
+            list.Add(R(slot,ItemTrigger.GoldOverflow,5,keep:2,area:area));
+    }
 
     private static void Cleanse(List<ItemRule> list)
     {
@@ -100,6 +106,8 @@ public static class PresetCatalog
         list.Add(R(103,ItemTrigger.Boss,7,1,4));
         list.Add(R(103,ItemTrigger.Boss,9,0,4,99,99));
         Cleanse(list);
+        Refresh(list,0,2,3);
+        Refresh(list,4,11);
     }
 
     private static void LastStand(List<ItemRule> list)
@@ -123,6 +131,7 @@ public static class PresetCatalog
         list.Add(R(103,ItemTrigger.Boss,9,1,4));
         list.Add(R(103,ItemTrigger.Boss,9,0,4,99,99));
         Cleanse(list);
+        Refresh(list,0,3);
     }
 
     private static void Cannon(List<ItemRule> list)
@@ -141,6 +150,8 @@ public static class PresetCatalog
         list.Add(R(101,ItemTrigger.Boss,7,0,3,99,99) with {WhenOwned=new(103,3)});
         Cleanse(list);
         list.Add(R(10,ItemTrigger.DamagePenalty,7) with {Threat=new(ThreatKind.Unavoidable,false)});
+        Refresh(list,0,2,3);
+        Refresh(list,4,11);
     }
 
     private static void Loot(List<ItemRule> list)
@@ -153,6 +164,7 @@ public static class PresetCatalog
         list.Add(R(3,ItemTrigger.Boss,7));
         list.Add(R(10,ItemTrigger.ItemPenalty,9));
         list.Add(R(10,ItemTrigger.Gloom,7,1) with { Threat=new(ThreatKind.Nearby,false) });
+        Refresh(list,0,2,3);
     }
 
     private static void Summon(List<ItemRule> list)
@@ -174,5 +186,8 @@ public static class PresetCatalog
         list.Add(R(10,ItemTrigger.ItemPenalty,7,0,2,71,99) with {Threat=new(ThreatKind.Nearby,false)});
         foreach(int slot in new[]{2,3})
             list.Add(R(slot,ItemTrigger.Boss,7,0,2,90,90) with {Stock=new(104,0,0)});
+        // Preserve default timing outside the level 90 Odin fallback.
+        foreach(int slot in new[]{2,3}) list.Add(R(slot,ItemTrigger.Default,area:2));
+        Refresh(list,2,2,3);
     }
 }

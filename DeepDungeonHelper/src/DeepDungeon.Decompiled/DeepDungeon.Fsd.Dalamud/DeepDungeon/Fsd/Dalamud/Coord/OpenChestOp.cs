@@ -240,6 +240,7 @@ internal sealed class OpenChestOp : FloorOperation
 		{
 			// After stock drops a TW coffer needs a fresh dispatch, not a stale receipt.
             PendingGoldOvercapSlotIndex = overcap?.Gold == null ? overcap?.PendingGoldOvercapSlotIndex : null,
+            GoldSource = overcap is {Gold:null,PendingGoldOvercapSlotIndex:not null} ? overcap.GoldEntity : 0,
 			PendingSilverOvercapStoneRowId = overcap?.PendingSilverOvercapStoneRowId
 		};
 		_waypointNav = new NavigateOp(waypoint.Position, 10, maxAttempts);

@@ -92,7 +92,29 @@ public sealed class ScreenshotMode : IDisposable
         catch (Exception) { Warn("UI state unavailable"); return default; }
     }
 
-    // Called on UiBuilder.Draw for a real key edge. Unknown native input fails closed.
+    // The shortcut picker is in the host assembly. Keep the Dalamud service
+    // here, and only clear the single key handled by DDH.
+    public static int ShortcutKeyState(int vk)
+    {
+        try
+        {
+            var keys=Service.KeyState;
+            return keys!=null && keys.IsVirtualKeyValid(vk) ? keys.GetRawValue(vk) : -1;
+        }
+        catch (Exception) { return -1; }
+    }
+
+    public static void ConsumeShortcutKey(int vk)
+    {
+        try
+        {
+            var keys=Service.KeyState;
+            if(keys!=null && keys.IsVirtualKeyValid(vk))keys[vk]=false;
+        }
+        catch (Exception) { /* An unsupported key still has the ImGui path. */ }
+    }
+
+    // Unknown native input fails closed.
     public static bool CanUseKeys()
     {
         try

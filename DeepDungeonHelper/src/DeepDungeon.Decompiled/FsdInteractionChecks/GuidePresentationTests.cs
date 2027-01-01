@@ -56,13 +56,23 @@ public sealed class GuidePresentationTests
                 styles.Select(s=>(s.Survival,s.Speed,s.Savings)).ToArray());
             Assert.Equal(5,styles.Select(s=>s.Feature).Distinct().Count());
             Assert.Equal(5,styles.Select(s=>GuideIcons.Preset(s.Feature)).Distinct().Count());
-            Assert.Equal(new[]{72,75,51,32,63},styles.Select(s=>s.Template.Rules.Length));
+            Assert.Equal(new[]{81,78,60,40,75},styles.Select(s=>s.Template.Rules.Length));
             for(int i=0;i<styles.Length;i++)
             {
                 var style=styles[i];
                 Assert.False(string.IsNullOrWhiteSpace(style.Scope));
                 var json=StrategyBook.Export(style.Template);
-                Assert.Equal(Exports[column][i],Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))));
+                Assert.Equal(9,style.Template.Version);
+                // Keep verifying the previous payload byte-for-byte after taking
+                // off only the new event rules, their note and Summon's two
+                // explicit default fallbacks (its old normal-floor behaviour).
+                var original=style.Template with {
+                    Version=6, Description=style.Template.Description!.Split('\n')[0],
+                    Rules=style.Template.Rules.Where(r=>r.Trigger!=ItemTrigger.GoldOverflow &&
+                        !(i==4 && r.Slot is 2 or 3 && r.Trigger==ItemTrigger.Default)).ToArray()
+                };
+                Assert.Equal(Exports[column][i],Convert.ToHexString(SHA256.HashData(
+                    Encoding.UTF8.GetBytes(StrategyBook.Export(original)))));
                 Assert.DoesNotContain("Feature",json);
                 Assert.DoesNotContain("Survival",json);
                 Assert.True(StrategyBook.TryReadPreset(json,out var preset));

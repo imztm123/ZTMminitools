@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.5.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.5.zip",
-        "LastUpdate": "1798779886",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip",
+        "LastUpdate": "1798785030",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.5.5",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.5.zip",
-        "Changelog": "四宫返回入口时会复核角色是否真正面向 NPC。改善换完聚魔柄、核对存档和续跑时已选中 NPC 却无法对话的问题。 妖宫 90 层同时检查黄圈、击退路径、落点和后续直线攻击。U 宫 40、70 层等首领增加安全路线搜索。原路线先交付，补算独立进行，失效的结果会被丢弃。",
+        "AssemblyVersion": "1.0.5.6",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip",
+        "Changelog": "修正妖宫 70 层月环与分段直线攻击重叠时起步过晚的问题，优化 U 宫 10 层地雷边缘的站位。保留原有避障和最多 64 次补算。 新增「金箱溢出时使用」和 V9 预设。满 3 个又开到同类时，可用一份刷新攻防强化或妖宫加速，再尝试拾取。同步更新五套内置预设。 改进截图模式和快捷偏移的按键绑定，提供「选键」列表。即刻传送默认关闭，已有的开关设置保留。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

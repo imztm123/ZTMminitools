@@ -33,18 +33,20 @@ internal partial class FsdEngine
         "仅普通层","挖宝模式 · 仅普通层","禁止自动使用","传送门已开启",
         "禁止使用道具","楼层 · 失明","楼层 · 最大体力降低","楼层 · 伤害降低",
         "楼层 · 能力封印","楼层 · 禁止冲刺","楼层 · 禁止击退和吸引","楼层 · 禁止体力自然恢复",
-        "天宫 · 禁用魔石","U 宫 · 禁用亚灵复制体","妖宫 · 禁用魔香（杜松香）","楼层 · 妖雾弥漫","自定义组合条件","普通层 · 满仓时使用"
+        "天宫 · 禁用魔石","U 宫 · 禁用亚灵复制体","妖宫 · 禁用魔香（杜松香）","楼层 · 妖雾弥漫","自定义组合条件","普通层 · 满仓时使用","金箱溢出时使用"
     ];
     private static readonly string[] TriggersEn = [
         "Use default timing","Boss floors only","While you are in combat","Normal floor · 3+ enemies on you",
         "Normal floors only","Hoard · normal floors only","Never use automatically","Passage is open",
         "Floor · item penalty","Floor · blindness","Floor · lower max HP","Floor · reduced damage dealt",
         "Floor · ability penalty","Floor · no sprint","Floor · no knockback or draw-in","Floor · no natural HP regen",
-        "HoH · no magicite","EO · no demiclones","PT · no incense","Floor · gloom","Custom combination","Normal floor · inventory full"
+        "HoH · no magicite","EO · no demiclones","PT · no incense","Floor · gloom","Custom combination","Normal floor · inventory full","Gold coffer overflow"
     ];
 
     internal static string RuleTriggerHint(ItemTrigger trigger) => trigger switch
     {
+        ItemTrigger.GoldOverflow => L10n.Text("普通层已持有 3 个，金箱又开出同一件时，使用 1 个再取回。攻防强化和妖宫加速可刷新已有增益。开门后仍可触发，同层不同箱独立判断。遵守保留量、库存条件和互斥组。",
+            "On normal floors, spend one when a gold coffer offers a fourth Strength, Steel or PT Haste. Refreshes an active buff. Each coffer counts separately, even after the passage opens. Reserves, filters and groups still apply."),
         ItemTrigger.AtCapacity => L10n.Text("仅在普通层、传送点未开时。魔陶器本身有 3 个，或魔石、亚灵体、魔香共享槽共 3 个。仍遵守单品保留量和互斥组。可用于攻防、重生、弱化、石化、缓速、大漩涡、加速及三类共享道具。",
             "Before the passage opens on normal floors, use a pomander at 3 or a special item when all three shared slots are filled. Individual reserves and groups still apply."),
         ItemTrigger.Combination => L10n.Text("选择同一普通层的多个效果。排除项优先，只跳过命中排除条件的这条规则。",
@@ -94,6 +96,10 @@ internal partial class FsdEngine
 
     internal static string RuleConflict(ItemTrigger trigger, int area, int mode, int slot)
     {
+        if (trigger == ItemTrigger.GoldOverflow && !StrategyBook.GoldBuff(area,slot))
+            return L10n.Text("金箱溢出续时仅支持强化攻击、强化防御和妖宫加速。","Gold overflow supports Strength, Steel and Pilgrim’s Haste only.");
+        if (trigger == ItemTrigger.GoldOverflow && mode is 2 or 3)
+            return L10n.Text("强化／陶片和宝藏发现成就模式不自动使用攻防增益。","This mode does not use combat buffs automatically.");
         if (trigger == ItemTrigger.AtCapacity && !StrategyBook.CapacitySupported(area,slot))
             return L10n.Text("这件道具不支持满仓触发。专属道具请先指定地宫。","This item cannot trigger at capacity. Choose its dungeon first.");
         if (trigger == ItemTrigger.PassageOpen && slot is 0 or 1 or 10)
@@ -312,6 +318,8 @@ internal partial class FsdEngine
         "smart purity" or "auto purity" or "combat purity during chest relief" => L10n.Text("解除诅咒","Remove Pox"),
         "EO storms (3+ aggroed mobs)" => L10n.Text("至少 3 只仇恨怪","At least three enemies engaged"),
         "custom strategy" => L10n.Text("命中自定义规则","Custom rule matched"),
+        "gold overcap refresh" => L10n.Text("金箱开出第 4 个，刷新已有增益","Fourth item in gold coffer · refresh active buff"),
+        "gold overcap buff" => L10n.Text("金箱开出第 4 个，使用一份腾位","Fourth item in gold coffer · use one spare"),
         _ when reason.Contains("capacity") => L10n.Text("库存已满，使用一份腾位","Inventory full · use one spare"),
             _ when reason.Contains("overcap") => L10n.Text("宝箱溢出，腾出库存","Make space for coffer loot"),
         _ when reason.Contains("boss") => L10n.Text("首领战准备或补给","Boss preparation or refresh"),

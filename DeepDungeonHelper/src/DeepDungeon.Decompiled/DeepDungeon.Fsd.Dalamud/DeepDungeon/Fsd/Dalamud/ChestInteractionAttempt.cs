@@ -23,6 +23,18 @@ internal sealed class ChestInteractionAttempt
 
 	internal uint? PendingGoldOvercapSlotIndex;
 
+    // CN/Global may defer a coffer during combat and build another OpenChestOp
+    // on return. Carry its receipt identity, never a completed interaction.
+    internal uint GoldSource;
+    internal uint GoldEntity => GoldSource!=0 ? GoldSource : EntityId;
+
+    internal bool OwnsGold(uint slot,uint entity) =>
+        Waypoint.Kind==FloorChestKind.Gold && entity!=0 && GoldEntity==entity &&
+        (EntityId==0 || EntityId==entity) && PendingGoldOvercapSlotIndex==slot &&
+        !AcceptanceRecorded && !GoldCapacityDeferred &&
+        (GoldSource!=0 || NativeDispatchCount>0);
+
+
 	internal uint? PendingSilverOvercapStoneRowId;
 
 	internal bool SilverReliefIssued;

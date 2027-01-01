@@ -26,7 +26,7 @@ internal partial class FsdEngine
         new(Page.Treasure,Pane.Team,"固定队协作","Fixed party","组队 队员 队长 实时状态 面板 集合 team"),
         new(Page.Treasure,Pane.Grip,"聚魔装备兑换","Aetherpool exchange","聚魔柄 强化 保留 自动兑换 grip"),
         new(Page.Assist,Pane.Presets,"预设管理与分享","Manage and share presets","预设 模板 分类 评分 三维图 黑白名单 药水 药剂 自定义 V8 radar item profile 内置 自定义 复制 导入 导出 动态控时 残血自救 极限输出 收益优先 魔石清场 时间管理大师 残血战神 玻璃大炮 赌狗永不为奴 召唤师体验卡 preset template share clock stand cannon coffer primals"),
-        new(Page.Assist,Pane.Rules,"魔陶器与专属道具规则","Pomander and special item rules","魔陶器 规则 保留 库存 满仓 腾格 登顶通用 条件 组合 优先级 魔石 亚灵体 魔香 item rule reserve trigger priority at capacity all climbs"),
+        new(Page.Assist,Pane.Rules,"魔陶器与专属道具规则","Pomander and special item rules","魔陶器 规则 保留 库存 满仓 腾格 金箱溢出时使用 金箱溢出時使用 续时 續時 刷新增益 gold coffer overflow refresh 登顶通用 条件 组合 优先级 魔石 亚灵体 魔香 item rule reserve trigger priority at capacity all climbs"),
         new(Page.Assist,Pane.Monsters,"怪物名单","Enemy lists","黑名单 白名单 怪物名单 避怪 避战 blacklist whitelist allow avoid"),
         new(Page.Assist,Pane.Potions,"恢复药剂","Potions","回血 恢复药 预设 库存 预警 阈值 复活 不死鸟 血量 藥水 healing preset"),
         new(Page.Assist,Pane.Strategy,"探索策略","Run strategy","魔陶器 原型 保留 优先级 道具决策 决策日志 远程威胁 item decisions 使用条件 自动使用 传送门 魔香 魔石 亚灵体 增加宝箱 改变敌人 解除诅咒 提高掉落 形态变化 Witching 感知宝藏 怪物名单 黑名单 白名单 预设 模板 简介 趣味 时间管理大师 残血战神 玻璃大炮 赌狗永不为奴 召唤师体验卡 分享 导入 导出 实况条件 styles description time health 魔法效果解除 强化攻击 强化防御 全景 咒印解除 大漩涡 缓速 恐慌装甲 减少敌人 重生 preset pomander serenity magicite incense demiclone blacklist whitelist"),

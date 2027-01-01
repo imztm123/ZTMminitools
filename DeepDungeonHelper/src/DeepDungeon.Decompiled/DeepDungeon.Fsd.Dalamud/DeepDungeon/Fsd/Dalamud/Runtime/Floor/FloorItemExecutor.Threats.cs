@@ -25,9 +25,9 @@ internal sealed partial class FloorItemExecutor
     private RangedThreat CurrentThreat => MonitoringRanged
         ? _observation.Snapshot(CombatPositionNavigation.CurrentYOffset < -0.0001f,_pull) : default;
 
-    private object? ThreatLog(uint slot)
+    private object? ThreatLog(uint slot,ItemRule? chosen=null)
     {
-        if (!MonitoringRanged || Rule(slot)?.Threat is not { } filter) return null;
+        if (!MonitoringRanged || (chosen ?? Rule(slot))?.Threat is not { } filter) return null;
         return new { condition=filter.Kind.ToString(), filter.UndergroundOnly, seen=_observation.SeenId,
             nearby=_observation.NearId, nearbyCount=CurrentThreat.NearbyCount, engaged=_observation.EngagedId, pull=_pullNameId,
             offset=CombatPositionNavigation.CurrentYOffset };

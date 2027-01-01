@@ -219,7 +219,7 @@ public sealed unsafe class SharedChestAndStormsTests
         foreach(var style in PresetCatalog.Create())
         {
             Assert.True(StrategyBook.Valid(style.Template));
-            Assert.Equal(6,style.Template.Version);
+            Assert.Equal(9,style.Template.Version);
             Assert.True(StrategyBook.TryReadPreset(StrategyBook.Export(style.Template),out _));
         }
     }

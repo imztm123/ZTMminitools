@@ -1,8 +1,16 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.6 · Dalamud API 15 · English game client**
+**Global build 1.0.5.7 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.7
+
+- Improved movement when Brutal Halo overlaps Zealous Glower on floor 70 of Pilgrim's Traverse. On floor 10 of Eureka Orthos, DDH looks for a safer position near mine edges. The original fallback and 64-check limit remain in place.
+- Added V9 presets and Gold coffer overflow. When a coffer offers a fourth Strength, Steel or Pilgrim’s Haste, DDH can refresh the buff and try the coffer again. Updated all five built-in presets.
+- Improved shortcut binding for screenshot mode and quick offset. Pick key lets you select a shortcut with the mouse. Instant teleport is now off by default. Saved choices are preserved.
+- Gold coffer overflow is separate from the full inventory trigger. Each coffer is checked independently, even after the passage opens. Reserves, stock conditions, party permissions and exclusive groups still apply. V1–V8 imports remain supported. Saved presets and copies are unchanged.
+- DDH allows time to start moving where possible. If your character waits for a cast to finish before moving, check the movement options in your rotation plugin.
 
 ## Changes in 1.0.5.6
 
@@ -161,7 +169,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.6-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.7-global.zip).
 
 ## Install
 

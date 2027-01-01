@@ -24,12 +24,13 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.5.5
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.5.5.zip)
-- [国际服英文客户端版 v1.0.5.6](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- [台服版 v1.0.4.8](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- 国服当前版本为 v1.0.5.6
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip)
+- [国际服英文客户端版 v1.0.5.7](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- [台服版 v1.0.4.9](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
 - 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2027-01-01
+- **1.0.5.6 国服更新** 改善妖宫 70 层和 U 宫 10 层走位，新增金箱溢出续时与 V9 预设，更新五套内置预设。改进快捷键绑定，即刻传送默认关闭。 [更新说明](DeepDungeonHelper/README.md#1056-更新)
 - **1.0.5.5 国服更新** 改善四宫入口 NPC 转身交互和妖宫 90 层击退走位。首领战补充算路独立执行，优化天宫大平层找出口、登顶领奖和挖宝设置。 [更新说明](DeepDungeonHelper/README.md#1055-更新)
 - **1.0.5.4 国服更新** 修复朝圣交错路 70 层月环与击退重叠时提前走向场中、吃到月环的问题；修正通关或主动退本后的挂机强退误判；改善自动防挂机按键派发。 [更新说明](DeepDungeonHelper/README.md#1054-更新)
 - **1.0.5.3 国服更新** 四宫登顶新增满仓使用条件，天宫石化等道具在普通层可用一份腾位，魔石、亚灵体、魔香按共享栏判断并保留关键单品。新增引导式配置和 V8 预设分享，优化聚魔柄兑换后返回入口 NPC 的交互。 [更新说明](DeepDungeonHelper/README.md#1053-更新)

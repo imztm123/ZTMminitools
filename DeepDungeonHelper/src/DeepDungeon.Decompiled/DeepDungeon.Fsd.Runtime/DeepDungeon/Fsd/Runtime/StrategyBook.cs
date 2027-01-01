@@ -13,7 +13,7 @@ public enum ItemTrigger
 {
     Default, Boss, Combat, Emergency, Floor, Hoard, Never, PassageOpen,
     ItemPenalty = 8, Blind, HpPenalty, DamagePenalty, AbilityPenalty, SprintPenalty,
-    KnockbackPenalty, RegenPenalty, MagicitePenalty, DemiclonePenalty, IncensePenalty, Gloom, Combination, AtCapacity
+    KnockbackPenalty, RegenPenalty, MagicitePenalty, DemiclonePenalty, IncensePenalty, Gloom, Combination, AtCapacity, GoldOverflow
 }
 
 // These are the three independent director sheet rows. They are not player
@@ -119,12 +119,12 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
     public bool NeedsAggro() => Trigger == ItemTrigger.Emergency || Storms is { MinimumAggro: > 0 };
     // For magicite, demiclones and incense the three spaces are shared.
     // ReserveFor still counts just this particular item.
-    public bool NeedsInventory() => Stock != null || Trigger == ItemTrigger.AtCapacity;
+    public bool NeedsInventory() => Stock != null || Trigger is ItemTrigger.AtCapacity or ItemTrigger.GoldOverflow;
     public bool MeetsInventory(Func<int,int>? inventory)
     {
         if (!NeedsInventory()) return true;
         if (inventory == null) return false;
-        if (Trigger == ItemTrigger.AtCapacity &&
+        if ((Trigger is ItemTrigger.AtCapacity or ItemTrigger.GoldOverflow) &&
             inventory(StrategyBook.IsStone(Slot) ? StrategyBook.StoneBase : Slot) != 3) return false;
         return Stock == null || Stock.Matches(inventory(Stock.Slot));
     }
@@ -146,7 +146,7 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
 
     public bool AllowsStock(int stock, int otherCount) =>
         Priority > 0 && Trigger != ItemTrigger.Never && stock > ReserveFor(otherCount) &&
-        (Trigger != ItemTrigger.AtCapacity || (StrategyBook.IsStone(Slot) ? stock is > 0 and <= 3 : stock == 3));
+        (Trigger is not (ItemTrigger.AtCapacity or ItemTrigger.GoldOverflow) || (StrategyBook.IsStone(Slot) ? stock is > 0 and <= 3 : stock == 3));
 
     public static bool IsFloorEffect(ItemTrigger trigger) => trigger is >= ItemTrigger.ItemPenalty and <= ItemTrigger.Combination;
 
@@ -170,6 +170,8 @@ public sealed record ItemRule(int Dungeon, int Mode, int First, int Last, int Sl
             ItemTrigger.Hoard => hoard && !boss,
             ItemTrigger.PassageOpen => passageOpen,
             ItemTrigger.AtCapacity => !boss && !passageOpen,
+            // Only a correlated gold receipt can authorize this trigger.
+            ItemTrigger.GoldOverflow => false,
             _ => !boss && MatchesEffects(effects)
         };
 }
@@ -201,7 +203,7 @@ public sealed record StrategyPreset(int Version, string Name, int DungeonHp, int
     {
         string? summary = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         return this with { Name=name.Trim(), Description=summary, Rules=Rules.ToArray(),
-            Version=HasProfile() ? 8 : Math.Max(StrategyBook.ShareVersion(Rules), summary==null ? 1 : 6) };
+            Version=Math.Max(StrategyBook.ShareVersion(Rules), HasProfile() ? 8 : summary==null ? 1 : 6) };
     }
 }
 
@@ -298,16 +300,26 @@ public sealed class StrategyBook
     public ItemRule? Find(uint dungeon, int mode, int floor, uint slot) =>
         Find(dungeon,mode,floor,slot,out _);
 
-    public ItemRule? Find(uint dungeon, int mode, int floor, uint slot, out bool multiple)
+    public ItemRule? Find(uint dungeon, int mode, int floor, uint slot, out bool multiple) =>
+        FindScope(dungeon,mode,floor,slot,false,out multiple);
+
+    // Chest rules do not narrow or shadow the player's usual combat/Boss scope.
+    // If there is only a chest rule, it must not enable default timing.
+    private ItemRule? FindScope(uint dungeon,int mode,int floor,uint slot,bool gold,out bool multiple)
     {
         multiple = false;
         if (Smart || Rules.Count == 0) return null;
-        ItemRule? best = null;
+        ItemRule? best = null, chestOnly = null;
         int score = -1;
         foreach (var r in Rules)
         {
             if (r.Slot != slot || !ValidSlot(r.Dungeon,r.Slot) || floor < r.First || floor > r.Last ||
                 (r.Dungeon != 0 && r.Dungeon != dungeon) || !MatchesMode(r.Mode,mode)) continue;
+            if ((r.Trigger == ItemTrigger.GoldOverflow) != gold)
+            {
+                if (!gold) chestOnly = r;
+                continue;
+            }
             // Preserve the old order of precedence. An exact mode beats a
             // climb-wide rule, which itself beats an all-mode fallback.
             int next = (r.Dungeon == 0 ? 0 : 400) + (r.Mode == 0 ? 0 : r.Mode == AllClimbs ? 200 : 400)
@@ -319,9 +331,47 @@ public sealed class StrategyBook
         {
             multiple = false;
             foreach (var r in Rules)
-                if (!ReferenceEquals(best,r) && best.SameScope(r)) { multiple = true; break; }
+                if ((r.Trigger == ItemTrigger.GoldOverflow) == gold && !ReferenceEquals(best,r) && best.SameScope(r)) { multiple = true; break; }
         }
-        return best;
+        // A coffer-only configuration must never disable the game's
+        // ordinary boss-floor timing, even when its range includes a boss.
+        return best ?? (chestOnly!=null && DeepDungeonFloorClassifier.Classify(dungeon,floor)==DeepDungeonFloorKind.Mob
+            ? chestOnly : null);
+    }
+
+    public static bool GoldBuff(int dungeon,int slot) =>
+        (dungeon is >=0 and <=4 && slot is 2 or 3) || (dungeon==4 && slot==11);
+
+    // null = no opt-in, keep the existing chest policy. Blocked = an explicit
+    // event rule exists, but the current observation does not authorize a use.
+    public ItemRule? GoldRule(uint dungeon,int mode,int floor,uint slot,bool open,int usedGroups,
+        Func<int,int> inventory,RunVitals vitals=default,RangedThreat threat=default)
+    {
+        if (Smart || !GoldBuff((int)dungeon,(int)slot)) return null;
+        var scope=FindScope(dungeon,mode,floor,slot,true,out _);
+        if (scope==null) return null;
+        if (DeepDungeonFloorClassifier.Classify(dungeon,floor)!=DeepDungeonFloorKind.Mob ||
+            mode is 2 or 3 || inventory((int)slot)!=3) return Blocked;
+        var normal=Find(dungeon,mode,floor,slot);
+        ItemRule? chosen=null;
+        foreach (var r in Rules)
+        {
+            if (r.Slot!=slot) continue;
+            if (r.Trigger!=ItemTrigger.GoldOverflow)
+            {
+                // A coffer cannot unlock a protected stock or an already spent group.
+                if (normal!=null && normal.SameScope(r) &&
+                    (r.Trigger==ItemTrigger.Never || r.Reserve==3 || r.GroupUsed(usedGroups)) &&
+                    vitals.Matches(r.Situation,open) && r.MeetsThreat(false,threat) && r.MeetsInventory(inventory))
+                    return Blocked;
+                continue;
+            }
+            if (!scope.SameScope(r) || !vitals.Matches(r.Situation,open) ||
+                !r.MeetsThreat(false,threat) || !r.MeetsInventory(inventory)) continue;
+            if (r.Priority<=0) continue;
+            if (chosen==null || r.Priority>chosen.Priority) chosen=r;
+        }
+        return chosen!=null && chosen.AllowsStock(3) && !chosen.GroupUsed(usedGroups) ? chosen : Blocked;
     }
 
     // Null means no rule and allows built-in behavior. A configured scope with
@@ -334,7 +384,7 @@ public sealed class StrategyBook
         ItemRule? winner = null, fallback = null;
         foreach (var rule in Rules)
         {
-            if (!scope.SameScope(rule) || rule.Priority <= 0 || rule.Trigger == ItemTrigger.Never) continue;
+            if (!scope.SameScope(rule) || rule.Priority <= 0 || rule.Trigger is ItemTrigger.Never or ItemTrigger.GoldOverflow) continue;
             if (!vitals.Matches(rule.Situation,passageOpen) || !rule.MeetsThreat(boss,threat) || !rule.MeetsInventory(inventory)) continue;
             if (rule.Trigger == ItemTrigger.Default)
             {
@@ -382,6 +432,7 @@ public sealed class StrategyBook
         && r.Priority is >= 0 and <= 9 && Enum.IsDefined(r.Situation)
         && (r.Storms == null || r.Dungeon == 3 && r.Slot == 12 && r.Storms.Valid() &&
             r.Trigger is not (ItemTrigger.Default or ItemTrigger.Never))
+        && (r.Trigger!=ItemTrigger.GoldOverflow || GoldBuff(r.Dungeon,r.Slot) && r.Mode is not (2 or 3))
         && (r.Trigger!=ItemTrigger.AtCapacity || CapacitySupported(r.Dungeon,r.Slot) &&
             (r.Dungeon!=3 || r.Slot!=12 || r.Storms is { MinimumAggro: >=1 }))
         && !(r.Situation==RunGate.PassageClosed && r.Trigger==ItemTrigger.PassageOpen)
@@ -397,6 +448,7 @@ public sealed class StrategyBook
         IsStone(slot) && ValidSlot(area,slot);
 
     public static int ShareVersion(ItemRule[] rules) =>
+        rules.Any(r => r.Trigger == ItemTrigger.GoldOverflow) ? 9 :
         rules.Any(r => r.Mode == AllClimbs || r.Trigger == ItemTrigger.AtCapacity) ? 8 :
         rules.Any(r => r.Storms != null) ? 7 :
         rules.Any(r => r.Situation != RunGate.None) ? 6 :
@@ -406,7 +458,7 @@ public sealed class StrategyBook
         rules.Any(r => r.Trigger == ItemTrigger.Combination) ||
         rules.DistinctBy(r => (r.Dungeon,r.Mode,r.First,r.Last,r.Slot)).Count() != rules.Length ? 2 : 1;
 
-    public const int LatestVersion = 8;
+    public const int LatestVersion = 9;
     public const int MaxEnemyText = 1600;
     public const int MaxShareCharacters = 131072;
 
@@ -503,7 +555,8 @@ public sealed class StrategyBook
         int count=0;
         foreach (var r in Rules)
         {
-            var winner=Find(dungeon,mode,floor,(uint)r.Slot);
+            if (r.Trigger==ItemTrigger.GoldOverflow && DeepDungeonFloorClassifier.Classify(dungeon,floor)!=DeepDungeonFloorKind.Mob) continue;
+            var winner=FindScope(dungeon,mode,floor,(uint)r.Slot,r.Trigger==ItemTrigger.GoldOverflow,out _);
             if (winner!=null && r.SameScope(winner)) count++;
         }
         return count;

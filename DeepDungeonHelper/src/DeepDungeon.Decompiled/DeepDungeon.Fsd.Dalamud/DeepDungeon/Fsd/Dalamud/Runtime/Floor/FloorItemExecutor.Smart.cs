@@ -374,4 +374,48 @@ internal sealed partial class FloorItemExecutor
         return false;
     }
 
+
+    // An opt-in event, independent of the normal once-per-floor quota. It
+    // cannot be reached from TryCustom, TrySmartPom or a pending combat buff.
+    internal unsafe bool? GoldRefreshAllowed(InstanceContentDeepDungeon* dd,uint slot,bool dispatch,
+        out ItemRule? chosen)
+    {
+        chosen=null;
+        if (dd==null || !StrategyBook.GoldBuff(dd->DeepDungeonId,(int)slot)) return null;
+        if (_disposed || _ctx?.FarmingPlan is not { } plan || _ctx.Duty is not { } duty ||
+            duty.IsTransitioning || duty.StateReadFailed || duty.DungeonId!=dd->DeepDungeonId ||
+            plan.DungeonId!=duty.DungeonId || duty.Floor!=dd->Floor || duty.IsBossFloor ||
+            slot>=dd->Items.Length) return false;
+        if (!Smart)
+        {
+            var book=_ctx.Configuration.Strategies;
+            int mode=StrategyBook.ModeKey(plan.Mode,plan.FixedParty.Enabled,plan.SummitRush);
+            if (dispatch && MonitoringRanged) SampleRangedThreats(refresh:true);
+            chosen=book.GoldRule(duty.DungeonId,mode,duty.Floor,slot,
+                duty.PassageOpen || DeepDungeonHelper.IsPassageOpen(dd),_usedGroups,
+                _readInventory ??= ReadPhysicalStock,Vitals,CurrentThreat);
+            if (chosen==null) return null;
+            if (ReferenceEquals(chosen,StrategyBook.Blocked)) return false;
+        }
+        var item=dd->Items[(int)slot];
+        return ClimbCapacity.CanRefresh(dd->DeepDungeonId,dd->Floor,slot,plan.Mode,plan.FixedParty,
+                item.Count,item.IsUsable,dd->DeepDungeonBanId,Smart ? Policy.Reserve((int)slot) : chosen!.Reserve) &&
+            !IsPomanderBlockedForFloor(slot) && CanUsePomanderOnFloor(slot,dd,plan.Mode);
+    }
+
+    internal unsafe bool RefreshFromGold(InstanceContentDeepDungeon* dd,uint slot,uint entity)
+    {
+        if (entity==0 || HasSpentOnChest(entity,slot) || Session.DispatchedThisUpdate ||
+            !CanAttemptPomanderUse() || Service.Condition[ConditionFlag.InCombat] ||
+            GoldRefreshAllowed(dd,slot,true,out var chosen)!=true || !_pomanderManager.IsUsable(slot))
+            return false;
+        uint status=slot switch {2=>687,3=>1100,_=>4718};
+        bool active=dd->Items[(int)slot].IsActive || FloorExplorationController.HasLocalPlayerStatus(status);
+        string reason=active ? "gold overcap refresh" : "gold overcap buff";
+        if (!DispatchPomander(slot,dd,reason,FloorItemUsePurpose.GoldChestOvercap,3,chosen))return false;
+        RecordReplayEvent("gold-buff-overflow",new {floor=dd->Floor,dungeon=dd->DeepDungeonId,
+            entity,slot,active,smart=Smart,passageOpen=_ctx.Duty.PassageOpen,group=chosen?.UseGroup ?? 0});
+        return true;
+    }
+
 }

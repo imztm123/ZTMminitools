@@ -63,10 +63,9 @@ public sealed class FsdSettings : MovementOptions
 
 	public bool AutoTravelToEntrance { get; set; } = true;
 
-	// Global movement aid; unlike the four MovementOptions entries this is
-	// intentionally not forked by SeparateMovement. Missing values in an old
-	// configuration deserialize to the initializer's opt-in default.
-	public bool InstantTeleportEnabled { get; set; } = true;
+	// Opt-in and shared by all dungeons. Missing keys stay off, explicit
+	// settings keep their stored value when switching movement profiles.
+	public bool InstantTeleportEnabled { get; set; } = false;
 
 	public bool PreventDutyInactivity { get; set; } = true;
 
