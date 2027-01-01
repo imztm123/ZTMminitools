@@ -1,6 +1,12 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.9 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.10 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.10 更新
+
+- 修正「尋寶 → 寶箱與傳送」在窄視窗中裁掉銅寶箱勾選框和文字的問題。三種寶箱會依實際可用寬度自動換行。
+- 調整怪物名單輸入框、高度偏移數值及刻度，改善座標輸入框、選鍵按鈕和說明頁在窄視窗下的顯示。
+- 三套主題和三種語言都依字體及控制項尺寸排版。保留原有開箱選擇、固定隊權限及探索邏輯。
 
 ## 1.0.4.9 更新
 
@@ -89,7 +95,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.9-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.10-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 

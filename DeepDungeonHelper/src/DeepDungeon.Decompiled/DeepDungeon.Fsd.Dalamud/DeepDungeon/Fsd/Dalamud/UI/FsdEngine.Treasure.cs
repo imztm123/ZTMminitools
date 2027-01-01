@@ -14,6 +14,16 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
+    // One cell contains the icon, its spacing, the checkbox and its label.
+    // The gap between cells is additional. Measure the actual translated
+    // labels and the live ImGui style, including any font or UI scaling.
+    internal static int CofferColumns(float width,float frame,float gap,float inner,
+        float gold,float silver,float bronze)
+    {
+        float label=System.Math.Max(gold,System.Math.Max(silver,bronze));
+        return FitThreeColumns(width,frame*2+gap+inner+label,gap);
+    }
+
     private void DrawFarmingOptions() => DrawFarmingOptions(Pane.None);
 
     private void DrawFarmingOptions(Pane pane)
@@ -76,27 +86,33 @@ internal partial class FsdEngine
         if (all || pane == Pane.Chests)
         {
 		Section(L10n.Text("宝箱选择", "Coffers"));
-		float start = ImGui.GetCursorPosX();
-		float third = ImGui.GetContentRegionAvail().X / 3;
-		bool inline = third >= TextW(L10n.Text("开启金宝箱", "Open bronze"))+ImGui.GetFrameHeight()*2+ImGui.GetStyle().ItemSpacing.X*2+Em*.55f;
+        string gold=L10n.Text("开启金宝箱", "Open gold");
+        string silver=L10n.Text("开启银宝箱", "Open silver");
+        string bronze=L10n.Text("开启铜宝箱", "Open bronze");
+        float start=ImGui.GetCursorPosX(), width=ImGui.GetContentRegionAvail().X;
+        var style=ImGui.GetStyle();
+        float gap=style.ItemSpacing.X;
+        int columns=CofferColumns(width,ImGui.GetFrameHeight(),gap,style.ItemInnerSpacing.X,
+            TextW(gold),TextW(silver),TextW(bronze));
+        float stride=(width+gap)/columns;
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksGold(farmingMode));
 		DrawCoffer(Metal.Gold);
 		ImGui.PushStyleColor(ImGuiCol.Text, Gold);
-		bool num2 = flag | ImGui.Checkbox(L10n.Text("开启金宝箱", "Open gold"), ref v2);
+		bool num2 = flag | ImGui.Checkbox(gold, ref v2);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled((FarmingTargetPolicy.LocksSilverBronze(farmingMode) && !_configuration.Farming.AllowPalaceSilver(farmingMode)) || (((farmingMode == FarmingMode.Aetherpool) & v3) && !v4));
-		if (inline) ImGui.SameLine(start + third);
+		if (columns>=2) SameLineAt(start+stride);
 		DrawCoffer(Metal.Silver);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x374327) : new Vector4(.8f, .9f, 1, 1));
-		bool num3 = num2 | ImGui.Checkbox(L10n.Text("开启银宝箱", "Open silver"), ref v3);
+		bool num3 = num2 | ImGui.Checkbox(silver, ref v3);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
 		ImGui.BeginDisabled(FarmingTargetPolicy.LocksSilverBronze(farmingMode) || (((farmingMode == FarmingMode.Aetherpool) & v4) && !v3));
-		if (inline) ImGui.SameLine(start + 2 * third);
+		if (columns==3) SameLineAt(start+2*stride);
 		DrawCoffer(Metal.Bronze);
 		ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1, .69f, .47f, 1));
-		num4 = num3 | ImGui.Checkbox(L10n.Text("开启铜宝箱", "Open bronze"), ref v4);
+		num4 = num3 | ImGui.Checkbox(bronze, ref v4);
 		ImGui.PopStyleColor();
 		ImGui.EndDisabled();
         }

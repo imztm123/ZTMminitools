@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.7 · Dalamud API 15 · English game client**
+**Global build 1.0.5.8 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.8
+
+- Fixed a clipped bronze coffer checkbox under Loot → Coffers & passage. Coffer options now wrap to fit the available space.
+- Aligned enemy lists, height offset values and slider labels. Coordinate fields, the key picker and community links now fit narrower windows.
+- All themes and languages use the current font and control sizes. Chest choices, party permissions and run logic are unchanged.
 
 ## Changes in 1.0.5.7
 
@@ -169,7 +175,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.7-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.8-global.zip).
 
 ## Install
 

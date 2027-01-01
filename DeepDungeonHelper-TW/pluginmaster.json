@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宮引路人台服版）",
     "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.4.9",
+    "AssemblyVersion": "1.0.4.10",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 13,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "台服專用。使用 /ddh 開啟主介面、/ddh mini 切換迷你狀態列、/ddh start 開始探索、/ddh stop 停止探索、/ddh status 查看進度、/ddh help 查看說明。自動探索需要 Palantir 和支援的輸出外掛。前往入口可選常規移動或快速傳送（智能潛水TP，僅野外有效，失敗會回退常規導航）。請勿混裝其他區服版本。",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.9-tw.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.9-tw.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.9-tw.zip",
-    "LastUpdate": "1798785030",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.10-tw.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.10-tw.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.10-tw.zip",
+    "LastUpdate": "1798795226",
     "Tags": [
       "深宮",
       "深層迷宮",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "改善朝聖交錯路 70 層月環與分段直線攻擊重疊時的移動時機，調整正統優雷卡 10 層地雷邊緣的站位。保留原本的避障及最多 64 次補算。 新增「金箱溢出時使用」及 V9 預設。持有 3 個又開到相同道具時，可用一個更新攻防強化或妖宮加速的持續時間，再嘗試拾取。同步更新五套內建預設。 改善截圖模式及快捷偏移的按鍵綁定，新增「選鍵」清單。即刻傳送預設關閉，保留已儲存的設定。"
+    "Changelog": "修正「尋寶 → 寶箱與傳送」在窄視窗中裁掉銅寶箱勾選框和文字的問題。三種寶箱會依實際可用寬度自動換行。 調整怪物名單輸入框、高度偏移數值及刻度，改善座標輸入框、選鍵按鈕和說明頁在窄視窗下的顯示。 三套主題和三種語言都依字體及控制項尺寸排版。保留原有開箱選擇、固定隊權限及探索邏輯。"
   }
 ]

@@ -82,7 +82,7 @@ internal partial class FsdEngine
 		float start = ImGui.GetCursorPosX();
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextUnformatted(name);
-		ImGui.SameLine(start + Math.Max(Em * (L10n.English ? 7.6f : 6f), ImGui.CalcTextSize(name).X + Em * .6f));
+		SameLineAt(start + Math.Max(Em * (L10n.English ? 7.6f : 6f), ImGui.CalcTextSize(name).X + Em * .6f));
 		DrawIcon(icon);
 		ImGui.SetNextItemWidth(-Em);
 	}
@@ -198,6 +198,16 @@ internal partial class FsdEngine
 			RequestStartupReport();
     }
 
+    private static void CommunityLine(string text)
+    {
+        // The guide's outer wrap boundary extends underneath the action
+        // column. Limit each line to this nested cell, with a small gutter.
+        float right=ImGui.GetCursorPosX()+MathF.Max(1,ImGui.GetContentRegionAvail().X-Em*.7f);
+        ImGui.PushTextWrapPos(right);
+        try { ImGui.TextUnformatted(text); }
+        finally { ImGui.PopTextWrapPos(); }
+    }
+
 	private void DrawGuideHelp()
 	{
 		Section(L10n.Text("深宫引路人", "Deep Dungeon Helper"));
@@ -208,14 +218,13 @@ internal partial class FsdEngine
 		if (ImGui.BeginTable("##qqGroupGuide", 2, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoPadOuterX | ImGuiTableFlags.NoPadInnerX))
 		{
 			ImGui.TableSetupColumn("##qqGroupText", ImGuiTableColumnFlags.WidthStretch, 1f);
-			ImGui.TableSetupColumn("##qqGroupCopy", ImGuiTableColumnFlags.WidthFixed, Em * 8.8f);
+			float joinWidth=TextW(L10n.Text("加入 Discord","Join Discord"))+2*ImGui.GetStyle().FramePadding.X;
+            ImGui.TableSetupColumn("##qqGroupCopy", ImGuiTableColumnFlags.WidthFixed, MathF.Max(joinWidth+2,Em*6));
 #if !DDH_GLOBAL
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
-			ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + MathF.Max(1f, ImGui.GetContentRegionAvail().X));
-			ImGui.TextWrapped(L10n.Text("欢迎加入 QQ 群 1141438784，寻找队友、交流经验，一起排查卡点、提出新需求，抢先体验测试版。", "Join QQ group 1141438784 to find teammates, share tips, troubleshoot and try beta builds."));
-			ImGui.PopTextWrapPos();
+			CommunityLine(L10n.Text("欢迎加入 QQ 群 1141438784，寻找队友、交流经验，一起排查卡点、提出新需求，抢先体验测试版。", "Join QQ group 1141438784 to find teammates, share tips, troubleshoot and try beta builds."));
 			ImGui.TableSetColumnIndex(1);
 			string copyLabel = DateTime.UtcNow < _qqGroupCopiedUntilUtc ? L10n.Text("已复制##copyDdhQqGroup", "Copied##copyDdhQqGroup") : L10n.Text("复制群号##copyDdhQqGroup", "Copy ID##copyDdhQqGroup");
 			if (ImGui.SmallButton(copyLabel))
@@ -227,7 +236,7 @@ internal partial class FsdEngine
 			ImGui.TableNextRow();
 			ImGui.TableSetColumnIndex(0);
 			ImGui.AlignTextToFramePadding();
-			ImGui.TextWrapped(L10n.Text("加入 Discord，自查常见问题、发帖求助、获取或分享预设。", "Join Discord to troubleshoot common issues, ask for help and share presets."));
+			CommunityLine(L10n.Text("加入 Discord，自查常见问题、发帖求助、获取或分享预设。", "Join Discord to troubleshoot common issues, ask for help and share presets."));
 			ImGui.TableSetColumnIndex(1);
 			if (ImGui.SmallButton(L10n.Text("加入 Discord##ddhDiscord", "Join Discord##ddhDiscord")))
 			{

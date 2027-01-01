@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.5.7",
+    "AssemblyVersion": "1.0.5.8",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.7-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.7-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.7-global.zip",
-    "LastUpdate": "1798785030",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.8-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.8-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.8-global.zip",
+    "LastUpdate": "1798795226",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Improved movement when Brutal Halo overlaps Zealous Glower on floor 70 of Pilgrim's Traverse. On floor 10 of Eureka Orthos, DDH looks for a safer position near mine edges. The original fallback and 64-check limit remain in place. Added V9 presets and Gold coffer overflow. When a coffer offers a fourth Strength, Steel or Pilgrim’s Haste, DDH can refresh the buff and try the coffer again. Updated all five built-in presets. Improved shortcut binding for screenshot mode and quick offset. Pick key lets you select a shortcut with the mouse. Instant teleport is now off by default. Saved choices are preserved."
+    "Changelog": "Fixed a clipped bronze coffer checkbox under Loot → Coffers & passage. Coffer options now wrap to fit the available space. Aligned enemy lists, height offset values and slider labels. Coordinate fields, the key picker and community links now fit narrower windows. All themes and languages use the current font and control sizes. Chest choices, party permissions and run logic are unchanged."
   }
 ]

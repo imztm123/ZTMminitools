@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip",
-        "LastUpdate": "1798785030",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.7.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.7.zip",
+        "LastUpdate": "1798795226",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.5.6",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.6.zip",
-        "Changelog": "修正妖宫 70 层月环与分段直线攻击重叠时起步过晚的问题，优化 U 宫 10 层地雷边缘的站位。保留原有避障和最多 64 次补算。 新增「金箱溢出时使用」和 V9 预设。满 3 个又开到同类时，可用一份刷新攻防强化或妖宫加速，再尝试拾取。同步更新五套内置预设。 改进截图模式和快捷偏移的按键绑定，提供「选键」列表。即刻传送默认关闭，已有的开关设置保留。",
+        "AssemblyVersion": "1.0.5.7",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.7.zip",
+        "Changelog": "修复「寻宝 → 宝箱与传送」缩窄窗口后铜箱勾选框和文字被裁掉的问题。三种宝箱按实际可用宽度自动换行。 修正怪物名单输入框、偏移数值和刻度的位置，改善坐标输入框、选键按钮和说明页的窄窗显示。 三套主题和三种语言均使用实际控件尺寸排版。原有开箱选择、固定队权限和探索逻辑不变。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

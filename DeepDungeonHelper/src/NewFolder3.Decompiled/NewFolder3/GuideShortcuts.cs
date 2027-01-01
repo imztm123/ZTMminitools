@@ -157,7 +157,8 @@ internal sealed partial class GuideShortcuts(Configuration config)
     {
         string id=slot==GuideShortcut.Height ? "##heightList" : "##screenshotList";
         string label=L10n.Text("选键","Pick key");
-        if(ImGui.GetContentRegionAvail().X>ImGui.CalcTextSize(label).X+ImGui.GetFontSize()*5)ImGui.SameLine();
+        if(GuideTheme.NextItemFits(ImGui.CalcTextSize(label).X+2*ImGui.GetStyle().FramePadding.X))
+            ImGui.SameLine();
         if(ImGui.SmallButton(label+id))
         {
             Capture(GuideShortcut.None,frame);

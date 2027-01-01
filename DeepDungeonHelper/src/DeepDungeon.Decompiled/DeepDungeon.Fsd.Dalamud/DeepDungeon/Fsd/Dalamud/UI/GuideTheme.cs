@@ -9,6 +9,28 @@ namespace DeepDungeon.Fsd.Dalamud;
 public static class GuideTheme
 {
 	internal static float Em => ImGui.GetFontSize();
+
+    // GetCursorPosX already includes a table cell's origin. Passing that
+    // value to SameLine(offset) would add the column offset a second time.
+    public static void SameLineAt(float windowX)
+    {
+        ImGui.SameLine();
+        if (windowX>ImGui.GetCursorPosX()) ImGui.SetCursorPosX(windowX);
+    }
+    internal static int FitThreeColumns(float available,float itemWidth,float gap)
+    {
+        // Keep a couple of pixels per item for fractional UI scaling.
+        float cell=MathF.Ceiling(itemWidth)+2;
+        return available>=3*cell+2*gap ? 3 : available>=2*cell+gap ? 2 : 1;
+    }
+
+    public static bool NextItemFits(float width)
+    {
+        var previous=ImGui.GetItemRectMax();
+        float right=ImGui.GetCursorScreenPos().X+ImGui.GetContentRegionAvail().X;
+        return previous.X+ImGui.GetStyle().ItemSpacing.X+width+1<=right;
+    }
+
 	public const string DefaultId = "starlight-gold", PaperId = "wildfire", BlockId = "block-ruins";
 	public static string CurrentId { get; private set; } = DefaultId;
 	public static bool Wild => CurrentId == PaperId;

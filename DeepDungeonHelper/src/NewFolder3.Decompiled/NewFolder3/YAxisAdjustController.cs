@@ -340,8 +340,12 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		GuideTheme.Section(L10n.Text("高度偏移", "Height offset"));
 		bool allowed = MayApplyOffset;
-		if (!allowed)
-			ImGui.TextDisabled(L10n.Text("高度偏移仅在深层迷宫内生效，当前已暂停。", "Height offset is paused outside active Deep Dungeon floors."));
+        if (!allowed)
+        {
+            ImGui.PushTextWrapPos(0);
+            try { ImGui.TextDisabled(L10n.Text("高度偏移仅在深层迷宫内生效，当前已暂停。", "Height offset is paused outside active Deep Dungeon floors.")); }
+            finally { ImGui.PopTextWrapPos(); }
+        }
 		ImGui.BeginDisabled(!allowed);
 		float v = allowed ? _configuration.MovementYSubtract : 0f;
 		float em = ImGui.GetFontSize();
@@ -349,8 +353,12 @@ internal sealed class YAxisAdjustController : IDisposable
 		drawIcon(GuideIcons.Offset);
 		ImGui.AlignTextToFramePadding();
 		ImGui.TextUnformatted(L10n.Text("当前偏移", "Current offset"));
-		ImGui.SameLine(ImGui.GetCursorPosX() + width - em * 7);
-		ImGui.TextColored(GuideTheme.Gold, (L10n.English ? $"{v:+0.0;-0.0;0.0} m" : $"{v:+0.0;-0.0;0.0} 米"));
+        string value=L10n.English ? $"{v:+0.0;-0.0;0.0} m" : $"{v:+0.0;-0.0;0.0} 米";
+        float end=ImGui.GetCursorPosX()+width;
+        float valueWidth=ImGui.CalcTextSize(value).X;
+        if (ImGui.GetItemRectMax().X+ImGui.GetStyle().ItemSpacing.X+valueWidth<=ImGui.GetWindowPos().X+end)
+            GuideTheme.SameLineAt(end-valueWidth);
+        ImGui.TextColored(GuideTheme.Gold,value);
 		ImGui.SetNextItemWidth(width - 2 * em);
 		float track = ImGui.CalcItemWidth();
 		if (ImGui.SliderFloat(L10n.Text("米##YAxis", "m##YAxis"), ref v, -15f, 15f, "%.1f"))
@@ -364,9 +372,9 @@ internal sealed class YAxisAdjustController : IDisposable
 		GuideTheme.DrawFill(v, -15, 15, track);
 		float start = ImGui.GetCursorPosX();
 		ImGui.TextDisabled("-15");
-		ImGui.SameLine(start + track / 2);
+		GuideTheme.SameLineAt(start + (track-ImGui.CalcTextSize("0").X)/2);
 		ImGui.TextDisabled("0");
-		ImGui.SameLine(start + track - 2 * em);
+		GuideTheme.SameLineAt(start + track - ImGui.CalcTextSize("+15").X);
 		ImGui.TextDisabled("+15");
 		float buttonWidth = (width - ImGui.GetStyle().ItemSpacing.X * 2) / 3;
 		if (GuideTheme.Bevel("##zero", L10n.Text("归零", "Reset"), buttonWidth, v == 0))

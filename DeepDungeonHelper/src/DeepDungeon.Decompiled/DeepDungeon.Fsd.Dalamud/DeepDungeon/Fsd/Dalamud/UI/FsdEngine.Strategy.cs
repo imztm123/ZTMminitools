@@ -290,12 +290,12 @@ internal partial class FsdEngine
             float labelEnd=ImGui.GetCursorPosX()+Em*5;
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(SuccessText,L10n.Text("白名单","Allow"));
-            ImGui.SameLine(labelEnd);
+            SameLineAt(labelEnd);
             ImGui.SetNextItemWidth(-1);
             if (ImGui.InputText("##allowList",ref allow,1600)) { book.Allow = allow; _configuration.Save(); }
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(ErrorText,L10n.Text("黑名单","Avoid"));
-            ImGui.SameLine(labelEnd);
+            SameLineAt(labelEnd);
             ImGui.SetNextItemWidth(-1);
             if (ImGui.InputText("##avoidList",ref avoid,1600)) { book.Avoid = avoid; _configuration.Save(); }
     }

@@ -39,7 +39,7 @@ internal sealed class DdhSmartDiveTpFeature
         ImGui.Separator();
         ImGui.TextUnformatted(L10n.Text("野外跑图 · 智能潜水TP", "Overworld travel · Smart Dive TP"));
         ImGui.TextWrapped(L10n.Text(
-            "仅野外地图生效；副本、深层迷宫、转场、剧情和战斗中会被拦截。需要先在设置中启用。",
+            "需先启用，仅限野外。副本、深宫、转场、过场和战斗中停用。",
             "Overworld only. Blocked in duties, deep dungeons, zone transitions, cutscenes, and combat."));
 
         bool enabled = _settings.SmartDiveTpEnabled;
@@ -72,16 +72,25 @@ internal sealed class DdhSmartDiveTpFeature
         string overworldStatus = _environment.IsOverworldAllowed(out string? denial)
             ? L10n.Text("当前可野外使用", "Overworld use available")
             : (denial ?? L10n.Text("当前不可使用", "Unavailable"));
-        ImGui.SameLine();
-        ImGui.TextDisabled($"Territory {Service.ClientState.TerritoryType} · {overworldStatus}");
+        string status=$"Territory {Service.ClientState.TerritoryType} · {overworldStatus}";
+        if(GuideTheme.NextItemFits(ImGui.CalcTextSize(status).X)) ImGui.SameLine();
+        ImGui.PushTextWrapPos(0);
+        try { ImGui.TextDisabled(status); }
+        finally { ImGui.PopTextWrapPos(); }
 
-        ImGui.SetNextItemWidth(150f);
+        var style=ImGui.GetStyle();
+        float width=ImGui.GetContentRegionAvail().X, gap=style.ItemSpacing.X;
+        float suffix=Math.Max(ImGui.CalcTextSize("X").X,Math.Max(ImGui.CalcTextSize("Y").X,ImGui.CalcTextSize("Z").X))+style.ItemInnerSpacing.X;
+        float minimum=ImGui.CalcTextSize("-0000.00").X+2*ImGui.GetFrameHeight()+2*style.ItemInnerSpacing.X+2*style.FramePadding.X;
+        int columns=GuideTheme.FitThreeColumns(width,minimum+suffix,gap);
+        float field=MathF.Max(1,MathF.Floor(Math.Min(ImGui.GetFontSize()*10.5f,(width+gap)/columns-gap-suffix-2)));
+        ImGui.SetNextItemWidth(field);
         ImGui.InputFloat("X##smartdive_x", ref _x, 0.5f, 5f, "%.2f");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(150f);
+        if(columns>=2) ImGui.SameLine();
+        ImGui.SetNextItemWidth(field);
         ImGui.InputFloat("Y##smartdive_y", ref _y, 0.5f, 5f, "%.2f");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(150f);
+        if(columns==3) ImGui.SameLine();
+        ImGui.SetNextItemWidth(field);
         ImGui.InputFloat("Z##smartdive_z", ref _z, 0.5f, 5f, "%.2f");
 
         ImGui.BeginDisabled(!_settings.SmartDiveTpEnabled);
