@@ -100,7 +100,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 
 	public bool IsComplete => _complete;
 
-	public bool ShouldLoop => !_aborted && !session.Plan.EmergencyTakeover && !(session.Plan.IsSavedClimb && CountsAsCycle);
+	public bool ShouldLoop => !_aborted && !session.Plan.EmergencyTakeover && (!session.Plan.IsSavedClimb || !CountsAsCycle || session.Plan.AnotherClimb && _climbSettled);
 
 	public bool CountsAsCycle { get; private set; }
 
@@ -292,6 +292,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		}
 		else
 		{
+            if ((!_entered || _restDone) && !CheckSeries(context)) return;
 			if (BorrowedParty && !_entered)
             {
                 if (!CheckPartyOwner(context)) return;
@@ -502,6 +503,17 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
                 });
             }
 			if (Directed && !SettleTarget(context,decision)) return;
+            if (session.Plan.ClimbSeries && decision.CountCycle && decision.Error.Length==0)
+            {
+                if (!SettleClimb(context)) return;
+                if (session.PersistPause!=null)
+                {
+                    FinishPause(context,L10n.Text("本轮登顶已完成，已按要求停止并保留存档。",
+                        "Summit complete. Stopped as requested with saves kept."));
+                    return;
+                }
+                if (!SettleClimb(context)) return;
+            }
             if (MetQuantity && !decision.CountCycle)
             {
                 // A partial tier is still a usable save. Do not reset it merely because the item goal was met.
@@ -552,7 +564,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 			{
 				bool skipManualDelete = false;
 				bool reuseOpenedManualSaveList = _memberBound != null;
-				if ((SaveEventCompat.Strict || Directed) && !CreatedSaveProof.CanPollCleanup(session, _delete))
+				if (RequireCreatedProof && !CreatedSaveProof.CanPollCleanup(session, _delete))
                 {
                     context.StatusLine="無法核對本次新建的存檔。已停止並保留存檔，請手動確認。";
                     context.StatusIsError=true;
@@ -608,6 +620,11 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 				}
 				if (!skipManualDelete && _delete == null)
 				{
+                    if (VerifyNewClimb && !CanConfirmClimbReset())
+                    {
+                        RejectEntry(context,L10n.Text("无法核对登顶计划，已保留存档。","Climb verification failed. Saves kept."));
+                        return;
+                    }
                     if (Directed && _entryFloor==session.Plan.TerminalEntryFloor &&
                         CreatedSaveProof.Get(session)?.PermitSummit(session,context.TerminalRewardVerified)!=true)
                     {
@@ -616,8 +633,8 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
                     }
 					_delete = new GenericDeleteSaveFlow(_dungeon, session.OwnedSlot, (IReadOnlyList<SaveSlotSnapshot> slots) => ValidateOwnedSave(slots), reuseOpenSaveData: reuseOpenedManualSaveList)
                     {
-						Proof = SaveEventCompat.Strict || Directed ? CreatedSaveProof.Get(session) : null,
-						ConfirmOwner = Directed ? CanConfirmTargetReset : _timeout is { Confirmed:true } timeout
+						Proof = RequireCreatedProof ? CreatedSaveProof.Get(session) : null,
+						ConfirmOwner = VerifyNewClimb ? CanConfirmClimbReset : Directed ? CanConfirmTargetReset : _timeout is { Confirmed:true } timeout
 							? () => timeout.SameOwner(session.Plan.DungeonId, session.OwnedSlot, _entryFloor, CreatedSaveProof.Current())
 							: null
 					};
@@ -663,9 +680,12 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 				{
 					text = session.Plan.IsSavedClimb
 						? decision.CountCycle
-							? L10n.Text("已登顶，保留原存档。", "Summit reached. Save preserved.")
+							? session.Plan.AnotherClimb
+                                ? L10n.Text("已登顶并保留原档。下一轮将检查空槽。","Original save kept. Checking for a free slot next.")
+                                : L10n.Text("已登顶，保留原存档。", "Summit reached. Save preserved.")
 							: L10n.Text($"本组通关，将从原存档继续第 {session.NextFloor} 层。", $"Set cleared. Continuing the same save at floor {session.NextFloor}.")
-						: (decision.CountCycle ? "本轮完成；存档收尾已验证。" : $"本组通关；将接续 {session.NextFloor} 层。");
+						: (decision.CountCycle ? (session.Plan.ClimbSeries && !decision.DeleteOwnedSave
+                            ? L10n.Text("已完成登顶计划，末轮存档已保留。","Climbs complete. Final save kept.") : "本轮完成；存档收尾已验证。") : $"本组通关；将接续 {session.NextFloor} 层。");
 				}
 				statusLine = text;
 			}
@@ -698,7 +718,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		if (_verification == null)
 		{
 			_verification = new DungeonEntryController(_dungeon, nextFloor, 0, session.PrepareSource(nextFloor), verifyOnly: true)
-            { Proof=SaveEventCompat.Strict ? CreatedSaveProof.Get(session) : null };
+            { Proof=RequireCreatedProof ? CreatedSaveProof.Get(session) : null };
 			_verification.Prepare(ctx);
 		}
 		EntryResult entryResult = _verification.Update();
@@ -753,14 +773,17 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
         else if (session.OwnedSlot >= 0)
         {
             if (!session.PrepareSource().Observe(slots, out _, out var reason)) return RejectEntry(ctx, reason);
-            if (Directed && !ContinueMember(ctx,slots)) return false;
+            if ((Directed || VerifyNewClimb) && !ContinueMember(ctx,slots)) return false;
 		}
 		else
 		{
 			_emptyBefore.Clear();
-            if(Directed) _memberBefore=new List<SaveSlotSnapshot>(slots);
+            if(Directed || VerifyNewClimb) _memberBefore=new List<SaveSlotSnapshot>(slots);
 			foreach (var slot in slots)
 				if (slot.Empty && slot.Index is 0 or 1) _emptyBefore.Add(slot.Index);
+            if (session.Plan.PreservedClimbSlot!=null && !session.Plan.MayCreateIn(0,slots) &&
+                !session.Plan.MayCreateIn(1,slots))
+                return RejectEntry(ctx,L10n.Text("请确认队员原档仍在，且另有一个可用空槽。","Check the original save and a separate free slot."));
 			if (_emptyBefore.Count == 0) return RejectEntry(ctx, "队员没有空闲存档槽位。");
 		}
 		ctx.RecordDiagnostic?.Invoke("member-save-verified", new { stage = "prepare", floor = session.NextFloor, bound = session.OwnedSlot >= 0 });
@@ -776,7 +799,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		// this operation on the next frame and settle the attempt prematurely.
 		if (!MemberSaveCheck.TryBind(session, slots, _emptyBefore, _entryFloor, next, deleting, out var error))
 			return RejectEntry(ctx, error);
-		if (Directed && !BindMemberReceipt(ctx,slots,next,deleting)) return false;
+		if ((Directed || VerifyNewClimb) && !BindMemberReceipt(ctx,slots,next,deleting)) return false;
         if (deleting) _memberBound = slots[session.OwnedSlot];
 		else _manualSaveOpener.RememberHandoff(session);
 		ctx.RecordDiagnostic?.Invoke("member-save-verified", new { stage = deleting ? "delete" : "bind", entry = _entryFloor, target = next, bound = true });
@@ -830,6 +853,10 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
                         CreatedSaveProof.Get(session)?.ConfirmDuty(ctx.Duty.DungeonId,actual,CreatedSaveProof.Current(),true)!=true))
                     return StopTarget(ctx,L10n.Text("队员入场层段或存档凭据不符。","Member entry or save evidence mismatch."));
             }
+            if (VerifyNewClimb && (_memberConfirm?.ConfirmedFloor!=session.NextFloor ||
+                session.OwnedSlot>=0 && CreatedSaveProof.Get(session)?.ConfirmDuty(ctx.Duty.DungeonId,
+                    ctx.Duty.Floor,CreatedSaveProof.Current(),true)!=true))
+                return RejectEntry(ctx,L10n.Text("队员新档入场凭据不符，已保留存档。","Unverified member entry. Saves kept."));
             if (ctx.Duty.DungeonId != _dungeon.DutyDungeonId || ctx.Duty.Floor != session.NextFloor)
 				return RejectEntry(ctx, "队员入场地宫或层段不符，已停止。");
 			if (session.ConfirmResume != null && session.ConfirmResume() is string failure) return RejectEntry(ctx, failure);
@@ -882,11 +909,11 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 			}
 			if (session.Plan.IsSavedClimb || session.Plan.SaveUse == SaveUse.Prepared || session.OwnedSlot >= 0)
 			{
-				if (Directed && CreatedSaveProof.Get(session)==null)
+				if ((Directed || VerifyNewClimb) && CreatedSaveProof.Get(session)==null)
                     return StopTarget(ctx,L10n.Text("缺少原档凭据。","Missing continued-save receipt."));
                 PreparedSaveBinding preparedSaveBinding = session.PrepareSource();
 				_entry = new DungeonEntryController(_dungeon, preparedSaveBinding.ExpectedFloor.GetValueOrDefault(), 0, preparedSaveBinding)
-                { Proof=SaveEventCompat.Strict || Directed ? CreatedSaveProof.Get(session) : null };
+                { Proof=RequireCreatedProof ? CreatedSaveProof.Get(session) : null };
 			}
 			else
 			{
@@ -915,13 +942,13 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 			return RejectEntry(ctx, L10n.Text("入场存档与选定槽位不符，接手已停止。", "Entered save does not match the selected slot. Climb stopped."));
 		if (Directed && _creatingSave && !session.SelectEntrance(entryResult.Floor))
             return StopTarget(ctx,L10n.Text("实际入口不属于目标路线。","Unexpected target entry."));
-        if (_creatingSave && (((SaveEventCompat.Strict || Directed) && _entry.Proof==null) || !session.BindCreatedSave(entryResult.Slot)))
+        if (_creatingSave && ((RequireCreatedProof && _entry.Proof==null) || !session.BindCreatedSave(entryResult.Slot)))
 		{
 			ctx.StatusLine = "入场来源未由本任务建立；停止自动化，请手动退本。";
 			ctx.StatusIsError = true;
 			return false;
 		}
-		if ((SaveEventCompat.Strict || Directed) && _creatingSave && _entry.Proof!=null)
+		if (RequireCreatedProof && _creatingSave && _entry.Proof!=null)
         {
             CreatedSaveProof.Remember(session,_entry.Proof);
             TwTrace.Emit("tw-save-cleanup", new { step="bound", dungeon=session.Plan.DungeonId,
@@ -1029,7 +1056,11 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 
 	private string? ValidateOwnedSave(IReadOnlyList<SaveSlotSnapshot> slots)
 	{
-		if (Directed && (!CanConfirmTargetReset() || !ctxConfirmed() ||
+		if (VerifyNewClimb && (!CanConfirmClimbReset() ||
+                !CompletedClimbRow(session.Plan,slots,session.OwnedSlot,_entryFloor) ||
+                CreatedSaveProof.Get(session)?.CanSelect(session.Plan.DungeonId,session.OwnedSlot,slots)!=true))
+                return L10n.Text("结算档、队伍或奖励与本轮不符，拒绝重置。","Save, party or reward mismatch. Reset refused.");
+            if (Directed && (!CanConfirmTargetReset() || !ctxConfirmed() ||
             CreatedSaveProof.Get(session)?.CanSelect(session.Plan.DungeonId,session.OwnedSlot,slots)!=true ||
             !TargetHoard.ValidCompletionRow(session.Plan,slots,session.OwnedSlot,_entryFloor)))
             return L10n.Text("无法确认定向挖宝的结算存档，拒绝删除。","Could not verify the completed save. Reset refused.");

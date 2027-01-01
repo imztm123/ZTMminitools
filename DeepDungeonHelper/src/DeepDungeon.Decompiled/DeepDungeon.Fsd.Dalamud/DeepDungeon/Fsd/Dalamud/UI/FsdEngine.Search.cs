@@ -17,7 +17,7 @@ internal partial class FsdEngine
 
     private static readonly Feature[] Features = [
         new(Page.Explore,Pane.None,"探索计划","Run plan","模式 迷宫 职业 死宫 天宫 U宫 妖宫 死者宫殿 天之御柱 正统优雷卡 朝圣交错路 死灵术士 登顶 练级 组队 组队快速登顶 組隊快速登頂 登顶速刷 party summit rush 挖宝 定向挖宝 定向挖寶 目标宝藏 目標寶藏 最高入口 宝藏数量 实收数量 目标数量 停止条件 固定层段 hoard target sack quantity 陶片 紧急接手 从指定层接手登顶 从当前层接手登顶 指定层数 存档 续跑 接手登顶 necromancer summit leveling party climb from save takeover"),
-        new(Page.Explore,Pane.None,"循环探索","Repeat","暂停 继续 启动 停止 日志 历史日志 层数 层段 樓層 時間 floor range 导出日志 战绩 收获统计 历史 探索记录 导出 CSV 效率 start stop pause history stats logs"),
+        new(Page.Explore,Pane.None,"循环探索","Repeat","无限循环 无限次 次数 循环次数 总轮数 組隊無限循環 Unlimited loops 暂停 继续 启动 停止 日志 历史日志 层数 层段 樓層 時間 floor range 导出日志 战绩 收获统计 历史 探索记录 导出 CSV 效率 start stop pause history stats logs"),
         new(Page.Map,Pane.None,"楼层地图与特殊道具","Deep dungeon map and items","房间 地图 手动 道具 魔石 魔陶器 map items"),
         new(Page.Treasure,Pane.Hoard,"埋藏的宝藏","Accursed Hoard","盲踩 隐藏宝藏 感知宝藏 到手即用 仅在感知宝藏生效时探索 僅在感知寶藏生效時探索 挖宝 直觉 intuition only pickup"),
         new(Page.Treasure,Pane.Chests,"宝箱选择","Coffers","金箱 银箱 铜箱 开箱 chest 挖宝 开完本层所选宝箱再传送 全开 清箱 摸箱 sweep coffers"),
@@ -36,7 +36,7 @@ internal partial class FsdEngine
         new(Page.Assist,Pane.Movement,"移动辅助","Movement","分宫 四宫 冲刺 跳过状态 防击退 强制移动 防擊退 強制移動 提高移动速度 加速 移速 即刻传送 即刻傳送 瞬间传送 瞬間傳送 立即传送 立即傳送 免读条 免讀條 跳过读条 跳過讀條 传送加速 傳送加速 instant teleport teleport cast cast time aetheryte sprint knockback speed"),
         new(Page.Settings,Pane.Entrance,"探索设置","Run settings","自动前往深宫（入口） 自動前往深宮（入口） 自动前往迷宫入口 自動前往迷宮入口 出行方式 常规移动 常規移動 快速传送 快速傳送 智能潜水 智能潛水 飞行导航 飛行導航 不可用 回退 台服 travel mode normal travel quick travel smart dive fly flying unavailable fallback 自动步行 步行 寻路 导航 Navex vnavmesh walk navigation 传送 传送费用 水晶 乙太之光 傳送 集合 组队 入口 NPC teleport tp travel party gather entrance aetheryte"),
         new(Page.Settings,Pane.Appearance,"界面主题","Theme","随机 固定主题 永夜荒原 荒野烛火 荒野燭火 落星矿井 方块遗迹 Evernight Wilds 切换语言 简体中文 繁体中文 英语 英文 語言 語系 介面 language english"),
-        new(Page.Settings,Pane.Desktop,"悬浮窗","Overlays","桌面悬浮窗 桌面懸浮窗 游戏内悬浮图标 遊戲內懸浮圖示 插件图标 快捷入口 后台 窗口 透明 穿透 置顶 迷你状态条 mini desktop overlay launcher icon background"),
+        new(Page.Settings,Pane.Desktop,"悬浮窗","Overlays","桌面悬浮窗 桌面懸浮窗 游戏内悬浮图标 图标大小 缩放 圖示大小 icon size scale 遊戲內懸浮圖示 插件图标 快捷入口 后台 窗口 透明 穿透 置顶 迷你状态条 mini desktop overlay launcher icon background"),
         new(Page.Settings,Pane.Privacy,"后台暂停画面渲染","Pause background rendering","后台屏蔽 禁止渲染 后台禁止渲染游戏画面 挂后台 节约资源 背景 顯示 算繪 GPU background display render"),
         new(Page.Settings,Pane.Privacy,"截图模式","Screenshot mode","截图显示 截圖顯示 截图隐私 截圖隱私 截图 截圖 姓名板 玩家ID 玩家姓名 隐藏名字 隱藏名字 隐藏玩家姓名 隱藏玩家姓名 隐藏聊天框 隱藏聊天框 hide chat 热键 熱鍵 快捷键 快捷鍵 截屏 隐私 隱私 稱號 称号 部队简称 screenshot nameplate privacy hotkey hide player names"),
         new(Page.Assist,Pane.Height,"高度偏移","Height offset","自动偏移 灵活动态偏移 遁地 热键 快捷键 y axis hotkey"),
@@ -45,7 +45,7 @@ internal partial class FsdEngine
         new(Page.Settings,Pane.Notices,"消息提醒","Notifications","声音 提示音 闪烁 提醒测试 sound"),
         new(Page.Settings,Pane.Remote,"远程消息提醒","Remote notifications","微信 推送 密钥 discord webhook PushPlus Server酱 指定楼层 重生 测试消息 通知 push"),
         new(Page.Help,Pane.About,"深宫引路人","Deep Dungeon Helper","说明 反馈 社区 Discord"),
-        new(Page.Help,Pane.About,"特别鸣谢","Special thanks","赞助 支持者 太阳 月亮 星星 transparent-duck supporters"),
+        new(Page.Help,Pane.About,"特别鸣谢","Special thanks","Shinyu Rin chiy 狐狸 赞助 支持者 太阳 月亮 星星 transparent-duck supporters"),
         new(Page.Help,Pane.Audit,"探索配套","Companion plugins","自动输出 导航 Navex vnavmesh Palantir ACR AEAssist4 RSR"),
         new(Page.Help,Pane.Issues,"常见问题","Troubleshooting","不打怪 不出手 不进本 卡住 等待队友 选不到 视野 入口没反应 没生效 stuck npc not attacking"),
         new(Page.Help,Pane.Logs,"反馈与日志","Feedback and logs","导出日志 zip 异常 日志 历史 log export report"),

@@ -25,6 +25,7 @@ internal static class SupporterList
         new(SupporterTier.Sun, "transparent-duck"),
         new(SupporterTier.Moon, "狐狸"),
         new(SupporterTier.Moon, "Rin"),
+        new(SupporterTier.Moon, "Shinyu"),
         new(SupporterTier.Star, "chiy")
     ];
 

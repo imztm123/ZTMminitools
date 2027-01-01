@@ -12,6 +12,7 @@ internal sealed class BossCastWindows
 {
     internal sealed record Frame(EncounterPlanningSnapshot Snapshot,int Generation,uint Action,ulong Target,
         DateTime End,float PlayerCast,Vector2[] Allies,Vector2[] Twisters,bool Resolved);
+    internal bool CheckStationaryLanding { get; set; }
     internal Frame? Current { get; private set; }
     private int _generation;
     private ulong _received;

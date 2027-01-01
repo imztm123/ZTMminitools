@@ -294,4 +294,51 @@ public sealed class DungeonUpdateTests
         tracker.Sample(3,92,6,0,0,0);
         Assert.Equal("~06:27",tracker.Sample(3,92,6,0,0,213000).Respawn);
     }
+
+    [Fact]
+    public void Temporary_pilgrim_guard_is_knockback_only_and_never_persisted()
+    {
+        var state=new DeepDungeonStateSnapshot(true,true,true,4,90,DeepDungeonFloorKind.Boss,false,1);
+        Assert.True(BossKiteSpeedPauseBridge.PilgrimGuard(state,true,true));
+        Assert.False(BossKiteSpeedPauseBridge.PilgrimGuard(state,true,false));
+        Assert.False(BossKiteSpeedPauseBridge.PilgrimGuard(state,false,true));
+        foreach(var bad in new[]{state with {DungeonId=3},state with {Floor=89},state with {Floor=99},
+            state with {IsTransitioning=true},state with {IsInDuty=false},state with {IsValid=false},
+            state with {FloorKind=DeepDungeonFloorKind.Mob}})
+            Assert.False(BossKiteSpeedPauseBridge.PilgrimGuard(bad,true,true));
+        foreach(bool separate in new[]{true,false})
+        {
+            var s=new FsdSettings{SeparateMovement=separate};
+            s.SelectMovementScope(4,false,true);
+            Assert.True(s.UseAntiKnockback());
+            Assert.False(s.UseForceMovement());
+            Assert.False(s.ActiveMovement().AntiKnockback);
+            var saved=JsonSerializer.Serialize(s);
+            Assert.DoesNotContain("PilgrimKnockbackGuard",saved);
+            Assert.False(JsonSerializer.Deserialize<FsdSettings>(saved)!.UseAntiKnockback());
+            s.SelectMovementScope(4,false);
+            Assert.False(s.UseAntiKnockback());
+            s.ActiveMovement().AntiKnockback=true;
+            s.SelectMovementScope(4,false,true);
+            s.SelectMovementScope(4,false);
+            Assert.True(s.UseAntiKnockback());
+        }
+    }
+
+    [Theory,InlineData(14f),InlineData(26f),InlineData(48f)]
+    public void Floating_icon_defaults_bounds_and_drag_area(float em)
+    {
+        var old=JsonSerializer.Deserialize<FsdSettings>("{}")!;
+        Assert.Equal(MathF.Round(Math.Clamp(em*2.45f,32,62)),LauncherGesture.Edge(em,old.LauncherScalePercent));
+        foreach(int x in new[]{-1,60,80,100,125,200,500})
+        {
+            old.LauncherScalePercent=x;
+            var config=JsonSerializer.Deserialize<FsdSettings>(JsonSerializer.Serialize(old))!;
+            Assert.Equal(Math.Clamp(x,60,200),config.LauncherScalePercent);
+            var space=new Vector2(600,340)-new Vector2(8+LauncherGesture.Edge(em,config.LauncherScalePercent));
+            var point=LauncherGesture.Restore(Vector2.One,new Vector2(4),space,em);
+            Assert.Equal(Vector2.One,LauncherGesture.Normalize(point,new Vector2(4),space));
+        }
+    }
+
 }

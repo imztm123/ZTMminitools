@@ -1,8 +1,15 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.10 · Dalamud API 15 · English game client**
+**Global build 1.0.6.1 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.6.1
+
+- Fixed extended target clearing on Pilgrim’s Traverse F99 when one boss reaches 1 HP and the player needs the other color. Existing spike, movement lock and Drain Aether checks stay in effect. PT F90 now enables knockback protection during combat and restores the previous setting afterward.
+- Party Climb and Party Summit Rush now offer Set count and Unlimited. All players must match modes and limits before starting. Only a verified new save may be reset after the entire party has received its rewards and another climb is due. The last save is kept.
+- When resuming solo or with the original party, the default is one climb. The resumed climb counts as the first. The original save stays intact. Further climbs require a free slot for each player. A single-set takeover still stops after that set.
+- Resize the in-game icon from 60% to 200% under Settings → Overlays. Reset its size or position separately. Targeted hoard members can see the leader’s stop condition. Added Shinyu to the Moon tier of Special thanks.
 
 ## Changes in 1.0.5.10
 
@@ -188,7 +195,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.10-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.6.1-global.zip).
 
 ## Install
 

@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip",
-        "LastUpdate": "1798808121",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip",
+        "LastUpdate": "1798817134",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.5.9",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip",
-        "Changelog": "单人和固定队可在探索中点「临时手动接管」暂停本机操作，同一组内点「继续自动探索」恢复。游戏计时继续。本组出本后暂停和停止探索仍各自独立。 四宫组队登顶和组队快速登顶支持远程物理、远程魔法与治疗。停止后由原队全员选「原队接手登顶」。副本内从当前层接手，副本外默认匹配共同可用的最高层段。同层双档需本人指定。接手只跑一次，不新建、不删档。 队友倒地时优先救援。按需清怪点亮再生装置，轮值一人清理周围威胁后回到地面交互。救援 90 秒无进展时等待人工处理，按异常提醒设置通知。全员复活并稳定 3 秒后自动继续，可选「保持手动」。 优化探索页起点选择与迷你状态条。后台暂停画面渲染默认关闭，已有明确设置保留。补充退本占用诊断，保留原有超时和重试时序。",
+        "AssemblyVersion": "1.0.5.10",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip",
+        "Changelog": "修复妖宫 99 层一侧锁血后换色过晚，持续停手并取消手选目标的问题。沿用原有棘刺、禁动和以太吸取避让。妖宫 90 层战斗中临时开启防击退，脱战后恢复原设置。 四宫组队登顶、组队快速登顶可选「指定次数」或「无限循环」。队长和队员在出发前选相同模式与次数。全员核验本轮奖励后，仅在还有下一轮时重置各自的本轮新档，固定次数的末轮保档。 单人或原队接手登顶默认一次，可在接手窗口单独设总轮数。接手计入第 1 轮，原档始终保留。后续从普通入口或速刷最高入口用空槽新建，任一人无空槽就停止。紧急接手仍只打本组。 「设置 → 悬浮窗」新增游戏内图标大小调节，范围 60%–200%。可分别重置位置和恢复大小。定向挖宝队员可查看队长同步的停止条件。特别鸣谢新增月亮档 Shinyu。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

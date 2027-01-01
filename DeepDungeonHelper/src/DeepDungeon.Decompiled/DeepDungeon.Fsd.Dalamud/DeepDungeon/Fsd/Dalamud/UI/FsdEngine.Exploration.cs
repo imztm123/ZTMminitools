@@ -98,10 +98,10 @@ internal partial class FsdEngine
 			}
 			if (summit)
             {
-                WrapColor(MutedText,L10n.Text("固定队 2–4 人，支持远程物理、远程魔法和治疗。全员选同一模式，职责与游戏队长一致。",
-                    "2–4 players. Ranged jobs and healers only. Match the mode and in-game leader."));
-                WrapColor(MutedText,L10n.Text("队长负责开箱和共享道具，全员清怪。登顶后保留存档。",
-                    "Everyone fights. The leader opens coffers and uses shared items. Saves are kept."));
+                WrapColor(MutedText,L10n.Text("固定队支持2–4人，可选远敏、法系和治疗。",
+                    "2–4 ranged players or healers. Match the mode and in-game leader."));
+                WrapColor(MutedText,L10n.Text("全员模式一致，队长负责开箱和共享道具。",
+                    "Everyone fights. The leader handles coffers and shared items."));
             }
             else
             {
@@ -302,27 +302,68 @@ internal partial class FsdEngine
 		ImGui.EndDisabled();
 	}
 
-	private void DrawCycleOptions(FarmingPreferences preferences)
-	{
-		Section(L10n.Text("循环探索", "Repeat"));
-		RunHost? ddHost = _ddHost;
-		bool v = ((ddHost != null && ddHost.FsdActive) ? _ddHost.Infinite : preferences.Infinite);
-		RunHost? ddHost2 = _ddHost;
-		int data = ((ddHost2 != null && ddHost2.FsdActive) ? _ddHost.TargetLoops : preferences.Cycles);
-		bool flag = ImGui.Checkbox(L10n.Text("无限循环##fsf_inf", "Unlimited##fsf_inf"), ref v);
-		if (ImGui.GetContentRegionAvail().X >= 26 * Em) ImGui.SameLine(ImGui.GetCursorPosX()+Math.Max(10*Em,ImGui.GetItemRectSize().X+Em));
-		ImGui.BeginDisabled(v);
-		ImGui.SetNextItemWidth(Em * 10f);
-		bool num = flag | ImGui.InputInt(L10n.Text("循环次数##fsf_loops", "Loops##fsf_loops"), ref data);
-		ImGui.EndDisabled();
-		if (num)
-		{
-			data = (preferences.Cycles = Math.Max(1, data));
-			preferences.Infinite = v;
-			_configuration.Save();
-			_ddHost?.SetCycleTargets(data, v);
-		}
-	}
+    private static string PartyRepeatHint(FarmingPreferences preferences) =>
+        preferences.Infinite || preferences.Cycles>1
+            ? L10n.Text("全员次数须一致。全队领奖后才重开。\n仅重置本轮新档，末轮保档。",
+                "Match limits. After everyone claims the reward, reset only the new save for another climb. Keep the last save.")
+            : L10n.Text("全员次数须一致，每人留一个空槽。登顶后保档。","Match limits and leave one free slot each. One climb, then keep the save.");
+
+    // One row in a wide panel, two on narrow screens. Keep the last count
+    // when switching back from Unlimited. A takeover has its own local copy.
+    private static bool DrawRepeatLimit(string id,ref int count,ref bool unlimited)
+    {
+        ImGui.PushID(id);
+        try
+        {
+            float gap=ImGui.GetStyle().ItemSpacing.X;
+            float width=ImGui.GetContentRegionAvail().X;
+            string finite=L10n.Text("指定次数","Set count");
+            string forever=L10n.Text("无限循环","Unlimited");
+            float button=MathF.Max(TextW(finite),TextW(forever))+Em*1.65f;
+            float input=8.5f*Em;
+            bool stack=width<2*button+2*gap+input;
+            float w=MathF.Max(1,(width-(stack ? gap : input+2*gap))*.5f);
+            bool left=Bevel("##limited",finite,w,!unlimited,true);
+            ImGui.SameLine();
+            bool right=Bevel("##forever",forever,w,unlimited,true);
+            bool changed=left && unlimited || right && !unlimited;
+            if(changed) unlimited=right;
+            if (!stack) ImGui.SameLine();
+            float top=ImGui.GetCursorPosY();
+            if (!stack) ImGui.SetCursorPosY(top+MathF.Max(0,(Em*1.85f-ImGui.GetFrameHeight())*.5f));
+            if (unlimited)
+            {
+                ImGui.TextColored(SuccessText,L10n.Text("不限轮数","No limit"));
+            }
+            else
+            {
+                ImGui.SetNextItemWidth(stack?width:input);
+                if (ImGui.InputInt("##cycles",ref count,1,10))
+                {
+                    count=Math.Max(1,count);
+                    changed=true;
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(L10n.Text("包含本轮。点击数字直接输入，或用减号、加号调整。",
+                        "Includes this run. Enter a number or use the minus and plus buttons."));
+            }
+            return changed;
+        }
+        finally { ImGui.PopID(); }
+    }
+
+    private void DrawCycleOptions(FarmingPreferences preferences)
+    {
+        Section(L10n.Text("循环探索","Repeat"));
+        var live=_ddHost is {FsdActive:true} ? _ddHost : null;
+        bool unlimited=live?.Infinite ?? preferences.Infinite;
+        int count=live?.TargetLoops ?? preferences.Cycles;
+        if (!DrawRepeatLimit("runRepeat",ref count,ref unlimited)) return;
+        preferences.Cycles=Math.Max(1,count);
+        preferences.Infinite=unlimited;
+        _configuration.Save();
+        _ddHost?.SetCycleTargets(preferences.Cycles,unlimited);
+    }
 
 	private void DrawExplore(bool running, bool inDungeon, ILiveFloorMaps live)
 	{
@@ -366,9 +407,29 @@ internal partial class FsdEngine
             DrawHoardStop(_configuration.Farming);
             ImGui.EndDisabled();
         }
-        else if ((!_configuration.Farming.TeamEnabled || farmingMode != FarmingMode.DeepProgression)
-			&& _ddHost?.ActiveFarming?.Session.Plan.IsSavedClimb != true && _checkpoint?.Plan.IsSavedClimb != true)
-			DrawCycleOptions(preferences);
+        else if (!GuidedRun.Emergency(f) || _ddHost?.ActiveFarming?.Session.Plan.IsSavedClimb==true || _checkpoint?.Plan.IsSavedClimb==true)
+        {
+            var livePlan=_ddHost?.ActiveFarming?.Session.Plan ?? _checkpoint?.Plan;
+            bool locked=livePlan!=null && (livePlan.IsSavedClimb || livePlan.ClimbSeries ||
+                livePlan.IsTeam && livePlan.Mode==FarmingMode.DeepProgression);
+            if (locked)
+            {
+                Section(L10n.Text("循环探索","Repeat"));
+                int completed=_ddHost?.FsdActive==true?_ddHost.CompletedLoops:_checkpoint?.CompletedCycles??0;
+                string limit=livePlan!.Infinite ? L10n.Text("无限循环","Unlimited") :
+                    L10n.Text($"共 {livePlan.TargetCycles} 轮",$"{livePlan.TargetCycles} total");
+                WrapColor(SuccessText,L10n.Text($"{limit} · 已完成 {completed} 轮 · 本次计划已锁定",
+                    $"{limit} · {completed} complete · Plan locked"));
+                if(livePlan.IsSavedClimb)
+                    WrapColor(MutedText,L10n.Text("本轮保留原档。","This save will be kept."));
+            }
+            else
+            {
+                DrawCycleOptions(preferences);
+                if(f.TeamEnabled && farmingMode==FarmingMode.DeepProgression)
+                    WrapColor(MutedText,PartyRepeatHint(preferences));
+            }
+        }
 		ImGui.EndDisabled();
 
             if(!busy && !resumeLocked)
@@ -640,7 +701,8 @@ internal partial class FsdEngine
 				if (!inDungeon && !ProgressionPauseLocked && !string.IsNullOrEmpty(_ddHost.CurrentStatus))
 					ImGui.TextWrapped(_ddHost.CurrentStatus);
 			}
-			else
+			else if (_ddHost.ActiveFarming?.Session.Plan is not { Mode:FarmingMode.DeepProgression, IsTeam:true }
+                and not { ClimbSeries:true })
 			{
 				ImU8String text = new ImU8String(6, 2);
 				text.AppendLiteral(L10n.Text("完成循环：", "Loops "));

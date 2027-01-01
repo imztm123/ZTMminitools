@@ -97,7 +97,13 @@ internal partial class FsdEngine
 
     private void DrawHoardStop(FarmingSettings farming)
     {
-        if (farming.TeamEnabled && farming.TreasureRole==FixedPartyRole.Member) return;
+        if (farming.TeamEnabled && farming.TreasureRole==FixedPartyRole.Member)
+        {
+            Section(L10n.Text("循环探索","Repeat"));
+            WrapColor(MutedText,L10n.Text("自动同步队长的指定轮数、无限循环或实收数量。就绪后显示本次计划。",
+                "Follows the leader's route count, unlimited runs or sack target. Shown after the ready check."));
+            return;
+        }
         Section(L10n.Text("循环探索","Repeat"));
         int stop=farming.TargetHoardStop;
         DrawField(L10n.Text("停止条件","Stop after"),GuideIcons.Status);
@@ -124,11 +130,16 @@ internal partial class FsdEngine
 
     private static void DrawTargetProgress(FarmingSession active)
     {
-        if(!active.PlanConfirmed || active.Plan.TargetBand is not { } b || active.Plan.Target is not { } goal) return;
+        if(!active.PlanConfirmed || active.Plan.TargetBand is not { } b || active.Plan.Target is not { } goal)
+        {
+            WrapColor(MutedText,L10n.Text("定向挖宝 · 等待队长同步循环计划","Target hoard · Waiting for the leader's repeat plan"));
+            return;
+        }
         int floor=active.NextFloor;
         string stage=b.Collects(floor)?L10n.Text("挖宝","Hunt"):L10n.Text("速刷","Rush");
         string amount=goal.Quantity>0 ? $"{active.SacksReceived}/{goal.Quantity}" : active.SacksReceived.ToString();
         string rounds=goal.Rounds>0 ? $"{active.DirectedRounds}/{goal.Rounds}" : active.DirectedRounds.ToString();
+        if(goal.Rounds==0 && goal.Quantity==0) rounds+=" · "+L10n.Text("无限循环","Unlimited");
         WrapColor(SuccessText,L10n.Text($"{b.Zh} · {floor}–{floor+9} 层{stage} · 实收 {amount} · 已完成 {rounds} 轮",
             $"{b.En} · {stage} F{floor}–{floor+9} · Received {amount} · Routes {rounds}"));
     }

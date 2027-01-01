@@ -107,6 +107,28 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 		return new FarmingSession(plan, slot) { ResumeCharacter = character, _attachCurrentSet = inDuty };
 	}
 
+    internal bool SetSavedRepeat(int count,bool unlimited)
+    {
+        if (!Plan.ValidSavedClimb() || Plan.ClimbSeries || count<1 || ConfirmResume!=null) return false;
+        var p=Plan with { ClimbSeries=unlimited || count>1, TargetCycles=count, Infinite=unlimited };
+        if (!p.ValidSavedClimb()) return false;
+        Plan=p;
+        return true;
+    }
+
+    // No transfer of a borrowed slot, source binding, resume callback or deletion receipt.
+    internal FarmingSession? NextClimb(int completed,bool credited,(ulong Actor,uint Job) current)
+    {
+        if (!Plan.ValidSeries() || !Plan.AnotherClimb || completed!=Plan.ClimbsDone+1 ||
+            !credited || Owner==default || Owner!=current || current.Actor==0 || current.Job==0 ||
+            (Plan.IsSavedClimb ? !Plan.ValidSavedClimb() || current.Actor!=ResumeCharacter : OwnedSlot!=-1))
+            return null;
+        var next=Plan with { SaveUse=SaveUse.Create,StartFloor=Plan.SummitRush ? FarmingPlan.SummitEntry(Plan.DungeonId):1,
+            PreservedClimbSlot=Plan.IsSavedClimb ? OwnedSlot : Plan.PreservedClimbSlot,
+            ClimbsDone=completed,BandedEnabled=BandedEnabled,OpenGold=OpenGold,OpenSilver=OpenSilver,OpenBronze=OpenBronze };
+        return next.ValidSeries() ? new FarmingSession(next){ Owner=current } : null;
+    }
+
 	internal FarmingEntryDecision DecideEntry(in FarmingEntryFacts facts, uint dungeon)
 	{
 		if (!Plan.IsSavedClimb)
@@ -153,7 +175,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public bool TrySetTargets(in FarmingTargets targets)
 	{
-		if (Plan.Target!=null || Plan.IsTeam || targets != FarmingTargetPolicy.Constrain(Plan.Mode, targets, Plan.AllowPalaceSilver))
+		if (Plan.Target!=null || Plan.IsTeam || Plan.ClimbSeries || targets != FarmingTargetPolicy.Constrain(Plan.Mode, targets, Plan.AllowPalaceSilver))
 		{
 			return false;
 		}
@@ -173,7 +195,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 
 	public bool BindCreatedSave(int slot)
 	{
-		if (Plan.IsSavedClimb) return false;
+		if (Plan.IsSavedClimb || slot==Plan.PreservedClimbSlot) return false;
 		OwnedSlot = slot;
 		return slot >= 0;
 	}

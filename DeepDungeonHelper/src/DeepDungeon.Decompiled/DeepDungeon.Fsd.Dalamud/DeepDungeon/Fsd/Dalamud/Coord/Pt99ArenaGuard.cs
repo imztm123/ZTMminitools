@@ -9,7 +9,7 @@ using MasterPlayer.MechanicRuntime;
 namespace DeepDungeon.Fsd.Dalamud.Coord;
 
 // Only the session thread mutates this tracker. Each planner sees immutable geometry.
-internal sealed class Pt99ArenaGuard
+internal sealed partial class Pt99ArenaGuard
 {
     // Half extents 20 x 15. Keep the outermost light/dark pools usable.
     private static readonly Vector2 Limit = new(19, 14);
@@ -94,7 +94,7 @@ internal sealed class Pt99ArenaGuard
     private static Vector2 Spike(int i) => new(7 * MathF.Sin(i * MathF.PI / 6), -7 * MathF.Cos(i * MathF.PI / 6));
     private static Vector2 Offset(SDCircle c, EncounterPlanningSnapshot s) => new Vector2(c.Center.X, c.Center.Z) - Center(s);
 
-    internal EncounterPlanningSnapshot Protect(EncounterPlanningSnapshot s)
+    internal EncounterPlanningSnapshot Protect(EncounterPlanningSnapshot s, ShapeDistance? finishPool = null)
     {
         if (!Active(s)) { Reset(); return s; }
         if (_encounter != s.EncounterId) Reset();
@@ -116,8 +116,10 @@ internal sealed class Pt99ArenaGuard
                 if (Vector2.DistanceSquared(offset, Spike(i)) < 0.1f) _casts |= 1 << i;
         }
         int pending = _casts & ~_pillars;
-        if (_bounds == null || _bounds.Pending != pending || _bounds.Pillars != _pillars || _bounds.Blast != blast)
-            _bounds = new Bounds(pending, _pillars, blast);
+        if (pending != 0 || _pillars != 0 || blast || !QuietFinish(s,finishPool)) finishPool=null;
+        if (_bounds == null || _bounds.Pending != pending || _bounds.Pillars != _pillars || _bounds.Blast != blast ||
+            !ReferenceEquals(_bounds.FinishPool,finishPool))
+            _bounds = new Bounds(pending, _pillars, blast, finishPool, Center(s));
         return s with { Arena = _bounds };
     }
 
@@ -128,8 +130,12 @@ internal sealed class Pt99ArenaGuard
         private readonly ArenaBoundsCustom _outline;
         internal readonly (Vector2 Point, float Radius, int Index)[] Holes;
 
-        internal Bounds(int pending, int pillars, bool blast) : base(Limit.X, 0.5f)
+        internal readonly ShapeDistance? FinishPool;
+        internal readonly Vector2[] FinishGoals;
+        internal Bounds(int pending, int pillars, bool blast, ShapeDistance? pool, Vector2 center) : base(Limit.X, 0.5f)
         {
+            FinishPool=pool;
+            FinishGoals=pool==null ? [] : SamplePool(pool,center);
             Pending = pending;
             Pillars = pillars;
             Blast = blast;

@@ -28,6 +28,21 @@ internal sealed class Pt90MeteorRoute
         _old=null; Landing=null; _encounter=0; _push=default; Checked=0;
     }
 
+    // An installed guard is not proof of immunity. Keep the native landing
+    // simulation and also reject a late circle/beam on the pre-push tile.
+    internal static bool SafeWithoutPush(EncounterPlanningSnapshot s,Vector2 stop,DateTime now,
+        double impact,double horizon)
+    {
+        foreach (var h in s.Hazards)
+        {
+            if (h.Kind!=EncounterHazardKind.Impact) continue;
+            double t=(h.Activation-now).TotalSeconds;
+            if (t<impact || t>horizon) continue;
+            if (!(h.Shape.Distance(new WPos(stop.X,stop.Y))>=EncounterHintPlanner.HintMargin)) return false;
+        }
+        return true;
+    }
+
     private readonly struct Trial
     {
         internal readonly EncounterRouteRequest Request;
@@ -37,10 +52,12 @@ internal sealed class Pt90MeteorRoute
         private readonly Vector2 _axis;
         private readonly INavigationGrid? _grid;
         private readonly float _speed,_initial;
+        private readonly bool _checkStationary;
 
         internal Trial(EncounterPlanningSnapshot s,NavigationObservation o,ulong player,float speed,
-            INavigationGrid? grid,double delay,ArenaBoundsSquare square)
+            INavigationGrid? grid,double delay,ArenaBoundsSquare square,bool checkStationary)
         {
+            _checkStationary=checkStationary;
             var k=s.Knockbacks[0];
             var dir=k.Source.Direction.ToDirection();
             var axis=square.Rotation.ToDirection();
@@ -112,6 +129,7 @@ internal sealed class Pt90MeteorRoute
                 from=point.Position;
             }
             if (n<2 || Edge(from+Direction)<.08f || !Clear(from,from+Direction)) return false;
+            if (_checkStationary && !SafeWithoutPush(Request.Snapshot,from,Request.Now,Impact,Horizon)) return false;
             p[n++]=new(from,Horizon);
             evaluated++;
             return EncounterCandidateValidator.Evaluate(Request,p[..n],Horizon) is
@@ -165,6 +183,7 @@ internal sealed class Pt90MeteorRoute
             }
             // Also check just before the impact if a new wave coincides
             // with the change from walking to waiting.
+            if (_checkStationary && !SafeWithoutPush(s,end,Request.Now,Impact,Horizon)) return false;
             if (!Clear(end,landing)) return false;
             foreach (var h in s.Hazards)
             {
@@ -204,7 +223,7 @@ internal sealed class Pt90MeteorRoute
 
     internal NavigationCommand? Select(BossCastWindows.Frame f,NavigationObservation o,ulong player,
         float speed,INavigationGrid? grid,NavigationCommand? planned,EncounterRoute? route,int index,
-        double delay=.10)
+        double delay=.10,bool checkStationary=false)
     {
         Checked=0;
         Landing=null;
@@ -227,7 +246,7 @@ internal sealed class Pt90MeteorRoute
             _generation=f.Generation; _encounter=s.EncounterId;
         }
         _push=k.Source.Activation;
-        var trial=new Trial(s,o,player,speed,grid,delay,square);
+        var trial=new Trial(s,o,player,speed,grid,delay,square,checkStationary);
         int checkedCount=0;
         if (!float.IsFinite(trial.Direction.LengthSquared())) return Skip("direction");
 

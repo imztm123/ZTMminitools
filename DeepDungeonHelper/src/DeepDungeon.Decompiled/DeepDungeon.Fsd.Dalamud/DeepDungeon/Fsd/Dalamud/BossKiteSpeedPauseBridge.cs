@@ -14,6 +14,10 @@ internal static class BossKiteSpeedPauseBridge
         combat && alive && state is { IsValid: true, IsInDeepDungeonTerritory: true, IsInDuty: true,
             IsTransitioning: false, DungeonId: 3, Floor: 80, FloorKind: DeepDungeonFloorKind.Boss };
 
+    internal static bool PilgrimGuard(in DeepDungeonStateSnapshot state,bool combat,bool alive) =>
+        combat && alive && state is { IsValid:true, IsInDeepDungeonTerritory:true, IsInDuty:true,
+            IsTransitioning:false, DungeonId:4, Floor:90, FloorKind:DeepDungeonFloorKind.Boss };
+
     internal static bool SuppressOrbitSpeed(in DeepDungeonStateSnapshot state, bool inCombat, bool orbitSelected) =>
         orbitSelected && inCombat && state is { IsValid: true, IsInDeepDungeonTerritory: true, IsInDuty: true,
             IsTransitioning: false, FloorKind: DeepDungeonFloorKind.Boss };

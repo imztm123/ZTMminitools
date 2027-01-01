@@ -15,6 +15,10 @@ internal sealed class LauncherGesture
     internal bool Dragging {get;private set;}
     internal Vector2 Position {get;private set;}
 
+    internal static float Edge(float em,int percent) =>
+        MathF.Round(Math.Clamp(2.45f*em,32,62)*Math.Clamp(percent,
+            FsdSettings.MinLauncherScale,FsdSettings.MaxLauncherScale)/100f);
+
     internal static Vector2 Restore(Vector2 stored,Vector2 min,Vector2 extent,float em)
     {
         bool valid=stored.X is >=0 and <=1 && stored.Y is >=0 and <=1;
@@ -69,7 +73,7 @@ internal partial class FsdEngine
     {
         var vp=ImGui.GetMainViewport();
         float em=ImGui.GetFontSize();
-        float edge=MathF.Round(Math.Clamp(2.45f*em,32,62));
+        float edge=LauncherGesture.Edge(em,_configuration.LauncherScalePercent);
         Vector2 size=new(edge), pad=new(4);
         var min=vp.WorkPos+pad;
         var extent=vp.WorkSize-size-2*pad;
@@ -144,7 +148,7 @@ internal partial class FsdEngine
             }
             catch { _launcherTexture=null;_launcherRetry=Environment.TickCount64+10000; }
         }
-        const string label="DDH";
+        var label=ImGui.CalcTextSize("DDH").X<=size.X-2 ? "DDH" : "D";
         draw.AddRectFilled(at,at+size,hover?0xffbd5523u:0xe8923212u,5);
         draw.AddText(Vector2.Round(at+(size-ImGui.CalcTextSize(label))*.5f),0xffffffffu,label);
     }

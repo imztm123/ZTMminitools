@@ -30,7 +30,8 @@ internal sealed class CreatedSaveProof
     internal bool PermitSummit(FarmingSession session,bool confirmed)
     {
         if (!Directed || !confirmed || Consumed || !_entered || _entry!=session.Plan.TerminalEntryFloor ||
-            session.Plan.TargetBand?.Last!=session.Plan.MaxFloor || Get(session)!=this) return false;
+            !(session.Plan.TargetBand?.Last==session.Plan.MaxFloor ||
+              session.Plan is { FreshSeries:true,AnotherClimb:true } && session.Plan.ValidSeries()) || Get(session)!=this) return false;
         return _summitVerified=true;
     }
 

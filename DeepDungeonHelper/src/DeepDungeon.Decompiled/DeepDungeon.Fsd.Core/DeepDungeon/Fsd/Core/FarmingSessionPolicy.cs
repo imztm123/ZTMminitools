@@ -51,6 +51,9 @@ public static class FarmingSessionPolicy
 		if (result.InactivityExpelled)
 			return new(false, result.EntryFloor, false, false, "因长时间无操作被系统强制退出，已停止探索并保留存档。");
 		if (plan.Target!=null) return TargetHoard.Decide(plan,in result);
+        if (plan.ClimbSeries && (!plan.ValidSeries() || result.Aborted || result.DutyFailed ||
+            !result.DutyCompleted || result.EntryFloor<plan.StartFloor))
+            return new(false,result.EntryFloor,false,false,"连续登顶未正常通关，已停止并保留存档。");
 		if (plan.IsSavedClimb && (!plan.ValidSavedClimb() || !result.DutyCompleted || result.DutyFailed || result.Aborted || result.EntryFloor < plan.StartFloor))
 		{
 			return new(false, result.EntryFloor, false, false, "接手登顶未正常通关，已停止并保留原存档。");
@@ -104,7 +107,7 @@ public static class FarmingSessionPolicy
 			{
 				return new FarmingSessionDecision(CountCycle: false, result.EntryFloor + 10, DeleteOwnedSave: false, RecoverFailure: false, string.Empty);
 			}
-			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: !plan.IsTeam && !plan.IsSavedClimb, RecoverFailure: false, string.Empty);
+			return new FarmingSessionDecision(CountCycle: true, plan.StartFloor, DeleteOwnedSave: plan.ClimbSeries ? plan.FreshSeries && plan.AnotherClimb : !plan.IsTeam && !plan.IsSavedClimb, RecoverFailure: false, string.Empty);
 		}
 		if (plan.Mode == FarmingMode.SpeedLeveling)
 		{

@@ -11,6 +11,7 @@ using Dalamud.Game.DutyState;
 using Dalamud.Plugin.Services;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using DeepDungeon.Fsd.Dalamud.Runtime.Scenarios;
@@ -554,6 +555,22 @@ public sealed class RunHost : IDisposable
 					if (_attachedScenario.CountsAsCycle)
 					{
 						_multiLoopDriver.IncrementLoop();
+                        if (_attachedScenario is FarmingScenario { Session.Plan.ClimbSeries:true } series)
+                        {
+                            var fresh=series.Session.NextClimb(_multiLoopDriver.CompletedLoops,
+                                _context.TerminalRewardVerified, CreatedSaveProof.Current());
+                            if (fresh==null)
+                            {
+                                _lastStatus=_context.StatusLine=L10n.Text("无法核对新一轮登顶条件，已停止并保留存档。",
+                                    "Cannot verify the next climb. Stopped with saves kept.");
+                                _lastStatusIsError=_context.StatusIsError=true;
+                                StopFsd("climb-next-rejected",null,"UpdateFsdMode");
+                                return;
+                            }
+                            _context.RecordDiagnostic?.Invoke("climb-fresh-round",new {
+                                fresh.Plan.ClimbsDone, fresh.Plan.StartFloor, borrowed=series.Session.Plan.IsSavedClimb });
+                            _scenarioFactory=()=>new FarmingScenario(fresh);
+                        }
 					}
 					IPluginLog log = Service.Log;
 					DefaultInterpolatedStringHandler defaultInterpolatedStringHandler = new DefaultInterpolatedStringHandler(38, 2);
@@ -851,7 +868,8 @@ public sealed class RunHost : IDisposable
 
 	public void SetCycleTargets(int cycles, bool infinite)
 	{
-		if (ActiveFarming?.Session.Plan.IsSavedClimb == true || ActiveFarming?.Directed==true) return;
+		if (ActiveFarming?.Session.Plan is { IsSavedClimb:true } or { ClimbSeries:true } or
+            { IsTeam:true, Mode:FarmingMode.DeepProgression } || ActiveFarming?.Directed==true) return;
 		_multiLoopDriver?.SetTargets(cycles, infinite);
 	}
 

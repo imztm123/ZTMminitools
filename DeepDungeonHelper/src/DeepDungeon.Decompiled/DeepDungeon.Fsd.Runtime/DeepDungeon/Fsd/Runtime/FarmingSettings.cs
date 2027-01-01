@@ -103,6 +103,7 @@ public sealed class FarmingSettings
 		FarmingMode.HoardDiscovery => "HoardDiscovery:Prepared",
 		FarmingMode.SpeedLeveling => "SpeedLeveling:Create",
 		_ when TeamEnabled && IsRush(farmingMode) => "PartySummitRush:Create",
+        _ when TeamEnabled && farmingMode==FarmingMode.DeepProgression => "PartyClimb:Create",
 		_ when IsRush(farmingMode) && DungeonId == 1 => "SummitRush:Palace",
 		_ when IsRush(farmingMode) => "SummitRush:Create",
 		_ when AllowPalaceSilver(farmingMode) => "DeepProgression:Palace",
@@ -137,8 +138,8 @@ public sealed class FarmingSettings
 					FarmingMode.Aetherpool => true, 
 					_ => legacy.NecromancerAutoOpenBronzeChest, 
 				},
-				Cycles = prior?.Cycles ?? legacy.NecromancerFsdLoopCount,
-				Infinite = prior?.Infinite ?? legacy.NecromancerFsdLoopInfinite
+				Cycles = TeamEnabled && farmingMode==FarmingMode.DeepProgression ? 1 : prior?.Cycles ?? legacy.NecromancerFsdLoopCount,
+				Infinite = TeamEnabled && farmingMode==FarmingMode.DeepProgression ? false : prior?.Infinite ?? legacy.NecromancerFsdLoopInfinite
 			};
 			Preferences.Add(key, value);
 		}

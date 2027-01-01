@@ -326,4 +326,32 @@ public sealed class Pt90MeteorRouteTests
         Assert.InRange(p.Checked,13,BossSearchBudget.Primary);
     }
 
+
+    [Fact]
+    public void Guarded_landing_must_also_be_safe_without_displacement()
+    {
+        var p=new Vector2(-310,-310);
+        var wave=new EncounterHazard(new SDCircle(new WPos(p.X,p.Y),6), Zero.AddSeconds(5.4), EncounterHazardKind.Impact);
+        var s=Scene(0) with {Hazards=[wave]};
+        Assert.False(Pt90MeteorRoute.SafeWithoutPush(s,p,Zero,4.96,7));
+        Assert.True(Pt90MeteorRoute.SafeWithoutPush(s,p+new Vector2(8,0),Zero,4.96,7));
+        Assert.True(Pt90MeteorRoute.SafeWithoutPush(s,p,Zero,5.5,7));
+        Assert.Single(s.Knockbacks);
+    }
+
+    [Fact]
+    public void Guarded_meteor_replay_keeps_native_landing_and_other_AOEs()
+    {
+        var s=Scene(0);
+        var route=new Pt90MeteorRoute();
+        var cmd=route.Select(Frame(s),Observe(Start,0),1,6,null,Wait(Start),null,0,.1,true);
+        Assert.NotNull(cmd);
+        Assert.NotNull(route.Landing);
+        Assert.NotNull(route.Stop);
+        Assert.True(Pt90MeteorRoute.SafeWithoutPush(s,route.Stop.Value,Zero,4.9626581,7));
+        Assert.True(Vector2.Distance(route.Landing.Value,route.Stop.Value)>29);
+        Assert.Single(s.Knockbacks);
+        Assert.Equal(13,s.Hazards.Length);
+    }
+
 }

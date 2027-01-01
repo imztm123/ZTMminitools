@@ -35,6 +35,7 @@ public sealed class SummitReceipt
     {
         if (plan is { HoldAfterClear:true } or { StopsForTerminalReview:true }) return true;
         if (dungeon is not (1 or 2) || plan?.Target!=null) return false;
+        if (plan is { ClimbSeries:true } && plan.ValidSeries()) return false;
         // Preserve one-shot inspections and previously retained terminal rooms.
         return plan is not { Mode:FarmingMode.DeepProgression, SaveUse:SaveUse.Create,
             EmergencyTakeover:false, StopAfterFloor:null } || !(repeat ?? (plan.Infinite || plan.TargetCycles>1));

@@ -21,11 +21,41 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
             OpenGold=!TeamMember && speed.Gold, OpenSilver=!TeamMember && speed.Silver,
             OpenBronze=!TeamMember && speed.Bronze };
     }
+    // Only an explicit repeat choice may turn a borrowed climb into a later
+    // *new* run. The current saved session never acquires reset authority.
+    public bool ClimbSeries { get; init; }
+    // An exclusion only. -1 means an in-duty takeover with no observed slot.
+    // It can never establish ownership or be used to select a row for deletion.
+    public int? PreservedClimbSlot { get; init; }
+    public bool MayCreateIn(int slot,System.Collections.Generic.IReadOnlyList<SaveSlotSnapshot>? rows)
+    {
+        if (PreservedClimbSlot==null) return true;
+        return ValidSeries() && FreshSeries && slot is 0 or 1 && slot!=PreservedClimbSlot &&
+            rows is { Count:2 } && rows[slot].Index==slot && rows[slot] is {Empty:true,Enterable:true,StartFloor:0} &&
+            rows[1-slot].Index==1-slot && !rows[1-slot].Empty && rows[1-slot].StartFloor==MaxFloor &&
+            !string.IsNullOrWhiteSpace(rows[1-slot].RowFingerprint);
+    }
+    public int ClimbsDone { get; init; }
+    public bool FreshSeries => ClimbSeries && SaveUse==SaveUse.Create;
+    public bool AnotherClimb => ClimbSeries && (Infinite || ClimbsDone<TargetCycles-1);
+    public bool ValidSeries() => ClimbSeries && Mode==FarmingMode.DeepProgression &&
+        DungeonId is >=1 and <=4 && !EmergencyTakeover && !HoldAfterClear && !HoldOnFailure &&
+        !StopAfterFloor.HasValue && Target==null && TargetCycles>=1 &&
+        ClimbsDone>=0 && ClimbsDone<int.MaxValue && (Infinite || TargetCycles>1 && ClimbsDone<TargetCycles) &&
+        (PreservedClimbSlot==null || FreshSeries && ClimbsDone>0 && PreservedClimbSlot is >=-1 and <=1) &&
+        (IsSavedClimb ? ClimbsDone==0 : FreshSeries && StartFloor==(SummitRush?SummitEntry(DungeonId):1)) &&
+        (!FixedParty.Enabled || IsTeam && TeamRoster is { Length:64 } && MemberCount is >=1 and <=3 &&
+            (TeamMember ? MemberIndex>=0 && MemberIndex<MemberCount : FixedParty.Role==FixedPartyRole.Leader && MemberIndex==-1));
+
+    // Separate the fresh/borrowed, finite/unlimited and round identities on the wire.
+    public string ClimbMarker => ClimbSeries ? FormattableString.Invariant(
+        $"L{(Infinite?0:TargetCycles)}.{ClimbsDone}.") : "";
+
 	public bool IsSavedClimb => SaveUse == SaveUse.SavedClimb;
 
 	public bool ValidSavedClimb() => IsSavedClimb && Mode == FarmingMode.DeepProgression
 		&& DungeonId is >= 1 and <= 4 && StartFloor >= 1 && StartFloor <= TerminalEntryFloor && StartFloor % 10 == 1
-		&& TargetCycles == 1 && !Infinite && !EmergencyTakeover && Target==null
+		&& (ClimbSeries ? ValidSeries() : TargetCycles == 1 && !Infinite) && !EmergencyTakeover && Target==null
         && (!FixedParty.Enabled || (IsTeam && TeamRoster is { Length:64 } && MemberCount is >=1 and <=3 &&
             ((FixedParty.Role==FixedPartyRole.Leader && MemberIndex==-1) ||
              (FixedParty.Role==FixedPartyRole.Member && MemberIndex>=0 && MemberIndex<MemberCount))))

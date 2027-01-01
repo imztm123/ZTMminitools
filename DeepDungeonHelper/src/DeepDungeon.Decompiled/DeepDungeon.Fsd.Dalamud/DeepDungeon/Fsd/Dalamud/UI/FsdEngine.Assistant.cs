@@ -269,7 +269,7 @@ internal partial class FsdEngine
         }
         else ImGui.TextDisabled(L10n.Text("四宫共用", "Shared across dungeons"));
         var movement = _configuration.MovementFor(separate ? (uint)(_movementEditor+1) : 0);
-        ImGui.TextWrapped(L10n.Text("U 宫 80 层战斗中临时开启防击退和强制移动，脱战后恢复。","Orthos 80 temporarily enables knockback protection and forced movement in combat."));
+        ImGui.TextWrapped(L10n.Text("战斗中临时启用：U 宫 80 层防击退和强制移动，妖宫 90 层仅防击退。脱战后恢复原设置。","In combat, EO 80 adds knockback protection and forced movement. PT 90 adds only knockback protection. Your settings resume after combat."));
 		DrawIcon(GuideIcons.Sprint);
 		bool v6 = movement.AutoSprint;
 		if (ImGui.Checkbox(L10n.Text("自动冲刺（无冷却）", "Auto-sprint (no cooldown)"), ref v6))
@@ -295,6 +295,9 @@ internal partial class FsdEngine
 		}
 		ImGui.SameLine();
 		DrawHelpMarker(L10n.Text("仅于深层迷宫内生效。\n部分机制可能需要正常位移，请自行斟酌使用。", "Deep dungeons only. Some mechanics require knockback."));
+        if (_configuration.PilgrimKnockbackGuard && ReferenceEquals(movement,_configuration.InspectMovement().Selected)
+            && _antiKnockback is { IsReady:true,IsScopeAllowed:true,IsUnavailable:false })
+            WrapColor(SuccessText,L10n.Text("妖宫 90 层 · 临时防击退","PT 90 · Temporary knockback protection"));
 		if (_antiKnockback?.IsUnavailable == true)
 		{
 			ImGui.TextColored(GuideTheme.Light ? GuideTheme.Rgb(0x912e1b) : new Vector4(0.95f, 0.45f, 0.45f, 1f), L10n.Text("尚未完成/不可用，请查看日志。", "Unavailable. Check logs."));

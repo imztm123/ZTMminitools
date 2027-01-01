@@ -14,7 +14,7 @@ internal sealed class ClimbAgreement(FarmingPlan plan, int insideFloor, PartyCli
     internal bool Inside => insideFloor>0;
     internal int Agreed {get; private set;}
     internal string Prefix => FormattableString.Invariant(
-        $"[DDHT:C{plan.DungeonId}{(plan.SummitRush?"S":"N")}{(Inside?"I":"O")}:{insideFloor}:{plan.TeamRoster[..10]}:");
+        $"[DDHT:C{plan.ClimbMarker}{plan.DungeonId}{(plan.SummitRush?"S":"N")}{(Inside?"I":"O")}:{insideFloor}:{plan.TeamRoster[..10]}:");
 
     internal string Extend(string line,bool commit=false) =>
         line[..^1]+":"+(commit?new PartyClimbSlots(PartyClimbSlots.Bit(Agreed),0):local).Encode()+"]";

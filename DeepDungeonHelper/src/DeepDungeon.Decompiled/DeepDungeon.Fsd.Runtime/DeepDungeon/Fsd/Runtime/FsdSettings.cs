@@ -30,6 +30,13 @@ public sealed class FsdSettings : MovementOptions
 	public bool PauseBackgroundRendering { get; set; }
 
 	public bool LauncherEnabled { get; set; } = true;
+    public const int MinLauncherScale=60, MaxLauncherScale=200;
+    private int _launcherScale=100;
+    public int LauncherScalePercent
+    {
+        get => _launcherScale;
+        set => _launcherScale=Math.Clamp(value,MinLauncherScale,MaxLauncherScale);
+    }
     public float LauncherX { get; set; } = -1;
     public float LauncherY { get; set; } = -1;
 
@@ -214,10 +221,13 @@ public sealed class FsdSettings : MovementOptions
         return options;
     }
 
-    public void SelectMovementScope(uint dungeon, bool orthosGuard)
+    internal bool PilgrimKnockbackGuard { get; private set; }
+
+    public void SelectMovementScope(uint dungeon, bool orthosGuard, bool pilgrimGuard=false)
     {
         _movementDungeon = dungeon;
         _orthosGuard = dungeon == 3 && orthosGuard;
+        PilgrimKnockbackGuard = dungeon == 4 && pilgrimGuard;
     }
 
     internal (uint Area,bool Guard,MovementOptions Selected) InspectMovement()
@@ -228,7 +238,7 @@ public sealed class FsdSettings : MovementOptions
     }
 
     public MovementOptions ActiveMovement() => MovementFor(_movementDungeon);
-    public bool UseAntiKnockback() => _orthosGuard || ActiveMovement().AntiKnockback;
+    public bool UseAntiKnockback() => _orthosGuard || PilgrimKnockbackGuard || ActiveMovement().AntiKnockback;
     public bool UseForceMovement() => _orthosGuard || ActiveMovement().ForceMovementEnabled;
 
 	public bool UseDetailedMap { get; set; }

@@ -104,7 +104,7 @@ internal partial class FsdEngine
             FarmingMode.Aetherpool => L10n.Text("强化／陶片","Potsherds"),
             FarmingMode.HoardDiscovery => L10n.Text("宝藏发现成就","Hoard achievement"),
             _ when GuidedRun.Emergency(f) => L10n.Text("紧急接手","Take over"),
-            _ when f.SummitRush => L10n.Text("登顶速刷","Summit Rush"),
+            _ when f.SummitRush => team ? L10n.Text("组队快速登顶","Party rush") : L10n.Text("登顶速刷","Summit Rush"),
             _ => team?L10n.Text("组队登顶","Party climb"):L10n.Text("死灵术士","Necromancer")
         };
         string role=!team ? L10n.Text("单人","Solo") : f.PartyFor(f.Mode).Role==FixedPartyRole.Leader
@@ -301,7 +301,6 @@ internal partial class FsdEngine
         bool targeted=f.Mode==FarmingMode.Hoard && f.DirectedHoard;
         bool emergency=GuidedRun.Emergency(f);
         string stop=emergency?L10n.Text("本组结束即停，保留存档。","Stop after this set. Keep the save."):
-            party.Enabled&&f.Mode==FarmingMode.DeepProgression?L10n.Text("组队登顶一次后停止。","Stop after one party climb."):
             targeted&&member?L10n.Text("停止条件由队长决定。","The leader sets the limit."):
             targeted&&f.TargetHoardStop==2?L10n.Text($"出本核对 · 实收至少 {f.TargetHoardQuantity} 个后停止。",$"Check on exit. Stop after {f.TargetHoardQuantity}+ sacks."):
             (targeted?f.TargetHoardStop==1:preferences.Infinite)?L10n.Text("无限循环","Unlimited"):
@@ -313,7 +312,7 @@ internal partial class FsdEngine
             {
                 FarmingMode.HoardDiscovery or FarmingMode.Aetherpool => L10n.Text("复用准备存档。","Reuse the prepared save."),
                 FarmingMode.Hoard when targeted => L10n.Text("原档接续。完成目标层段才重置本轮新档，提前达标保留未完成的档。","Continue the same save. Reset this run’s save only at the tier end. Keep it on early completion."),
-                FarmingMode.DeepProgression when party.Enabled && !f.SummitRush => L10n.Text("每人预留一个空槽。登顶后保留存档。","Keep one free slot per member. Keep saves at the summit."),
+                FarmingMode.DeepProgression when party.Enabled => PartyRepeatHint(preferences),
                 FarmingMode.DeepProgression => L10n.Text("从空槽新建，保底奖励未核验时保留现场。","New save. Unverified summit rewards require a manual check."),
                 _ => L10n.Text("每组使用新存档，通关后重置本轮新档。","Create a new save for each set and reset it after a clear.")
             };

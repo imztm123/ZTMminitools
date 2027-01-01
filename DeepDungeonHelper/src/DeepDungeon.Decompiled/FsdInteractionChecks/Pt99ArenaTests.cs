@@ -548,4 +548,100 @@ public class Pt99ArenaTests
         Assert.Null(open.Step(s with { EncounterId=43 },p,Now.AddSeconds(14),true,false));
         Assert.False(open.Exhausted);
     }
+
+    [Theory]
+    [InlineData(6f,-593.01135f)]
+    [InlineData(6f,-600f)]
+    [InlineData(4.8f,-600f)]
+    [InlineData(9f,-600f)]
+    [InlineData(15f,-600f)]
+    public void Finish_swap_replay_23070_and_23198_use_the_live_pool_not_the_boss_range(float speed,float oldX)
+    {
+        BossMod.Service.Config._nodes.TryAdd(typeof(BossModuleConfig),new BossModuleConfig());
+        BossMod.Service.Config._nodes.TryAdd(typeof(ColorConfig),new ColorConfig());
+        var module=(DD99EminentGrief)RuntimeHelpers.GetUninitializedObject(typeof(DD99EminentGrief));
+        Actor Make(ulong id,uint oid,uint hp)
+        {
+            var a=(Actor)RuntimeHelpers.GetUninitializedObject(typeof(Actor));
+            a.Statuses=new ActorStatus[Actor.NumStatuses];
+            a.InstanceID=id;a.OID=oid;a.IsTargetable=true;a.HPMP=new(hp,8910356,0,0,0);
+            return a;
+        }
+        module.PrimaryActor=Make(42,18666,1173591);
+        module.BossEater=Make(47,18667,1);
+        var player=Make(100,0,336068);
+        player.Statuses[0]=new ActorStatus(4559,0,Now.AddMinutes(2),100);
+        typeof(BossModule).GetField("Arena")!.SetValue(module,new MiniArena(Center,new ArenaBoundsRect(20,15)));
+        var type=typeof(DD99EminentGrief).Assembly.GetType(typeof(DD99EminentGrief).Namespace+".LightAndDark",true)!;
+        var light=(BossComponent)Activator.CreateInstance(type,module)!;
+        typeof(BossModule).GetField("Components")!.SetValue(module,new List<BossComponent>{light});
+        type.GetMethod("AddAOE")!.Invoke(light,null);
+        var hints=new AIHints();
+        light.AddAIHints(0,player,default,hints);
+        var pool=Assert.Single(hints.ForbiddenZones).shapeDistance;
+        var state=new EncounterHintState([],default,AIHints.SpecialMode.Normal,default,default,
+            false,0,0,0,0,0,false,default){HasTargetDirective=true};
+        var raw=Raw(new EncounterHazard(pool,Now.AddSeconds(-55.4281524),EncounterHazardKind.Persistent)) with {Hints=state};
+        var start=new Vector2(-596,-311.5f);
+        var before=new Vector3(oldX,0,-314);
+        var tracker=new Pt99ArenaGuard();
+        var original=tracker.Protect(raw);
+        var active=Pt99ArenaGuard.FinishHint(raw,module,player);
+        Assert.Same(pool,active);
+        var s=tracker.Protect(raw,active);
+        Assert.True(Pt99ArenaGuard.Swapping(s));
+        Assert.True(s.Hints!.HoldFire);
+        Assert.Same(raw.Hazards,s.Hazards);
+        if (speed==6f)
+        {
+            var baseline=new NavigationPlanner().Plan(new NavigationRequest(Now,start,new(oldX,-314),53.5f,speed,null,original),default);
+            Assert.All(baseline.Points,point=>Assert.Equal(start,point.Position));
+        }
+        var p=start;
+        var planner=new NavigationPlanner();
+        for (int k=0;k<60 && pool.Distance(new(p.X,p.Y))<.6f;k++)
+        {
+            var t=Now.AddMilliseconds(k*100);
+            var snap=s with {CapturedAt=t};
+            var goal=Pt99ArenaGuard.Aim(snap,new(p.X,0,p.Y),before,speed);
+            Assert.True(pool.Distance(new(goal.X,goal.Z))>=.6f);
+            var r=planner.Plan(new NavigationRequest(t,p,new(goal.X,goal.Z),53.5f,speed,null,snap),default);
+            Assert.Equal(0,r.PredictedHits);
+            var follower=new NavigationFollower();
+            follower.Adopt(r);
+            var cmd=follower.Step(new NavigationObservation(p,default,t,new(20)));
+            Assert.True(Pt99ArenaGuard.Allows(snap,p,cmd,r,t,speed));
+            if(cmd.Kind==NavigationCommandKind.Move)
+            {
+                var step=cmd.Target-p;
+                p+=step.Length()<=speed*.1f ? step : Vector2.Normalize(step)*speed*.1f;
+            }
+        }
+        Assert.True(pool.Distance(new(p.X,p.Y))>=.6f,$"did not reach colour pool: {p}");
+        player.Statuses[0]=new ActorStatus(4560,0,Now.AddMinutes(2),100);
+        Assert.Null(Pt99ArenaGuard.FinishHint(raw,module,player));
+        Assert.False(Pt99ArenaGuard.Swapping(tracker.Protect(raw)));
+        foreach(var bad in new[]{raw with { Territory=1289 },raw with { BossDead=true },
+            raw with { Knockbacks=[],TemporaryObstacles=[pool] },raw with { Hazards=[..raw.Hazards,Blast] },
+            raw with { Hazards=[..raw.Hazards,Spike(1)] },
+            raw with { Hazards=[raw.Hazards[0] with {Activation=Now.AddSeconds(2)}] },
+            raw with { Hints=state with {Mode=AIHints.SpecialMode.NoMovement} },
+            raw with { Hints=state with {HasTargetDirective=false} },
+            raw with { Hints=state with {PendingKnockback=true} }})
+            Assert.False(Pt99ArenaGuard.Swapping(tracker.Protect(bad,pool)));
+    }
+
+    [Fact]
+    public void Swap_only_for_the_wrong_single_colour_against_a_locked_side()
+    {
+        Assert.True(Pt99ArenaGuard.NeedsSwap(1,2,true,false));
+        Assert.True(Pt99ArenaGuard.NeedsSwap(2,1,false,true));
+        foreach(var h in new[]{(1u,1u),(0u,1u),(1u,0u),(0u,90u),(3u,2u)})
+            foreach(bool light in new[]{true,false})
+                Assert.False(Pt99ArenaGuard.NeedsSwap(h.Item1,h.Item2,light,!light));
+        Assert.False(Pt99ArenaGuard.NeedsSwap(1,5,false,true));
+        Assert.False(Pt99ArenaGuard.NeedsSwap(1,5,true,true));
+        Assert.False(Pt99ArenaGuard.NeedsSwap(1,5,false,false));
+    }
+
 }

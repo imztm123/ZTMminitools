@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using DeepDungeon.Fsd.Runtime;
 using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Dalamud.Runtime;
 using static DeepDungeon.Fsd.Dalamud.GuideTheme;
@@ -90,11 +91,36 @@ internal partial class FsdEngine
             v => { s.LauncherEnabled=v; _launcher.Cancel(); });
         if (s.LauncherEnabled)
         {
-            InlineIfFits(Em*8);
-            if (ImGui.SmallButton(L10n.Text("重置图标位置","Reset icon position")))
+            float gap=ImGui.GetStyle().ItemSpacing.X;
+            float width=ImGui.GetContentRegionAvail().X;
+            string resetPosition=L10n.Text("重置位置","Reset position");
+            string resetSize=L10n.Text("恢复大小","Reset size");
+            float button=MathF.Max(TextW(resetPosition),TextW(resetSize))+Em*1.6f;
+            string caption=L10n.Text("图标大小","Icon size");
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(caption);
+            if(width>=TextW(caption)+gap+Em*7) ImGui.SameLine();
+            int scale=s.LauncherScalePercent;
+            ImGui.SetNextItemWidth(MathF.Max(1,ImGui.GetContentRegionAvail().X));
+            if (ImGui.SliderInt("##ddhLauncherSize",ref scale,FsdSettings.MinLauncherScale,FsdSettings.MaxLauncherScale,"%d%%"))
+            {
+                _launcher.Cancel();
+                s.LauncherScalePercent=scale;
+            }
+            if (ImGui.IsItemDeactivatedAfterEdit()) s.Save();
+            bool row=width>=button*2+gap;
+            float w=row?(width-gap)*.5f:width;
+            if(Bevel("##resetIconPosition",resetPosition,w,false,true))
             {
                 _launcher.Cancel();
                 s.LauncherX=s.LauncherY=-1;
+                s.Save();
+            }
+            if(row) ImGui.SameLine();
+            if(Bevel("##resetIconSize",resetSize,w,false,true))
+            {
+                _launcher.Cancel();
+                s.LauncherScalePercent=100;
                 s.Save();
             }
             ImGui.TextWrapped(L10n.Text("单击图标开关主面板，拖动调整位置。截图模式下自动隐藏。",

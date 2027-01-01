@@ -547,6 +547,9 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		if (Pt99ArenaGuard.Active(encounterPlanningSnapshot))
 		{
 			vector2 = Pt99ArenaGuard.ClampGoal(encounterPlanningSnapshot, vector2);
+            if (region==null && goal.EncounterId==encounterPlanningSnapshot.EncounterId &&
+                Pt99ArenaGuard.Swapping(encounterPlanningSnapshot))
+                vector2=Pt99ArenaGuard.Aim(encounterPlanningSnapshot,playerPos,vector2,speed);
 			goal = goal with { Position = vector2 };
 			budgetGoal = new Vector2(vector2.X, vector2.Z);
 			CaptureDiagnosticContext(utcNow, vector2, playerPos, num3, speed);
@@ -809,6 +812,14 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		return NavigationState.Arrived;
 		IL_0383:
 		bool flag3 = encounterPlanningSnapshot != null && !encounterPlanningSnapshot.HasSameMovementConstraints(_snapshot);
+        if (Pt99ArenaGuard.Swapping(encounterPlanningSnapshot) != Pt99ArenaGuard.Swapping(_snapshot))
+        {
+            InvalidatePlanning(utcNow);
+            DropRoute();
+            _nextReplan=utcNow;
+            _record("pt99-color-goal",new { active=Pt99ArenaGuard.Swapping(encounterPlanningSnapshot),
+                origin=Point(new Vector2(playerPos.X,playerPos.Z)), goal=Point(budgetGoal),speed });
+        }
 		_snapshot = encounterPlanningSnapshot;
 		bool movementLocked = MechanicExecutionState.MovementBlocked || ((object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.Hints?.HoldMovement(utcNow) == true);
 		_observed = _observation.Capture(playerPos, utcNow, movementLocked, (object)encounterPlanningSnapshot != null && encounterPlanningSnapshot.Hints?.PendingKnockback == true);

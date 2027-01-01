@@ -154,7 +154,8 @@ internal sealed class TeamLobby : IDisposable
 	private readonly FarmingPlan _plan;
     private readonly TargetHoardParty? _directed;
     private readonly ClimbAgreement? _climb;
-    private bool RequiresAgreement => _directed!=null || _climb!=null;
+    private readonly bool _summit;
+    private bool RequiresAgreement => _directed!=null || _climb!=null || _summit;
     internal int SharedMask => _directed?.SharedMask ?? 0;
 	private readonly string _prefix;
 	private DateTime _issued;
@@ -236,7 +237,7 @@ internal sealed class TeamLobby : IDisposable
 		});
 	}
 
-	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin, TargetHoardParty? directed=null, ClimbAgreement? climb=null)
+	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin, TargetHoardParty? directed=null, ClimbAgreement? climb=null, bool summit=false)
 	{
 		_origin = origin;
 		_context = context;
@@ -244,7 +245,8 @@ internal sealed class TeamLobby : IDisposable
 		_plan = plan;
 		_directed=directed;
         _climb=climb;
-        _prefix = climb?.Prefix ?? directed?.Prefix(floor) ?? Prefix(plan, floor);
+        _summit=summit;
+        _prefix = summit ? SummitPrefix(plan,floor) : climb?.Prefix ?? directed?.Prefix(floor) ?? Prefix(plan, floor);
 		ChatEvents.Message += Receive;
 		Trace("listening");
 	}
@@ -252,7 +254,10 @@ internal sealed class TeamLobby : IDisposable
 	// A new high-entrance save must never satisfy an ordinary party resuming
 	// at the same floor. Existing team modes keep their original wire format.
 	internal static string Header(FarmingPlan plan) =>
-		$"[DDHT:{(plan.IsSavedClimb && plan.IsTeam ? "B" : "")}{plan.DungeonId}:{(int)plan.Mode}{(plan.IsTeam && plan.SummitRush ? "S" : "")}:";
+		$"[DDHT:{plan.ClimbMarker}{(plan.IsSavedClimb && plan.IsTeam ? "B" : "")}{plan.DungeonId}:{(int)plan.Mode}{(plan.IsTeam && plan.SummitRush ? "S" : "")}:";
+
+    internal static string SummitPrefix(FarmingPlan plan,int floor) =>
+        "[DDHT:E"+Prefix(plan,floor)["[DDHT:".Length..];
 
 	internal static string Prefix(FarmingPlan plan, int floor) =>
 		$"{Header(plan)}{floor}:{plan.TeamRoster[..10]}:";
@@ -323,7 +328,9 @@ internal sealed class TeamLobby : IDisposable
 		if (now - _start > LobbyTimeout(_plan.TeamMember && !_challengeReceived,context.Configuration.AutoTravelToEntrance))
 		{
 			Trace("timeout", _lastIssue);
-			return Stop(context, _lastIssue ?? "组队确认超时，请检查队伍、职责、模式和起始层段。");
+			return Stop(context, _lastIssue ?? (_summit
+                ? L10n.Text("未确认全员登顶奖励，停止并保留存档。","Party rewards unconfirmed. Stopped with saves kept.")
+                : L10n.Text("组队确认超时，请核对队伍、职责、模式、起始层及循环次数。","Ready check timed out. Check party, roles, mode, floor and repeat limit.")));
 		}
 		if (_plan.TeamMember)
 		{
@@ -363,7 +370,8 @@ internal sealed class TeamLobby : IDisposable
 			{
 				Waiting(now,_otherFloor.HasValue ? "floor-mismatch" : _challenge != null ? "reply-pending" :
 					_received == default ? "no-valid-ping" : "waiting-new-ping");
-				context.StatusLine = _lastIssue ?? (_climb!=null ?
+				context.StatusLine = _lastIssue ?? (_summit ?
+                    L10n.Text("等待队长核对全员登顶奖励。","Waiting for party reward verification.") : _climb!=null ?
                     (_climb.Inside ? L10n.Text("等待队长核对当前楼层和队伍。","Waiting for the leader to verify the current floor.") :
                         L10n.Text("已核对我的存档，等待队长匹配共同层段。","Save checked. Waiting for the leader to match floors.")) :
                     _directed?.IsSettlement==true
@@ -402,6 +410,13 @@ internal sealed class TeamLobby : IDisposable
                 context.RecordDiagnostic?.Invoke("target-hoard-party",new {stage=_directed.IsSettlement?"receipts":"entry",
                     ready, commonEntrances=_directed.SharedMask, floor=_floor});
             }
+            if (_summit)
+            {
+                if ((now-_lastSend).TotalSeconds<1.5) return false;
+                _lastSend=now;
+                if (!FixedPartyChatTransceiver.Send(TargetHoardParty.CommitPrefix(_prefix)+"P:"+_nonce+"]")) return false;
+                Trace("summit-confirmed");
+            }
 			_accepted = true;
 			_waitReason = null;
 			Trace("all-ready");
@@ -411,6 +426,8 @@ internal sealed class TeamLobby : IDisposable
 		context.StatusLine = (_climb!=null ?
             (_climb.Inside ? L10n.Text($"接手当前层 · 队员就绪 {ready}/{_plan.MemberCount}",$"Taking over · ready {ready}/{_plan.MemberCount}") :
                 L10n.Text($"匹配共同层段 · 队员核档 {ready}/{_plan.MemberCount}",$"Matching party saves · {ready}/{_plan.MemberCount} checked")) :
+            _summit ? L10n.Text($"核对全员登顶奖励 · {ready}/{_plan.MemberCount}",
+                $"Party rewards · {ready}/{_plan.MemberCount} verified") :
             _directed?.IsSettlement==true
             ? L10n.Text($"核对全员实收 · {ready}/{_plan.MemberCount}",$"Checking group receipts · {ready}/{_plan.MemberCount}")
             : TeamLobbyStatus.Waiting(_floor,false,ready,_plan.MemberCount,null)) + (_lastIssue == null ? "" : "，" + _lastIssue);
@@ -463,6 +480,8 @@ internal sealed class TeamLobby : IDisposable
             PartyClimbSlots climbOffer=default;
             if (_climb!=null && !_climb.Split(ref line,out climbOffer)) return;
             bool commit=RequiresAgreement && _plan.TeamMember && line.StartsWith("[DDHT:V",StringComparison.Ordinal);
+            // ReadPayload checks the complete mode, round and repeat limit verbatim.
+            // Preserve the existing party roster and nonce handling for masked chat.
             string? payload = TeamLobbyChat.ReadPayload(line,commit?TargetHoardParty.CommitPrefix(_prefix):_prefix,
                 _plan.TeamMember ? 'P' : 'R');
             if (commit && !TargetHoardParty.CanCommit(_replied,_repliedAt,payload,DateTime.UtcNow)) return;
@@ -534,7 +553,7 @@ internal sealed class TeamLobby : IDisposable
                 _accepted=true;
                 _replied=null;
                 _challenge=null;
-                Trace(_climb!=null?"climb-agreement-received":"target-agreement-received");
+                Trace(_summit?"summit-confirmed-member":_climb!=null?"climb-agreement-received":"target-agreement-received");
                 return;
             }
             _otherFloor = null;

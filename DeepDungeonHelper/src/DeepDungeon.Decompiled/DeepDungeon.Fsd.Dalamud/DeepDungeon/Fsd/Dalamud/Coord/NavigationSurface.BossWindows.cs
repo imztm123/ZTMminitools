@@ -85,7 +85,7 @@ internal sealed partial class NavigationSurface
             {
                 Pt30ChaseRoute.First or Pt30ChaseRoute.Repeat =>
                     (_ring??=new()).Select(window,_observed,_playerId(),speed,grid,_baseline,delay),
-                44266 => (_meteor??=new()).Select(window,_observed,_playerId(),speed,grid,_baseline,_route,_follower.Index,delay),
+                44266 => (_meteor??=new()).Select(window,_observed,_playerId(),speed,grid,_baseline,_route,_follower.Index,delay,BossCasts!.CheckStationaryLanding),
                 31468 or 31471 => (_twister??=new()).Select(window,_observed,_playerId(),speed,grid,_baseline,delay),
                 _ => (NavigationCommand?)null
             };
@@ -138,7 +138,7 @@ internal sealed partial class NavigationSurface
             replacement=_replacement,command=final?.Kind.ToString(),destination=Point(final?.Target),enabled=_direct.Enabled,
             hazards=s.Hazards.Length,candidates=ring?_ring?.Checked:pt?_meteor?.Checked:_twister?.Checked,
             chaseRemaining=_ring?.Remaining,direction=_ring?.Direction,lane=_ring?.Lane,clearance=_ring?.Margin,
-            landing=Point(_meteor?.Landing),before=Point(_meteor?.Stop),
+            landing=Point(_meteor?.Landing),before=Point(_meteor?.Stop),checkUnmoved=pt && BossCasts?.CheckStationaryLanding==true,
             remainingPush=pt && s.Knockbacks.Length==1?(s.Knockbacks[0].Source.Activation-now).TotalSeconds:(double?)null,
             twisters=w.Twisters.Length,nearestTwister=Point(_twister?.Nearest),allies=w.Allies.Length
         });

@@ -40,7 +40,8 @@ public static class ProgressionPauseResumePolicy
 		string canonical = string.Create(
 			CultureInfo.InvariantCulture,
 			$"v2|d={plan.DungeonId}|m={(int)plan.Mode}|u={(int)plan.SaveUse}|s={plan.StartFloor}|c={plan.TargetCycles}|inf={(plan.Infinite ? 1 : 0)}|h={(constrained.Hoard ? 1 : 0)}|g={(constrained.Gold ? 1 : 0)}|sv={(constrained.Silver ? 1 : 0)}|b={(constrained.Bronze ? 1 : 0)}");
-		if (plan.IsTeam)
+		if (plan.ClimbSeries) canonical += $"|climbs={plan.ClimbsDone}|rush={plan.SummitRush}|keep={plan.PreservedClimbSlot}";
+        if (plan.IsTeam)
 			canonical += $"|team={plan.TeamRoster}|role={(int)plan.FixedParty.Role}";
 		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
 	}
@@ -79,6 +80,8 @@ public static class ProgressionPauseResumePolicy
 			|| (pausedPlan.IsTeam && pausedPlan.FixedParty.Role != party.Role))
 			mismatches.Add("组队模式或职责与暂停时不一致");
 
+        if (pausedPlan.ClimbSeries && !pausedPlan.ValidSeries())
+            mismatches.Add("连续登顶计划无效");
 		if (currentMode == pausedPlan.Mode)
 		{
 			int currentStartFloor = ResolveCurrentStartFloor(currentMode, currentDungeonId, farming, currentSettings);
@@ -90,7 +93,7 @@ public static class ProgressionPauseResumePolicy
 			}
 
 			(FarmingTargets currentTargets, int currentCycles, bool currentInfinite) = ReadEffectivePreferences(currentSettings, farming, currentMode);
-        if (pausedPlan.IsSavedClimb && pausedPlan.IsTeam && party.Enabled)
+        if (pausedPlan.IsTeam && party.Enabled && pausedPlan.Mode==FarmingMode.DeepProgression)
             currentTargets=TeamPolicy.Targets(currentMode,party.Role);
 			if (pausedPlan.Mode != FarmingMode.DeepProgression
 				&& (currentInfinite != pausedPlan.Infinite || (!pausedPlan.Infinite && currentCycles != pausedPlan.TargetCycles)))

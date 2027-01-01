@@ -24,12 +24,13 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.5.9
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip)
-- [国际服英文客户端版 v1.0.5.10](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- [台服版 v1.0.5.2](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- 国服当前版本为 v1.0.5.10
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip)
+- [国际服英文客户端版 v1.0.6.1](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- [台服版 v1.0.5.3](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
 - 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2027-01-01
+- **1.0.5.10 国服热修** 修复妖宫 99 层换色停手，妖宫 90 层进战临时防击退。组队登顶和原档接手可设置循环，悬浮图标可调整大小。 [更新说明](DeepDungeonHelper/README.md#10510-更新)
 - **1.0.5.9 国服更新** 新增临时手动接管、原队接手登顶和队友救援等待。组队登顶开放远程物理、远程魔法与治疗。 [更新说明](DeepDungeonHelper/README.md#1059-更新)
 - **1.0.5.8 国服更新** 修复四宫登顶奖励结算和连续登顶停机，处理普通层怪物反复脱战回满导致的原地重选。 [更新说明](DeepDungeonHelper/README.md#1058-更新)
 - **1.0.5.7 国服更新** 修复窄窗下铜宝箱勾选框被裁切的问题，优化分栏页面、坐标输入、快捷键及说明页排版。 [更新说明](DeepDungeonHelper/README.md#1057-更新)

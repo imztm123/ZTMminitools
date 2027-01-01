@@ -1721,6 +1721,10 @@ internal partial class FsdEngine : IDisposable
         // combat, item use, camera, sprint, re-entry or cleanup while held.
         if (ObserveOnly)
         {
+            if (_encounters is Encounter.EncounterMechanicHost pausedMechanics)
+                pausedMechanics.BossWindows.CheckStationaryLanding=false;
+            if (_configuration.PilgrimKnockbackGuard) _configuration.SelectMovementScope(
+                _currentDeepDungeonState.IsValid?_currentDeepDungeonState.DungeonId:0,false);
             _stateObserver?.Invoke(_currentDeepDungeonState);
             if (ManualInterventionActive) PollManual();
             else _ddHost?.Update(framework);
@@ -1749,7 +1753,9 @@ internal partial class FsdEngine : IDisposable
 			DateTime.UtcNow);
         _configuration.SelectMovementScope(_currentDeepDungeonState.IsValid ? _currentDeepDungeonState.DungeonId : 0,
             BossKiteSpeedPauseBridge.OrthosGuard(in _currentDeepDungeonState, Service.Condition[ConditionFlag.InCombat],
-                Service.LocalPlayer is { IsDead: false }));
+            Service.LocalPlayer is { IsDead: false }),
+            BossKiteSpeedPauseBridge.PilgrimGuard(in _currentDeepDungeonState, Service.Condition[ConditionFlag.InCombat],
+            Service.LocalPlayer is { IsDead: false }));
         bool orbitCombat = BossKiteSpeedPauseBridge.SuppressOrbitSpeed(in _currentDeepDungeonState,
             Service.Condition[ConditionFlag.InCombat], _ddHost is { FsdActive: true } &&
             _ddHost.FloorController.UsesOrbitOn(_currentDeepDungeonState.DungeonId, _currentDeepDungeonState.Floor));
@@ -1761,6 +1767,9 @@ internal partial class FsdEngine : IDisposable
 		{
 			_antiKnockback?.ReportException(ex, "update");
 		}
+        if (_encounters is Encounter.EncounterMechanicHost activeMechanics)
+            activeMechanics.BossWindows.CheckStationaryLanding=_configuration.PilgrimKnockbackGuard &&
+                _antiKnockback is { IsReady:true, IsOperationalOwner:true, IsScopeAllowed:true, IsUnavailable:false };
         bool suppressSpeed = orbitCombat;
 		try
 		{
@@ -2282,11 +2291,6 @@ internal partial class FsdEngine : IDisposable
 				return false;
 			}
 			farmingTargets2 = TeamPolicy.Targets(farmingMode2, fixedParty.Role);
-			if (farmingMode2 == FarmingMode.DeepProgression)
-			{
-				num5 = 1;
-				infinite = false;
-			}
 		}
 		if (farmingMode2 == FarmingMode.DeepProgression &&
             !TeamPolicy.AllowsClimbJob(num6,coordinated,Service.LocalPlayer?.ClassJob.RowId ?? 0))
@@ -2470,6 +2474,7 @@ internal partial class FsdEngine : IDisposable
 		IL_039a:
 		plan = plan with
 		{
+            ClimbSeries=coordinated && farmingMode2==FarmingMode.DeepProgression && (infinite || num5>1),
 			PalaceSilverConfigured = plan.AllowPalaceSilver && !coordinated,
 			StopAfterFloor = stopAfterFloor,
 			StartFloor = (num7 ?? plan.StartFloor),
@@ -2507,6 +2512,11 @@ internal partial class FsdEngine : IDisposable
 			error = L10n.Text("原副本接续只支援保留现场的测试，须指定来源槽位与目前所在层段起点。", "In-duty resume requires a preserved test, source slot and current starting floor.");
 			return false;
 		}
+        if (plan.ClimbSeries && !plan.ValidSeries())
+        {
+            error=L10n.Text("请核对组队登顶的循环计划、队伍与入口。","Check the party, repeat limit and climb entrance.");
+            return false;
+        }
 		FarmingSession session = new FarmingSession(plan, num8 ?? (-1));
         if (_resumingTarget is { } held)
         {
@@ -3002,7 +3012,7 @@ internal partial class FsdEngine : IDisposable
         {
             var checkpoint=new ProgressionCheckpoint(character,plan,slot,completedCycles,session.Failures,settings);
             var result=PersistProgressionCheckpoint(checkpoint);
-            if (SaveEventCompat.Strict && ReferenceEquals(_checkpoint,checkpoint))
+            if ((SaveEventCompat.Strict || plan.FreshSeries) && ReferenceEquals(_checkpoint,checkpoint))
                 CreatedSaveProof.Pause(session,checkpoint);
             return result;
         };
@@ -3085,6 +3095,8 @@ internal partial class FsdEngine : IDisposable
 				{
 					return new FsdControlResult(Ok: false, pauseValidation.ErrorMessage);
 				}
+                if (checkpoint.Plan.ClimbSeries && checkpoint.CompletedCycles!=checkpoint.Plan.ClimbsDone)
+                    return new(false,L10n.Text("暂停记录的登顶轮数不一致，已保留存档。","Checkpoint round mismatch. Save kept."));
 				if (checkpoint.Plan.IsTeam && (!TeamRoster.TryRead(checkpoint.Plan.Mode, checkpoint.Plan.FixedParty.Role, out var resumed, out var reason)
 					|| resumed.Key != checkpoint.Plan.TeamRoster))
 					return new FsdControlResult(false, reason.Length > 0 ? reason : L10n.Text("请恢复暂停时的固定队与队长。", "Restore the original party and leader."));
@@ -3094,9 +3106,12 @@ internal partial class FsdEngine : IDisposable
 					if (!SaveEventCompat.Strict) InvalidateProgressionSource(checkpoint, reason);
                     else TwTrace.Emit("tw-save-read",new {reason="checkpoint-mismatch-preserved"});
 				});
-				if (SaveEventCompat.Strict)
+				if (SaveEventCompat.Strict || checkpoint.Plan.FreshSeries)
                 {
                     bool cleanupProof=CreatedSaveProof.Restore(session,checkpoint);
+                    if (checkpoint.Plan.FreshSeries && !cleanupProof)
+                        return new(false,L10n.Text("未能恢复本轮新档的创建凭据。已保留暂停记录和存档，请核对后用原档接手。",
+                            "New-save proof unavailable. Check the preserved checkpoint and resume as an existing save."));
                     TwTrace.Emit("tw-duty-transition",new {step="resume",cleanupProof});
                 }
                 string error;

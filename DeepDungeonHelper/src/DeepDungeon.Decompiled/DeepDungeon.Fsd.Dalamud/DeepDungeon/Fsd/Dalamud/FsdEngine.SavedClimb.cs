@@ -13,9 +13,11 @@ namespace DeepDungeon.Fsd.Dalamud;
 
 internal partial class FsdEngine
 {
-    // One-shot dialog. Never persist a guessed save slot or replace the
+    // This dialog starts at one climb. Never persist a guessed slot or replace the
     // normal start action, emergency takeover setting or repetition count.
     private int _savedClimbSet, _savedClimbSlot;
+    private int _savedRuns=1;
+    private bool _savedUnlimited;
     private bool _savedClimbInside;
     private string? _savedClimbError;
 
@@ -33,6 +35,8 @@ internal partial class FsdEngine
             : ImGui.Button(title + "###ddhSavedClimbButton"))
         {
             _savedClimbSet = _savedClimbSlot = 0;
+            _savedRuns=1;
+            _savedUnlimited=false;
             _savedClimbInside = _currentInDeepDungeon;
             _savedClimbError = null;
             ImGui.OpenPopup(popup);
@@ -41,8 +45,8 @@ internal partial class FsdEngine
             ImGui.SetTooltip(L10n.Text("沿用当前登顶策略，打完本组后继续下一组，直至登顶。保留原档。",
                 "Keep climbing across sets with the selected strategy. Keep the save at the summit."));
         if (!ImGui.IsPopupOpen(popup)) return;
-        float dialogWidth=Math.Min(30*Em,ImGui.GetMainViewport().WorkSize.X-2*Em);
-        if (partyClimb)
+        float available=MathF.Min(ImGui.GetWindowSize().X,ImGui.GetMainViewport().WorkSize.X);
+        float dialogWidth=Math.Clamp(available-2*Em,Math.Min(available,14*Em),30*Em);
         {
             // Anchor the dialog over the launch row, independent of mouse
             // position or which side of the window the button occupies.
@@ -52,10 +56,12 @@ internal partial class FsdEngine
             float center=ImGui.GetWindowPos().X+ImGui.GetWindowSize().X*.5f;
             float left=Math.Clamp(center-dialogWidth*.5f,vp.WorkPos.X+Em,
                 Math.Max(vp.WorkPos.X+Em,vp.WorkPos.X+vp.WorkSize.X-dialogWidth-Em));
-            bool above=low.Y-vp.WorkPos.Y>Em*19;
-            ImGui.SetNextWindowPos(new Vector2(left,above?low.Y-Em*.5f:high.Y+Em*.5f),
-                ImGuiCond.Appearing,new Vector2(0,above?1:0));
+            float halfHeight=MathF.Min(12*Em,vp.WorkSize.Y*.5f);
+            float y=Math.Clamp((low.Y+high.Y)*.5f,vp.WorkPos.Y+halfHeight,vp.WorkPos.Y+vp.WorkSize.Y-halfHeight);
+            ImGui.SetNextWindowPos(new Vector2(left,y),ImGuiCond.Appearing,new Vector2(0,.5f));
         }
+        ImGui.SetNextWindowSizeConstraints(new Vector2(dialogWidth,0),
+            new Vector2(dialogWidth,Math.Max(Em*6,ImGui.GetMainViewport().WorkSize.Y-2*Em)));
         ImGui.SetNextWindowSize(new Vector2(dialogWidth,0),ImGuiCond.Always);
         if (!ImGui.BeginPopup(popup)) return;
         try
@@ -109,10 +115,20 @@ internal partial class FsdEngine
             {
                 WrapColor(MutedText,L10n.Text("同层有两份存档时，请指定自己那一份。队员的槽位可以不同。",
                     "If both saves start at the same floor, choose yours. Players can use different slots."));
-                WrapColor(SuccessText,L10n.Text("只接手这一次，不新建、不删档。","One climb. No saves created or deleted."));
             }
-            else ImGui.TextWrapped(L10n.Text($"每组出本后续用同一存档，直至第 {top} 层。只跑一次，不新建、不删档。两份存档同层时请指定槽位。",
-                $"Continue on the same save through floor {top}. One climb only. No save creation or deletion. Choose a slot if both saves start on the same floor."));
+            else ImGui.TextWrapped(L10n.Text($"沿用原档至第 {top} 层。同层双档请指定槽位。",
+                $"Use the current save through F{top}. Choose a slot if both saves start on the same floor."));
+            ImGui.Spacing();
+            Section(L10n.Text("接手后的计划","Climb plan"));
+            DrawRepeatLimit("carryRepeat",ref _savedRuns,ref _savedUnlimited);
+            if (_savedUnlimited || _savedRuns>1)
+            {
+                int fresh=farming.SummitRush ? FarmingPlan.SummitEntry(dungeon) : 1;
+                WrapColor(Gold,L10n.Text($"接手计入第1轮，保留原档。之后从第{fresh}层新建，无空槽即停。仅在已领奖且还要继续时重置新档。",
+                    $"This is climb 1. Keep the original. Further climbs start at F{fresh} in a free slot or stop. Reset a new save only after verified rewards and only to repeat."));
+                if(partyClimb) WrapColor(MutedText,L10n.Text("全员选择相同次数，每人另留一个空槽。","Match limits and leave one extra free slot each."));
+            }
+            else WrapColor(SuccessText,L10n.Text("只接手这一次，不新建、不删档。","One climb. No saves created or deleted."));
             if (!string.IsNullOrEmpty(_savedClimbError)) ImGui.TextWrapped(_savedClimbError);
             ImGui.Spacing();
             bool valid = (floor>0 || partyClimb && !_savedClimbInside) && _savedClimbInside == _currentInDeepDungeon;
@@ -167,7 +183,10 @@ internal partial class FsdEngine
         else if (!SavedClimbPolicy.TryCreate(_configuration, floor, slot, facts, Service.PlayerState.ContentId,
             player.ClassJob.RowId, Service.PartyList.Length > 1, out session, out error))
             return new(false, error);
-        if (!TryStartOutsideDutyFsd(() => new FarmingScenario(session!), 1, false, null, out error))
+        if(session==null || !session.SetSavedRepeat(_savedRuns,_savedUnlimited) ||
+                !session.CheckOwner((Service.PlayerState.ContentId,player.ClassJob.RowId)))
+                return new(false,L10n.Text("无法核对接手计划，请重新确认。","Check the takeover plan and try again."));
+            if (!TryStartOutsideDutyFsd(() => new FarmingScenario(session), session.Plan.TargetCycles, session.Plan.Infinite, null, out error))
             return new(false, error);
         Service.Log.Info($"[SavedClimb] dungeon={session!.Plan.DungeonId} floor={floor} entry={session.NextFloor} slot={slot} inDuty={facts.InDuty} rush={session.Plan.SummitRush}");
         return new(true);

@@ -1150,7 +1150,8 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
         }
         else BossWindows.Reset();
         if (_encounterSnapshot is { Territory: 1290 } pt99)
-            _encounterSnapshot = _pt99.Protect(pt99);
+            _encounterSnapshot = _pt99.Protect(pt99, dungeon==4 && floor==99 ?
+                Pt99ArenaGuard.FinishHint(pt99,_session.BossModules.ActiveModule,_session.World.Party.Player()) : null);
         else if (_encounterSnapshot is { Territory: 1103, BossOID: 15772 } special &&
             _session.BossModules.ActiveModule?.PrimaryActor is { } primary && primary.InstanceID == special.EncounterId &&
             _session.World.Party.Player() is { } player)

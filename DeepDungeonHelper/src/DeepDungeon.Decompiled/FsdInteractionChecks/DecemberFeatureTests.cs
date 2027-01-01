@@ -144,11 +144,12 @@ public sealed class DecemberFeatureTests
     {
         var list = SupporterList.Entries;
         Assert.Equal("transparent-duck", Assert.Single(list, x => x.Tier==SupporterTier.Sun).Nickname);
-        Assert.Equal(2,list.Count(x=>x.Tier==SupporterTier.Moon));
+        Assert.Equal(3,list.Count(x=>x.Tier==SupporterTier.Moon));
         Assert.Single(list,x=>x.Tier==SupporterTier.Star);
         var fox = Assert.Single(list,x=>x.Tier==SupporterTier.Moon && x.Nickname=="狐狸");
         Assert.Equal("狐狸",fox.Nickname);
         var rin = Assert.Single(list,x=>x.Tier==SupporterTier.Moon && x.Nickname=="Rin");
+        var shinyu = Assert.Single(list,x=>x.Tier==SupporterTier.Moon && x.Nickname=="Shinyu");
         var star=Assert.Single(list,x=>x.Tier==SupporterTier.Star);
         Assert.True(SupporterList.Fits(90,75,10,175));
         Assert.False(SupporterList.Fits(90,75,10,174));
@@ -161,6 +162,7 @@ public sealed class DecemberFeatureTests
                 Assert.All(list,x=>Assert.NotEmpty(x.Label));
                 Assert.Equal("狐狸",fox.Label);
                 Assert.Equal("Rin",rin.Label);
+                Assert.Equal("Shinyu",shinyu.Label);
                 Assert.Equal("chiy",star.Label);
                 Assert.Equal(3,list.Select(x=>x.Tooltip).Distinct().Count());
                 Assert.True(FsdEngine.SearchContains(DdhLanguage.Text("特别鸣谢","Special thanks"),"特别鸣谢"));

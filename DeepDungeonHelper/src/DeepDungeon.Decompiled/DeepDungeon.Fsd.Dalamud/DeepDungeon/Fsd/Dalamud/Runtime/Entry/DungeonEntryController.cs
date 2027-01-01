@@ -25,7 +25,8 @@ internal sealed partial class DungeonEntryController : IDisposable
 	private int _requestedFloor;
     internal int AllowedEntrances { get; init; }
     private bool _floorSent;
-    private bool RequireProof => SaveEventCompat.Strict || _context?.FarmingPlan?.Target!=null;
+    private bool RequireProof => SaveEventCompat.Strict || _context?.FarmingPlan?.Target!=null ||
+        _context?.FarmingPlan?.FreshSeries==true;
     private int NewEntryMask => _saveSelectionSent && _prepared==null && !_floorSent ? AllowedEntrances : 0;
 
 	private readonly int _preferredSlot;
@@ -350,6 +351,10 @@ internal sealed partial class DungeonEntryController : IDisposable
                         requested=_requestedFloor, slots=entryUiObservation.Slots.Select(s=>new {s.Index,s.Empty,s.Enterable,s.StartFloor}).ToArray() });
                     return Fail(NoFreeSlotReason(context.FarmingPlan, _requestedFloor, entryUiObservation.Slots));
 				}
+                if (context.FarmingPlan is { PreservedClimbSlot:not null } series &&
+                    (array.Length!=1 || !series.MayCreateIn(array[0].Index,entryUiObservation.Slots)))
+                    return Fail(L10n.Text("未能核对保留的原档与另一空槽，已停止。",
+                        "Cannot verify the original save and a different free slot. Stopped."),true);
 				_bound = array.FirstOrDefault((SaveSlotSnapshot slot) => slot.Index == _preferredSlot, array[0]);
 			}
 			if (!entryUiObservation.Slots.Any((SaveSlotSnapshot slot) =>
@@ -434,6 +439,12 @@ internal sealed partial class DungeonEntryController : IDisposable
                         sent = EntryUiReader.ActivateChoice((AtkUnitBase*)current.Address, _text["START_MENU_ENTER"]);
                         break;
                     case EntryAction.SelectSave:
+                        if (_prepared==null && context.FarmingPlan?.MayCreateIn(SourceSlot,current.Slots)==false)
+                        {
+                            sourceConflict=true;
+                            reason="reserved-slot-changed";
+                            break;
+                        }
                         if (RequireProof && Proof != null && (current.Slots == null ||
                             !Proof.Continue(SourceFloor, current.Slots, _operator, false)))
                         {
@@ -509,7 +520,7 @@ internal sealed partial class DungeonEntryController : IDisposable
                     return Fail("存檔來源確認失敗，已保留存檔。",true);
                 if (_prepared == null)
                 {
-                    Proof = AllowedEntrances!=0
+                    Proof = AllowedEntrances!=0 || _context?.FarmingPlan?.FreshSeries==true
                         ? CreatedSaveProof.ForTarget(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
                             _operator.Actor,_operator.Job,current.Slots,true,SaveEventCompat.Strict)
                         : CreatedSaveProof.AfterSelection(_dungeon.DutyDungeonId,SourceSlot,SourceFloor,
