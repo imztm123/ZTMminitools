@@ -835,6 +835,7 @@ public sealed class FloorPhaseController
 					IsTargetable = actor.IsTargetable,
 					ObjectKind = actor.ObjectKind,
 					SharedTimelineState = actor.SharedTimelineState,
+                    arg = actor.LanternArg,
 					position = new
 					{
 						x = actor.Position.X,

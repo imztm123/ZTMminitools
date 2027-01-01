@@ -42,15 +42,35 @@ internal partial class FsdEngine
 				v2 = v3 = false;
 			ImGui.TextDisabled(L10n.Text("组队模式按职责自动分配目标", "Party roles assign targets automatically"));
 		}
+		bool intuitionOnly = farmingMode==FarmingMode.Hoard && _configuration.SearchHoardWithIntuitionOnly;
+        if ((all || pane==Pane.Hoard) && farmingMode==FarmingMode.Hoard)
+        {
+            ImGui.BeginDisabled(ProgressionPauseLocked || num ||
+                assigned && _configuration.Farming.PartyFor(farmingMode).Role==FixedPartyRole.Member);
+            if (ImGui.Checkbox(L10n.Text("仅在感知宝藏生效时探索","Search only with Intuition"),ref intuitionOnly))
+            {
+                _configuration.SearchHoardWithIntuitionOnly=intuitionOnly;
+                _configuration.Save();
+            }
+            ImGui.EndDisabled();
+            if (intuitionOnly)
+                WrapColor(MutedText,L10n.Text("已替代常规探索。没有感知效果时不盲踩，发现宝藏仍会拾取。建议同时开启下方「感知宝藏到手即用」。定向挖宝的速刷段不生效。",
+                    "Overrides regular search. No blind probing without Intuition. Visible hoards are still collected. Pair with Use Intuition on pickup. Rush sets are unaffected."));
+        }
 		ImGui.BeginDisabled(ProgressionPauseLocked || num || assigned);
         bool flag = false;
         if (all || pane == Pane.Hoard)
         {
-		ImGui.BeginDisabled(targeted || FarmingTargetPolicy.LocksHoard(farmingMode));
+		ImGui.BeginDisabled(intuitionOnly || targeted || FarmingTargetPolicy.LocksHoard(farmingMode));
 		DrawIcon(GuideIcons.Hoard);
-		flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref v);
+		bool normal = !intuitionOnly && v;
+        flag = ImGui.Checkbox(L10n.Text("探索埋藏的宝藏", "Search for the Accursed Hoard"), ref normal);
+        if(flag) v=normal;
 		ImGui.EndDisabled();
 		DrawIntuition();
+        if(farmingMode==FarmingMode.Hoard && !v && !intuitionOnly && _configuration.PreferSightOverIntuition)
+            WrapColor(WarningText,L10n.Text("当前未开启宝藏探索，到手即用不会触发。可开启「仅在感知宝藏生效时探索」。",
+                "Intuition on pickup requires a hoard search mode. Enable Search only with Intuition to skip blind probing."));
         }
         bool num4 = flag;
         if (all || pane == Pane.Chests)

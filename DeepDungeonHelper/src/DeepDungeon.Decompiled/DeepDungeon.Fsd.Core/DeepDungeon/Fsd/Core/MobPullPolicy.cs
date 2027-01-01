@@ -10,6 +10,11 @@ public static class MobPullPolicy
 {
 	private static readonly string[] EurekaOrthosExcludedNames = { "美拉西迪亚复制体", "亚灵智慧之灵", "拉米亚女王", "美拉西迪亞複製體", "亞靈智慧之靈", "拉米亞女王" };
 
+	// The quota fallback may relax ordinary avoid lists, but must not
+    // initiate a fight with a dread beast to open the passage.
+    public static bool QuotaEligible(uint dungeon,uint nameId) =>
+        dungeon!=3 || nameId is not (12322 or 12323 or 12324);
+
 	public static bool IsEurekaOrthosExcludedName(string? name)
 	{
 		if (string.IsNullOrWhiteSpace(name))

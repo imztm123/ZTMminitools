@@ -234,6 +234,18 @@ internal partial class FsdEngine
     private void DrawMovementOptions()
 	{
 		Section(L10n.Text("移动辅助", "Movement"));
+        bool instantTeleport = _configuration.InstantTeleportEnabled;
+        if (ImGui.Checkbox(L10n.Text("即刻传送", "Instant teleport"), ref instantTeleport))
+        {
+            _configuration.InstantTeleportEnabled = instantTeleport;
+            _configuration.Save();
+        }
+        ImGui.SameLine();
+        DrawHelpMarker(L10n.Text("在野外手动使用以太之光，以及 DDH 自动前往入口时，尝试跳过水晶传送读条、立即完成。关闭后恢复游戏原始传送；客户端不支持时仍使用正常读条。",
+            "Try to skip the aetheryte teleport cast for manual teleports and DDH entrance travel. Turn off to use the game's normal teleport flow; unsupported clients keep the normal cast."));
+        if (instantTeleport && _instantTeleport?.IsUnavailable == true)
+            WrapColor(WarningText, L10n.Text("即刻传送当前不可用，将使用正常传送。", "Instant teleport is unavailable; normal teleporting will be used."));
+        ImGui.Separator();
         var separate = _configuration.SeparateMovement;
         if (ImGui.Button(separate ? L10n.Text("切回四宫共用", "Use shared settings") : L10n.Text("切换为分宫设置", "Use per-dungeon settings")))
         {

@@ -456,8 +456,8 @@ internal sealed partial class GripExchangeController : IDisposable
                 _stableAt = now;
                 ctx.EntryView.Aim(npc.GameObjectId, _vendor.NpcId, dungeon.TerritoryIdOutside, now);
             }
-            if (now - _stableAt < 350 ||
-                (now - _stableAt < NpcViewTarget.TurnBudget && NpcViewTarget.OnScreen(npc.Position) == false)) return false;
+            if (now - _stableAt < 350 || !ctx.EntryView.Prepare(ctx,npc,_vendor.NpcId,
+                dungeon.TerritoryIdOutside,"grip")) return false;
             string speaker = PtEntryText.Normalize(npc.Name.TextValue);
             if (NpcInteractionGuard.TryInteract(_vendor.NpcId, "Grip", out _, out var interacted, _npc))
             {

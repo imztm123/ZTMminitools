@@ -64,6 +64,44 @@ internal static class SprintPacketSender
 
 	public static bool IsAvailable => SendPacket != null && UseActionOpcode != 0;
 
+	// DR's PositionUpdatePacket path uses the same NetworkModuleProxy send
+	// function and internal marker as the sprint packet. Unlike IsAvailable,
+	// raw packet injection must not require a resolved UseAction opcode.
+	internal unsafe static bool TrySendRawUpstreamPacket(byte[] packet, out string failure)
+	{
+		failure = string.Empty;
+		if (packet.Length == 0)
+		{
+			failure = "empty-packet";
+			return false;
+		}
+		SendPacketDelegate? sendPacket = SendPacket;
+		if (sendPacket == null)
+		{
+			failure = "network-send-signature-unavailable";
+			return false;
+		}
+		try
+		{
+			Framework* framework = Framework.Instance();
+			if (framework == null || framework->NetworkModuleProxy == null)
+			{
+				failure = "packet-network-module-unavailable";
+				return false;
+			}
+			fixed (byte* payload = packet)
+			{
+				sendPacket(framework->NetworkModuleProxy, payload, 0u, InternalPacketMarker);
+			}
+			return true;
+		}
+		catch (Exception ex)
+		{
+			failure = ex.GetType().Name + ": " + ex.Message;
+			return false;
+		}
+	}
+
     [System.Diagnostics.Conditional("DDH_TW")]
     internal static void ObserveDispatch(SprintPacketDispatchResult result,string failure,bool automatic)
     {

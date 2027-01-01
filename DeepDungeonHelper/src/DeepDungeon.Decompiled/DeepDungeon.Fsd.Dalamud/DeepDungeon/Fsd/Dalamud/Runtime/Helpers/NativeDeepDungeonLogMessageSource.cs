@@ -161,6 +161,22 @@ public sealed class NativeDeepDungeonLogMessageSource : IDisposable
 		case 9217u:
 		case 10287u:
 		case 11251u:
+		// Aetheryte teleport cancellation / refusal notices. The instant
+		// teleport controller uses these to release its temporary state; they
+		// do not need string/parameter payloads.
+		case 4000u:
+		case 1661u:
+		case 1662u:
+		case 1663u:
+		case 1664u:
+		case 1665u:
+		case 1666u:
+		case 1667u:
+		case 1668u:
+		case 1669u:
+		case 1670u:
+		case 1671u:
+		case 1672u:
 		{
 			int count = item.Parameters.Count;
 			uint value = ((count > 0) ? ((uint)item.Parameters[0].IntValue) : 0u);

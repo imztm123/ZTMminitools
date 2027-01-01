@@ -125,7 +125,8 @@ internal partial class FsdEngine
 							_configuration.Save();
 							ClearStalePauseFeedback();
 						}
-						if (_fsfScenarioIndex == 2)
+						DrawHoardDifficulty(farming.DungeonId,_fsfScenarioIndex switch {1=>31,2=>71,_=>21},farming.TeamEnabled);
+                        if (_fsfScenarioIndex == 2)
 						{
 							ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x814311) : new Vector4(1f, 0.65f, 0.15f, 1f));
 							ImGui.TextWrapped(L10n.Text("提示：71–80 层效率很差，非满强化翻车机率高，慎选。", "Floors 71–80 are inefficient and risky without max aetherpool."));
@@ -155,7 +156,9 @@ internal partial class FsdEngine
 						}
 						ImGui.TextWrapped(farming.TeamEnabled
 							? L10n.Text("新建存档反复刷所选 10 层，通关后自动删档重开。", "Repeat the selected 10 floors. Delete the save after clearing and start again.")
-							: L10n.Text("新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。", "Repeat 10 floors with Palantir and Intuition. Configure Intuition under Loot. The save is deleted after clearing."));
+							: _configuration.SearchHoardWithIntuitionOnly
+                                ? L10n.Text("仅在感知宝藏生效后寻找埋藏宝藏，不盲踩。通关后重开所选层段。","Search only with Intuition, without blind probing. Repeat the selected set after clearing.")
+                                : L10n.Text("新建存档反复刷所选 10 层挖宝：使用 Palantir 地图点位盲踩并配合「感知宝藏」（可在「寻宝」页选择到手即用或原生常规判定）；通关后自动删档重开。", "Repeat 10 floors with Palantir and Intuition. Configure Intuition under Loot. The save is deleted after clearing."));
 						ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Light ? GuideTheme.Rgb(0x665638) : new Vector4(.75f, .76f, .86f, 1f));
 						ImGui.TextWrapped(L10n.Text("全职业开放并走常规避障；使用近战职业时请勿开启偏移。", "All jobs. Standard routing. Disable height offset for melee jobs."));
 						ImGui.PopStyleColor();
@@ -738,6 +741,7 @@ internal partial class FsdEngine
 
     private Task<string>? _runExport;
     private FileInfo[]? _runHistory;
+    private readonly RunFloorIndex _runFloorIndex = new();
     private void BeginRunExport(string? selected)
     {
         if (_runExport!=null) return;
@@ -771,7 +775,7 @@ internal partial class FsdEngine
     private void DrawRunLogHistory()
     {
         ImGui.SetNextItemWidth(Math.Min(Em*18,ImGui.GetContentRegionAvail().X));
-        bool open=ImGui.BeginCombo("##ddhHistoryLogs",L10n.Text("历史日志 · 按时间导出","History · Export a run"),ImGuiComboFlags.HeightLarge);
+        bool open=ImGui.BeginCombo("##ddhHistoryLogs",L10n.Text("历史日志 · 按层数导出","History · Floors & time"),ImGuiComboFlags.HeightLarge);
         if (!open)
         {
             _runHistory=null;
@@ -781,7 +785,14 @@ internal partial class FsdEngine
         try
         {
             ImGui.TextColored(Gold,L10n.Text("选一条单独导出 · 本地时间","Select one run · Local time"));
-            try { _runHistory ??= RunLogArchive.List(DeepDungeonRunRecorder.GetLogDirectory()); }
+            try
+            {
+                if (_runHistory==null)
+                {
+                    _runHistory=RunLogArchive.List(DeepDungeonRunRecorder.GetLogDirectory());
+                    _runFloorIndex.Load(_runHistory);
+                }
+            }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException)
             {
                 ImGui.TextWrapped(L10n.Text("无法读取日志目录","Cannot read log folder"));
@@ -797,10 +808,12 @@ internal partial class FsdEngine
                     DateTime start=DateTime.TryParseExact(name[..15],"yyyyMMdd-HHmmss",
                         System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal,
                         out var result) ? result.ToLocalTime() : f.LastWriteTime;
-                    string label=$"{start:MM-dd HH:mm:ss}   {f.Length/1048576.0:F2} MiB"+
+                    var range=_runFloorIndex.Lookup(f);
+                string floor=range.HasValue ? L10n.Chinese(range.Value.Display(L10n.English)) : "…";
+                string label=$"{floor}  ·  {start:MM-dd HH:mm}–{f.LastWriteTime:HH:mm}   {f.Length/1048576.0:F2} MiB"+
                         (f.Extension==".gz" ? L10n.Text("  已压缩","  archived") : "");
                     if (ImGui.Selectable(label+"##"+name)) BeginRunExport(name);
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(name);
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{floor}   {start:MM-dd HH:mm:ss} – {f.LastWriteTime:MM-dd HH:mm:ss}\n{name}");
                 }
             }
             finally { ImGui.EndDisabled(); }

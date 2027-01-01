@@ -109,6 +109,7 @@ internal sealed partial class HohLanternSurvey(byte floor, HohLanternSession ses
         {
             ResetPaths();
             _map=map;
+            SetCoverageMap(map as NavBitmap);
             dirty=true;
         }
         if (!frame.Available || frame.ScannedObjectCount<=0)
@@ -137,6 +138,7 @@ internal sealed partial class HohLanternSurvey(byte floor, HohLanternSession ses
             }
             if (changed) ResetPaths();
             dirty |= ObserveLocations(frame);
+            TrackHall(frame);
             dirty |= changed || previousCount!=_stable.Count;
             _last=frame;
         }

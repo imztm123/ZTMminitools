@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Movement;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using DeepDungeon.Fsd.Dalamud.moveHelper;
 using DeepDungeon.Fsd.Runtime;
@@ -625,10 +626,9 @@ internal sealed class DungeonEntryController : IDisposable
         if (!retryEligible)
         {
             // Verification and transactions use their original single-dispatch path.
-            if (_verifyOnly)
-                _context.EntryView.Aim(gameObject.GameObjectId, _dungeon.NpcDataId, _dungeon.TerritoryIdOutside, now);
-            bool ok = NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, "PT entry", out string message,
-                out _, gameObject.GameObjectId);
+            if (!_context.EntryView.Prepare(_context,gameObject,_dungeon.NpcDataId,_dungeon.TerritoryIdOutside,
+                _verifyOnly ? "verify" : "bound")) return;
+            bool ok = NpcInteractionGuard.TryEnter(_dungeon.NpcDataId,gameObject.GameObjectId,out string message,out _);
             _dispatch.RecordDispatch(now);
             if (ok) _lastNativeRequestAt = now;
             TraceNpc(now, "interact", distance, ok, 0);
@@ -639,7 +639,8 @@ internal sealed class DungeonEntryController : IDisposable
         var ctx = _context;
         if (ctx.Token.IsCancellationRequested || ctx.StatusIsError || ctx.Duty.IsInDuty ||
             ctx.Duty.StateReadFailed || localPlayer.IsDead || EntranceTravel.BlockReason() != null ||
-            EntryUiReader.HasWindowOrQueue()) return;
+            EntryUiReader.HasWindowOrQueue() || UserMovementInput.IsActive ||
+            CameraInputCompat.GetCameraInputSource()!=0) return;
         if (!EntranceRoute.TryGet(_dungeon.DutyDungeonId, out var route) ||
             Service.ClientState.TerritoryType != route.Zone || !route.MatchesNpc(gameObject.BaseId, gameObject.Position) ||
             !EntranceRoute.AtInteractionDistance(localPlayer.Position, gameObject.Position))
@@ -663,7 +664,7 @@ internal sealed class DungeonEntryController : IDisposable
             case EntranceContact.Wait: return;
             case EntranceContact.Align:
                 ctx.EntryView.Aim(actor, gameObject.BaseId, route.Zone, now);
-                bool turned = NpcInteractionGuard.PrepareEntrance(gameObject, angle is > 40);
+                bool turned = NpcInteractionGuard.PrepareEntrance(gameObject, !EntranceNpcRetry.Facing(angle));
                 TraceNpc(now, "orient", distance, false, retry.TotalAttempts, previous, angle, turned, onScreen: visible);
                 SetStatus(L10n.Text("正在选中并面向入口 NPC","Facing the entrance NPC"));
                 return;
@@ -679,12 +680,13 @@ internal sealed class DungeonEntryController : IDisposable
 
         string status = L10n.Text("等待选中入口 NPC","Waiting for the entrance NPC to be selected");
         ulong? nativeResult = null;
+        if (step==EntranceContact.FacingMiss) status=L10n.Text("等待角色面向入口 NPC","Waiting to face the entrance NPC");
         bool sent = step == EntranceContact.Interact &&
             NpcInteractionGuard.TryEnter(_dungeon.NpcDataId, actor, out status, out nativeResult);
         _dispatch.RecordDispatch(now);
         if (sent) _lastNativeRequestAt = now;
         retry.Sent(actor, now);
-        TraceNpc(now, sent ? "interact" : "selection-missed", distance, sent, retry.TotalAttempts,
+        TraceNpc(now, sent ? "interact" : step==EntranceContact.FacingMiss ? "facing-missed" : "selection-missed", distance, sent, retry.TotalAttempts,
             previous, angle, null, nativeResult, visible);
         SetStatus(status);
     }

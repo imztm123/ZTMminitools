@@ -358,6 +358,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 
 	private void Draw()
 	{
+		if (_application.DrawLauncher(_screenshotMode.Enabled)) _windowCoordinator.ToggleMain();
 		_yAxis.DrawOverlay();
 		_windows.Draw();
 		_application.ClearHiddenRemoteDraft();

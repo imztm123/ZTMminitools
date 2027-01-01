@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.5.5",
+    "AssemblyVersion": "1.0.5.6",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.5-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.5-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.5-global.zip",
-    "LastUpdate": "1798747518",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.6-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.6-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.6-global.zip",
+    "LastUpdate": "1798779886",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Fixed floor 70 of Pilgrim's Traverse when knockback overlaps the halo spheres: DDH now keeps the current safe hole until the ring resolves, includes future ring forecasts, and only then moves. Fixed a false inactivity-removal stop after a normal clear or deliberate exit. Expanded automatic inactivity-prevention keys and delivery feedback."
+    "Changelog": "DDH checks that your character is facing the entrance NPC before interacting. This helps when returning after a grip exchange, checking a save or continuing a run. On floor 90 of Pilgrim's Traverse, DDH checks the circles, knockback path, landing and follow-up line attacks together. Several other bosses, including floors 40 and 70 of Eureka Orthos, get an extra route search. The normal plan runs first. Late or unsafe alternatives are discarded."
   }
 ]

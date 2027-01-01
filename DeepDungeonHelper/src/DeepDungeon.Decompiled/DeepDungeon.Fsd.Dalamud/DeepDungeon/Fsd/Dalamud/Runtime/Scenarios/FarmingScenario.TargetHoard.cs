@@ -116,7 +116,10 @@ internal sealed partial class FarmingScenario
     private bool SettleTarget(RunContext ctx,FarmingSessionDecision decision)
     {
         if (_settlementVerified) return true;
-        if (decision.Error.Length!=0 || ctx.Duty.IsInDuty || ctx.DutyFailureObserved ||
+        if (ctx.DutyFailureObserved)
+            return StopTarget(ctx,L10n.Text($"第 {_entryFloor}–{_entryFloor+9} 层攻略失败。定向挖宝已停止，保留存档。",
+                $"Floors {_entryFloor}–{_entryFloor+9} failed. Target hoard stopped. Save preserved."));
+        if (decision.Error.Length!=0 || ctx.Duty.IsInDuty ||
             ctx.AttemptAborted || !ctx.DutyCompletionObserved ||
             _entryFloor+9==Session.Plan.MaxFloor && !ctx.TerminalRewardVerified)
             return StopTarget(ctx,L10n.Text("未能核实本组通关或终局奖励。","Set completion or summit reward unverified."));

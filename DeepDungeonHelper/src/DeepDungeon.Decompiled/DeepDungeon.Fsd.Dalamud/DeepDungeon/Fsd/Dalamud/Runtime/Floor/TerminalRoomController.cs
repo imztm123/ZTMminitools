@@ -55,6 +55,9 @@ internal sealed class TerminalRoomController
 	private ulong _boundAltar;
 	private bool _altarEvidence;
 	private readonly TerminalRewardReceipt _reward = new();
+    private readonly AltarBagEvidence _altarBags = new();
+    private DateTime _nextBagSample, _nextBagRecord;
+    private bool _verifiedBySlots;
 
 	private ulong _resultAltarInteractedId;
 
@@ -372,8 +375,7 @@ internal sealed class TerminalRoomController
 				gameObject.IsTargetable, _resultAltarCompletionBefore, ctx.DutyCompletionSequence,
 				_resultExitBefore, gameObject2?.GameObjectId ?? 0, ctx.DutyFailureObserved);
 		}
-		bool credited = _resultAltarInteractedId != 0 && _reward.Increased(profile.RewardItem,
-			_resultAltarInteractedId, DeepDungeonLootTracker.LoadedRewardCount(profile.RewardItem), ctx.DutyFailureObserved);
+		bool credited = _resultAltarInteractedId != 0 && CheckAltarInventory(profile,now);
 		if (_altarEvidence && credited)
 		{
 			_resultAltarComplete = true;
@@ -383,6 +385,7 @@ internal sealed class TerminalRoomController
 			{
 				GameObjectId = _resultAltarInteractedId,
 				profile.BaseId, profile.RewardItem, countBefore = _reward.Before, countAfter = _reward.After, delta = _reward.Delta,
+                bySlots = _verifiedBySlots, bagBefore = _altarBags.Before, bagAfter = _altarBags.Last,
 				before = _resultAltarCompletionBefore,
 				after = ctx.DutyCompletionSequence,
 				evidence = profile.Evidence.ToString(),
@@ -395,7 +398,10 @@ internal sealed class TerminalRoomController
             ? OrthosSummitApproach.Expired(_resultStarted, _altarAccessibleAt, _altarDispatchedAt, now)
             : TerminalTiming.InteractionExpired(_resultStarted, _altarAccessibleAt, _altarDispatchedAt, now))
         {
-            StopResultReview("100层祭坛导航／完成确认逾时；已保留现场。", now);
+            StopResultReview(_altarEvidence && _resultAltarInteractedId!=0
+                ? L10n.Text($"100层祭坛已完成，未确认本次奖励增加（{_reward.Before?.ToString()??"?"} → {_reward.After?.ToString()??"?"}）。已保留现场，请核对背包。",
+                    $"F100 altar completed. Reward increase unverified ({_reward.Before?.ToString()??"?"} → {_reward.After?.ToString()??"?"}). Staying in the duty. Check your inventory.")
+                : "100层祭坛导航／完成确认逾时；已保留现场。", now);
         }
 		else if (gameObject==null && _boundAltar==0 && _resultAltarInteractedId==0 &&
             OrthosSummitApproach.TryWaypoint(ctx.Duty.DungeonId,ctx.Duty.Floor,Service.ClientState.TerritoryType,
@@ -451,7 +457,7 @@ internal sealed class TerminalRoomController
 					BaseId = gameObject.BaseId,
 					dispatched = dispatched,
 					failure = failure,
-					profile.RewardItem, countBefore = _reward.Before,
+					profile.RewardItem, countBefore = _reward.Before, bagBefore = _altarBags.Before,
 					completionBefore = dutyCompletionSequence
 				});
 				Service.Log.Info($"[ResultRoom] Dungeon {ctx.Duty.DungeonId} altar interaction: id={gameObject.GameObjectId}, dispatched={dispatched}, reason={failure}; awaiting {profile.Evidence}.");
@@ -459,10 +465,49 @@ internal sealed class TerminalRoomController
 		}
 	}
 
-	private bool PrepareReceipt(uint item, ulong actor, DateTime now) =>
-		_reward.Prepare(item, actor, DeepDungeonLootTracker.LoadedRewardCount(item), now);
+	private bool PrepareReceipt(uint item, ulong actor, DateTime now)
+    {
+        var count=DeepDungeonLootTracker.LoadedRewardCount(item);
+        if (_reward.Actor!=actor || _reward.Item!=item)
+        {
+            _nextBagSample=_nextBagRecord=default;
+            _verifiedBySlots=false;
+        }
+        if (actor!=0 && _resultAltarInteractedId==0 && _potdRewardDispatchedAt==default)
+            _altarBags.SampleBefore(item,actor,count,DeepDungeonLootTracker.PersonalBagCount(item),now);
+        return _reward.Prepare(item,actor,count,now);
+    }
 
-	private void WaitingForInventory() =>
+    private bool CheckAltarInventory(ResultAltarProfile profile, DateTime now) =>
+        CheckRewardInventory(profile.BaseId,profile.RewardItem,_resultAltarInteractedId,
+            _altarDispatchedAt,now,_boundAltar==_resultAltarInteractedId && _altarEvidence);
+
+    // Keep the original total-count path. A lagging total may only be supplemented
+    // by a stable delta in physical bags for this exact reward, after interaction.
+    private bool CheckRewardInventory(uint objectBaseId,uint item,ulong actor,DateTime sent,DateTime now,bool witnessed)
+    {
+        var total=DeepDungeonLootTracker.LoadedRewardCount(item);
+        bool failed=_ctx.DutyFailureObserved;
+        if (_reward.Increased(item,actor,total,failed)) return true;
+        uint dungeon=_ctx.Duty.DungeonId;
+        int floor=_ctx.Duty.Floor;
+        if (sent==default || now<sent || now<_nextBagSample || _ctx.Duty.IsTransitioning ||
+            _ctx.Duty.StateReadFailed || !AltarBagEvidence.ValidTarget(dungeon,floor,objectBaseId,item)) return false;
+        _nextBagSample=now.AddMilliseconds(125);
+        var slots=DeepDungeonLootTracker.PersonalBagCount(item);
+        var previous=_altarBags.Last;
+        bool stable=_altarBags.Corroborated(item,actor,_reward.Before,total,slots,now,witnessed,failed);
+        if (stable || now>=_nextBagRecord || previous!=slots)
+        {
+            _nextBagRecord=now.AddSeconds(10);
+            RecordReplayEvent("terminal-altar-inventory",new {dungeon,floor,item,actor,objectBaseId,
+                aggregateBefore=_reward.Before,aggregateNow=total,bagBefore=_altarBags.Before,bagNow=slots,
+                elapsedMs=(long)(now-sent).TotalMilliseconds,completion=witnessed,stable});
+        }
+        return _verifiedBySlots=stable && _reward.Increased(item,actor,slots,failed);
+    }
+
+    private void WaitingForInventory() =>
 		Status = _ctx.StatusLine = L10n.Text("正在核对领奖前的背包数量。", "Checking inventory before claiming the reward.");
 
 	private void FinishResult(bool stayInDuty)
@@ -494,7 +539,7 @@ internal sealed class TerminalRoomController
 	{
         _routes.Final(message, now);
 		RecordReplayEvent("terminal-reward-unverified", new { _reward.Actor, _reward.Item,
-			_reward.Before, _reward.After, _reward.Delta, _altarEvidence, message });
+			_reward.Before, _reward.After, _reward.Delta, _altarEvidence, bagBefore=_altarBags.Before, bagAfter=_altarBags.Last, message });
         Suspend();
 		_navHelper.Cancel();
 		RunContext ctx = _ctx;
@@ -560,8 +605,13 @@ internal sealed class TerminalRoomController
         {
             Arrived(Target(TerminalLeg.PotdReward, gameObject, _potdRewardProfile.BaseId, _potdRewardPosition,
                 _potdRewardProfile.ItemId), now, localPlayer.Position, "奖励", "waiting-reward-confirmation");
-            int? after = DeepDungeonLootTracker.LoadedRewardCount(_potdRewardProfile.ItemId);
-            if (_reward.Increased(_potdRewardProfile.ItemId, _potdRewardId, after, _ctx.DutyFailureObserved) &&
+            bool consumed=gameObject is {IsTargetable:false};
+            bool witness=AltarBagEvidence.WitnessedPotd(consumed,_potdRewardCompletionBefore,
+                _ctx.DutyCompletionSequence,_ctx.DutyFailureObserved);
+            bool increased=CheckRewardInventory(_potdRewardProfile.BaseId,_potdRewardProfile.ItemId,
+                _potdRewardId,_potdRewardDispatchedAt,now,witness);
+            int? after=_reward.After;
+            if (increased &&
 				Potd200RewardPolicy.CanConfirm(_reward.Before, after, gameObject is { IsTargetable: false },
                 _potdRewardCompletionBefore, _ctx.DutyCompletionSequence, _ctx.DutyFailureObserved))
             {
@@ -575,7 +625,8 @@ internal sealed class TerminalRoomController
                     after,
                     completionBefore = _potdRewardCompletionBefore,
                     completionNow = _ctx.DutyCompletionSequence,
-                    evidence = "inventory-increase"
+                    evidence = _verifiedBySlots ? "inventory-slot-increase" : "inventory-increase",
+                    bagBefore=_altarBags.Before, bagAfter=_altarBags.Last, consumed
                 });
                 _potdRewardId = 0;
                 _potdRewardDispatchedAt = default;

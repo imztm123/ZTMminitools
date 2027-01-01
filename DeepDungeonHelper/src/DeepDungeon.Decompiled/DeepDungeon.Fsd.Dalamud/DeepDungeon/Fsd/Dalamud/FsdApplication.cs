@@ -729,6 +729,8 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		_ownedEncounter?.DrawOverlay();
 	}
 
+	public bool DrawLauncher(bool screenshot) => _module.DrawLauncher(screenshot);
+
 	public void DrawRunSummary() => _module.DrawRunSummary();
 
 	public void DrawStartupReport(bool automatic, bool partyDisabled, bool grounded, float offset) =>

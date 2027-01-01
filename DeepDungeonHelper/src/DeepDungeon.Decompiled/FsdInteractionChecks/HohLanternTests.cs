@@ -384,4 +384,114 @@ public sealed class HohLanternTests
         }
         finally { FloorMap.Reset(); }
     }
+
+    // 110308246.zip, session 025624, floor 23. This log contains positions
+    // and state 4 but no arg, so test a verified candidate and counterexamples.
+    private static NavBitmap Wide23()
+    {
+        var key=new FloorMapKey(2,3,772,2);
+        var map=FloorMap.Get(key,23);
+        Assert.NotNull(map);
+        return new NavBitmap(map!,key,[0,0,0,0,0,42,14,14,6,0,43,15,15,7,0,201,13,13,21,0,0,0,0,0,0]);
+    }
+
+    [Fact]
+    public void HoH23_outlying_lamp_is_in_a_reachable_cell_and_must_still_be_verified()
+    {
+        FloorMap.Reset();
+        try
+        {
+            var grid=Wide23();
+            var dist=new RoomSitePlanner.RoomDistanceEstimator(grid.RoomAnchors,(_,_)=>null);
+            var real=Lamp(1073760588,238.3026f,278.0772f,0x502);
+            var risk=Lamp(1073760585,232.7881f,231.4039f,0x1D0502);
+            Vector3 at=real.Beacon.Position, from=new(274.3f,0,301.9f);
+            Assert.Empty(grid.PassageObservationPoints);
+            Assert.Equal(12,grid.RoomAnchors.Count);
+            Assert.Equal(-1,dist.RoomOf(at));
+            Assert.InRange(grid.RoomAnchors.Min(x=>Vector3.Distance(at,x.Pos)),31.27f,31.28f);
+            using var survey=new HohLanternSurvey(23,new(),true,(_,_)=>{});
+            survey.Observe(Frame(1,risk,real),grid,100);
+            Assert.True(survey.WideHall);
+            var room=survey.Locate(real.Beacon.BaseId,at,-1,grid.RoomAnchors);
+            Assert.Equal(10,room);
+            Assert.Equal(-1,survey.Locate(0,at,-1,grid.RoomAnchors));
+            Assert.Equal(-1,survey.Locate(2009507,new(1945,0,-999),-1,grid.RoomAnchors));
+            Assert.Equal(-1,survey.Locate(2009507,at,-1,grid.RoomAnchors.Where(x=>x.Room!=10).ToList()));
+            Assert.Equal(7,survey.Locate(2009507,at,7,grid.RoomAnchors));
+            PassageGoal? Pick(int id,ushort state=4) => survey.FindExit(
+                [risk.Beacon with {Room=5},real.Beacon with {Room=id,State=state}],[],grid.RoomAnchors,[],
+                q=>Vector3.Distance(q,from),_=>true,null,false,200,out _);
+            Assert.True(Pick(room) is {IsSearch:true}); // one sample
+            survey.Observe(Frame(2,risk,real),grid,200);
+            Assert.True(Pick(-1) is {IsSearch:true}); // old 30 m cut-off
+            var selected=Pick(room);
+            Assert.Equal(real.Beacon.ActorId,selected?.ActorId);
+            Assert.Equal(at,selected!.Value.Position);
+            Assert.True(Pick(room,16) is {IsSearch:true});
+            Assert.True(Pick(room,1024) is {IsSearch:true});
+            foreach(var p in new[]{from,new Vector3(216.203f,0,354.167f),new Vector3(384.1f,0,351.7f)})
+            {
+                var way=HohLanternSurvey.Plan(survey.SafeTerrain(grid),p,at,new(),default);
+                Assert.NotNull(way);
+                Assert.True(HohLanternPolicy.Trigger.HasArrived(way!.Points[^1],at));
+            }
+            // Deloading can permit a stand-off observation but never a transfer.
+            survey.Observe(Frame(3,risk),grid,300);
+            var probe=survey.FindExit([risk.Beacon],[],grid.RoomAnchors,[],q=>Vector3.Distance(from,q),
+                _=>true,null,false,300,out _);
+            Assert.True(probe is {IsSearch:true,Room:10,SearchDoor:<0});
+            Assert.True(Vector3.Distance(probe!.Value.Position,at)>5);
+            survey.Observe(Frame(4,risk,real),grid,400);
+            Assert.True(Pick(room) is {IsSearch:true});
+            survey.Observe(Frame(5,risk,real),grid,500);
+            Assert.Equal(real.Beacon.ActorId,Pick(room)?.ActorId);
+            var unknown=real with {Arg=null};
+            survey.Observe(Frame(6,risk,unknown),grid,600);
+            survey.Observe(Frame(7,risk,unknown),grid,700);
+            Assert.True(Pick(room) is {IsSearch:true});
+        }
+        finally { FloorMap.Reset(); }
+    }
+
+    [Fact]
+    public void HoH23_sweeps_corners_once_then_waits_for_a_fresh_scan_or_picks_a_new_live_lamp()
+    {
+        FloorMap.Reset();
+        try
+        {
+            var grid=Wide23();
+            var risk=Lamp(1073760585,232.7881f,231.4039f,0x1F0502);
+            Vector3 start=new(384.1f,0,351.7f);
+            var visited=grid.RoomAnchors.Select(r=>new PassageGoal(r.Room,r.Pos).Key).ToHashSet();
+            using var survey=new HohLanternSurvey(23,new(),true,(_,_)=>{});
+            survey.Observe(Frame(1,risk),grid,0);
+            PassageGoal? Find(long now,out bool exhausted) => survey.FindExit([risk.Beacon],
+                [],grid.RoomAnchors,[],q=>Vector3.Distance(start,q),g=>!visited.Contains(g.Key),null,false,now,out exhausted);
+            int extra=0;
+            while(Find(100,out var exhausted) is { } g)
+            {
+                Assert.False(exhausted);
+                Assert.True(g.IsSearch && g.SearchDoor<0 && g.ActorId==0);
+                Assert.True(survey.SafeTerrain(grid).CanStand(g.Position));
+                Assert.True(visited.Add(g.Key));
+                Assert.InRange(++extra,1,4*grid.RoomAnchors.Count);
+            }
+            Assert.True(extra>0);
+            Assert.Null(Find(3200,out var blocked));
+            Assert.False(blocked);
+            survey.Observe(Frame(2,risk),grid,3310);
+            Assert.Null(Find(3310,out blocked));
+            Assert.True(blocked);
+            var far=Lamp(77,384,354,0x502);
+            survey.Observe(Frame(3,risk,far),grid,3400);
+            survey.Observe(Frame(4,risk,far),grid,3500);
+            var target=survey.FindExit([risk.Beacon,far.Beacon with { Room=18 }],[],grid.RoomAnchors,
+                [],q=>Vector3.Distance(start,q),g=>!visited.Contains(g.Key),null,false,3500,out blocked);
+            Assert.Equal(77ul,target?.ActorId);
+            Assert.False(blocked);
+        }
+        finally {FloorMap.Reset();}
+    }
+
 }

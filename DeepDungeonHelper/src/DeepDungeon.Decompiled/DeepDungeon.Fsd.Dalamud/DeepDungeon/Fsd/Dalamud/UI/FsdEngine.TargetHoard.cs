@@ -85,6 +85,7 @@ internal partial class FsdEngine
             WrapColor(WarningText,L10n.Text("请重新选择本地宫的宝藏。","Select a sack for this dungeon."));
             return true;
         }
+        DrawHoardDifficulty(selected.Dungeon,selected.First,farming.TeamEnabled);
         int start=selected.FirstEntry;
         string fast=start<selected.First ? L10n.Text($"{start}–{selected.First-1} 层速刷 > ",$"Rush F{start}–{selected.First-1} > ") : "";
         WrapColor(SuccessText,L10n.Text($"预计路线　{fast}{Math.Max(start,selected.First)}–{selected.Last} 层挖宝",
@@ -131,4 +132,15 @@ internal partial class FsdEngine
         WrapColor(SuccessText,L10n.Text($"{b.Zh} · {floor}–{floor+9} 层{stage} · 实收 {amount} · 已完成 {rounds} 轮",
             $"{b.En} · {stage} F{floor}–{floor+9} · Received {amount} · Routes {rounds}"));
     }
+
+    internal static bool WarnSoloHoard(uint dungeon,int first,bool team) =>
+        !team && (dungeon==1 ? first is >=101 and <=200 : dungeon is 2 or 3 or 4 && first is >=31 and <=100);
+
+    private static void DrawHoardDifficulty(uint dungeon,int first,bool team)
+    {
+        if (WarnSoloHoard(dungeon,first,team))
+            WrapColor(WarningText,L10n.Text("此宝藏难度较高，推荐组队挖掘。",
+                "This hoard is more difficult to reach. A party is recommended."));
+    }
+
 }

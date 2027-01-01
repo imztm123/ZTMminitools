@@ -323,11 +323,17 @@ internal partial class FsdEngine
         }
         Section(L10n.Text("本次设置","Run options"));
         var boxes=party.Enabled && f.Mode!=FarmingMode.SpeedLeveling ? TeamPolicy.Targets(f.Mode,party.Role) :
-            FarmingTargetPolicy.Constrain(f.Mode,new FarmingTargets(preferences.BandedEnabled==true,preferences.OpenGold,preferences.OpenSilver,preferences.OpenBronze),f.AllowPalaceSilver(f.Mode));
+            FarmingTargetPolicy.Constrain(f.Mode,new FarmingTargets(FarmingSettings.WantsHoard(f.Mode,preferences.BandedEnabled==true,_configuration.SearchHoardWithIntuitionOnly),preferences.OpenGold,preferences.OpenSilver,preferences.OpenBronze),f.AllowPalaceSilver(f.Mode));
         bool skip=member&&f.Mode==FarmingMode.DeepProgression;
         string coffers=skip?"":(boxes.Gold?L10n.Text("金箱 ","Gold "):"")+(boxes.Silver?L10n.Text("银箱 ","Silver "):"")+(boxes.Bronze?L10n.Text("铜箱","Bronze"):"");
         if(string.IsNullOrWhiteSpace(coffers))coffers=L10n.Text("不开普通宝箱","No regular coffers");
         if(targeted&&!member)coffers=L10n.Text("挖宝段 · ","Hunt sets · ")+coffers;
+        if (f.Mode==FarmingMode.Hoard && !member && _configuration.SearchHoardWithIntuitionOnly)
+            ImGui.TextWrapped(L10n.Text("埋藏宝藏 · 仅感知生效时探索","Hoard · Intuition only"));
+        if (targeted && !party.Enabled && f.SelectedSack() is { } tier)
+            DrawHoardDifficulty(tier.Dungeon,tier.First,false);
+        if (!targeted && f.Mode==FarmingMode.Hoard && !party.Enabled && f.DungeonId==4)
+            DrawHoardDifficulty(f.DungeonId,_fsfScenarioIndex switch {1=>31,2=>71,_=>21},false);
         ImGui.TextWrapped(coffers+"  ·  "+(member?L10n.Text("队长管理共享道具","Leader manages items"):CurrentGuideStrategy()));
         if(!emergency)
         {

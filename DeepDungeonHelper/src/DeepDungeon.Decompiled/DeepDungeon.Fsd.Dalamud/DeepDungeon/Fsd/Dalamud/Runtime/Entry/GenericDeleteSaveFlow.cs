@@ -54,6 +54,7 @@ public sealed partial class GenericDeleteSaveFlow
 	private DateTime _lastMenuFire = DateTime.MinValue;
 
 	private bool _firstProbeDone;
+    private long _contactStarted;
 
 	private bool _deleteSlotClickSent;
 
@@ -155,6 +156,7 @@ public sealed partial class GenericDeleteSaveFlow
 		_noWindowSince = DateTime.Now;
 		_lastMenuFire = DateTime.MinValue;
 		_firstProbeDone = false;
+        _contactStarted=0;
 		_deleteSlotClickSent = false;
 		_deleteSubmittedAt = null;
 		_targetSlotObservedEmptyAfterDelete = false;
@@ -478,7 +480,11 @@ public sealed partial class GenericDeleteSaveFlow
 		{
 			return false;
 		}
-		if (!flag4 && !IsOnCooldown("npc-probe"))
+		if (flag4) _contactStarted=0;
+        if (_contactStarted!=0 && Environment.TickCount64-_contactStarted>30000)
+            return Fail(L10n.Text("入口对话未打开，已保留存档。请重新靠近入口 NPC。",
+                "Entrance dialogue did not open. Save preserved. Approach the NPC again."),"entrance-contact");
+        if (!flag4 && !IsOnCooldown("npc-probe"))
 		{
 			bool flag5 = DateTime.Now < _postInteractUntil;
 			bool flag6 = _noWindowSince != DateTime.MinValue && DateTime.Now - _noWindowSince >= InteractionTiming.GetRetryInterval();
@@ -588,8 +594,9 @@ public sealed partial class GenericDeleteSaveFlow
 						{
 							_approach.Reset();
 							_npcNavHelper?.Cancel();
-							_ctx?.EntryView.Aim(gameObject.GameObjectId, _dungeon.NpcDataId, _dungeon.TerritoryIdOutside, Environment.TickCount64);
-                            if (!NpcInteractionGuard.TryInteract(_dungeon.NpcDataId, _dungeon.Name + " Del", out string status))
+							if (_contactStarted==0) _contactStarted=Environment.TickCount64;
+                            if (!_ctx.EntryView.Prepare(_ctx,gameObject,_dungeon.NpcDataId,_dungeon.TerritoryIdOutside,"reset")) return;
+                            if (!NpcInteractionGuard.TryEnter(_dungeon.NpcDataId, gameObject.GameObjectId, out string status,out _))
 							{
 								_lastNpcNotFound = DateTime.Now;
 								SetStatus(status);

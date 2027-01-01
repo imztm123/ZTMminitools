@@ -49,7 +49,10 @@ internal static class DeepDungeonRunLogExporter
             if (logs.Length==0 && snapshots.Length==0 && diagnostics==null) throw new FileNotFoundException("No matching DDH logs.");
             Directory.CreateDirectory(destinationDirectory);
             string prefix=SanitizeFileSegment(hostIdentity.Split('.',2)[0]);
-            string output=Path.Combine(destinationDirectory,$"{prefix}-运行日志-{DateTime.Now:yyyyMMdd-HHmmssfff}.zip");
+            string floors=string.Join("_",logs.Select(log=>RunFloorLabel.Read(log).Tag)
+                .Where(label=>label.Length>0).Distinct());
+            string suffix=floors.Length>0 ? "-"+floors : "";
+            string output=Path.Combine(destinationDirectory,$"{prefix}-运行日志-{DateTime.Now:yyyyMMdd-HHmmssfff}{suffix}.zip");
             string staging=output+"."+Guid.NewGuid().ToString("N")+".tmp";
             try
             {

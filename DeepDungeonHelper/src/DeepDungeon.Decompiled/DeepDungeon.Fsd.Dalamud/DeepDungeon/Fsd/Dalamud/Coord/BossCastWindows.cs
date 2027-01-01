@@ -132,9 +132,10 @@ internal sealed class BossCastWindows
         Current=new(s,_generation,action,target,end,playerCast,allies,twisters,false);
     }
 
-    internal static bool CanMove(Frame f,NavigationObservation o,float speed)
+    internal static bool CanMove(Frame f,NavigationObservation o,float speed) => CanMove(f.Snapshot,o,speed);
+
+    internal static bool CanMove(EncounterPlanningSnapshot s,NavigationObservation o,float speed)
     {
-        var s=f.Snapshot;
         var age=(o.At-s.CapturedAt).TotalSeconds;
         return age is >= -.01 and <= .25 && !s.BossDead && s.EncounterId!=0 && !s.UsesDutyTerrain &&
             float.IsFinite(o.Position.LengthSquared()+o.Velocity.LengthSquared()) && speed is >0 and <50 &&

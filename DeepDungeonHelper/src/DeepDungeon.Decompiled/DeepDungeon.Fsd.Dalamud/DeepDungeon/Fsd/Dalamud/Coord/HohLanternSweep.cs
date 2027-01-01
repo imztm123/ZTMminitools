@@ -90,7 +90,7 @@ internal sealed partial class HohLanternSurvey
         Func<PassageGoal,bool> eligible, PassageGoal? previous, bool party, long now, out bool exhausted)
     {
         exhausted=false;
-        if (!Avoiding || _last is not {Available:true,ScannedObjectCount:>0} frame)
+        if ((!Avoiding && !WideHall) || _last is not {Available:true,ScannedObjectCount:>0} frame)
         {
             _emptySince=null;
             return null;
@@ -139,6 +139,11 @@ internal sealed partial class HohLanternSurvey
             return Report(exit ?? pending, exit.HasValue ? "verified-candidate" : "party-pending");
         }
 
+        if (!sampling && InspectRemembered(live,rooms,distance,eligible) is { } inspect)
+        {
+            _emptySince=null;
+            return Report(inspect,"reacquire");
+        }
         // Prefer unexplored marked rooms, then sweep the reachable graph.
         // Door observations cover rooms whose center is blocked or has no line of sight.
         PassageGoal? next=null;
@@ -169,6 +174,12 @@ internal sealed partial class HohLanternSurvey
             return Report(next,"search");
         }
 
+        if (InspectEdges(rooms,marked,distance,eligible,previous) is { } edge)
+        {
+            _emptySince=null;
+            return Report(edge,"wide-edge");
+        }
+
         // Never fall back to a risky lamp just because path planning or polling failed.
         if (!_emptySince.HasValue) { _emptySince=now; _emptyFrame=frame.RefreshSequence; }
         exhausted=now-_emptySince.Value>=3000 && frame.RefreshSequence>_emptyFrame;
@@ -185,7 +196,9 @@ internal sealed partial class HohLanternSurvey
         {
             _lastSearch=key;
             record("hoh-lantern-search",new {floor,reason,selected=goal?.ActorId,room=goal?.Room,
-                key=goal?.Key,avoid=_risks.Keys.ToArray(),failed=_failedProbes.Count});
+                key=goal?.Key,avoid=_risks.Keys.ToArray(),failed=_failedProbes.Count,
+                wide=WideHall,remembered=_remembered.Count,edges=_edges.Count,covered=_covered.Count,
+                x=goal?.Position.X,z=goal?.Position.Z});
         }
         return goal;
     }

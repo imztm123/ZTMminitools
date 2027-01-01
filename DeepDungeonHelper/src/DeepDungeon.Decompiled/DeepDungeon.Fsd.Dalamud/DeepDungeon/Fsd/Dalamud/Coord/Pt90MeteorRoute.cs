@@ -11,6 +11,9 @@ namespace DeepDungeon.Fsd.Dalamud.Coord;
 // current forecast. The original follower continues to own a safe route.
 internal sealed class Pt90MeteorRoute
 {
+    // One common budget across boss searches. Use at most the first
+    // half for direct approaches so bends cannot be starved.
+    internal const int DirectLimit=BossSearchBudget.Primary, TotalLimit=BossSearchBudget.Total;
     private readonly record struct Leg(Vector2 Via,Vector2 Stop,bool Bend=false);
     private Leg? _old;
     private int _generation;
@@ -117,7 +120,7 @@ internal sealed class Pt90MeteorRoute
 
         // Rebuild the trajectory from the observed player, including any startup
         // and acceleration. The validator applies the knockback exactly once.
-        internal bool Safe(Leg leg,ref int evaluated,out float margin)
+        internal bool Safe(Leg leg,ref int evaluated,out float margin,bool preview=false)
         {
             var end=leg.Stop;
             var landing=end+Direction;
@@ -167,10 +170,26 @@ internal sealed class Pt90MeteorRoute
             {
                 if (h.Kind!=EncounterHazardKind.Impact) continue;
                 double at=(h.Activation-Request.Now).TotalSeconds;
-                if (at<time || at>Impact) continue;
-                float clearance=h.Shape.Distance(new WPos(end.X,end.Y))-.6f;
+                if (at<time || at>Horizon) continue;
+                // 44266 snapshots before the forced travel begins. A late
+                // meteor may still hit the departure point during that delay.
+                // Check the landing too, including any later beam. Leave the
+                // moving part to the actual displacement simulator.
+                var push=s.Knockbacks[0].Timing;
+                bool landed=at>=Impact+push.ApplicationDelay+push.Duration;
+                if (!landed && at>Impact+push.ApplicationDelay) continue;
+                Vector2 atImpact=landed ? landing : end;
+                float clearance=h.Shape.Distance(new WPos(atImpact.X,atImpact.Y))-.6f;
                 if (clearance<0) return false;
                 margin=Math.Min(margin,clearance);
+            }
+            if (preview)
+            {
+                // Score the weaker of spatial clearance and time left to
+                // reach the lane. A slightly wider lane is not worth arriving
+                // with only one frame to spare. Preserve a tight sole exit.
+                margin=Math.Min(margin,(float)(Impact-time-.05)*_speed);
+                return true;
             }
             points[n++]=new(end,Horizon){CommandVelocity=Vector2.Zero};
             ++evaluated;
@@ -241,11 +260,16 @@ internal sealed class Pt90MeteorRoute
         float depth=MathF.Max(0,trial.Width-.5f*trial.Direction.Length());
         float side=Vector2.Dot(o.Position-mid,trial.Side);
         float increment=trial.Width/8;
-        float best=float.NegativeInfinity;
+        // Rank the whole strip before invoking the simulator. Unused
+        // capacity from the direct stage is available to bent approaches.
+        Span<Leg> shortlist=stackalloc Leg[TotalLimit];
+        Span<float> scores=stackalloc float[TotalLimit];
         Leg? selected=null;
         for(int step=0;step<2 && selected==null;step++)
         {
-            for(int i=0;i<60 && checkedCount<12;i++)
+            int used=0;
+            int limit=step==0 ? DirectLimit : TotalLimit;
+            for(int i=0;i<60;i++)
             {
                 int j=i/3;
                 float v=j==0?side:j==1?0:side+((j%2==0?1:-1)*(j/2))*increment;
@@ -253,11 +277,29 @@ internal sealed class Pt90MeteorRoute
                 var end=mid+trial.Side*v+back*u;
                 var via=step==0?end:Vector2.Lerp(o.Position,end,.46f)+trial.Side*((j%2==0?1:-1)*increment*1.2f);
                 var leg=new Leg(via,end,step!=0);
-                if (!trial.Safe(leg,ref checkedCount,out float margin)) continue;
-                float score=margin-.02f*(Vector2.Distance(o.Position,via)+Vector2.Distance(via,end));
-                if (score>best) { best=score; selected=leg; }
-                if (margin>.85f) break;
+                if (!trial.Safe(leg,ref checkedCount,out float margin,preview:true)) continue;
+                // The centre ray and player ray can coincide. Do not spend
+                // two full simulations on the same geometry and timeline.
+                if (shortlist[..used].Contains(leg)) continue;
+                float score=margin-.035f*(Vector2.Distance(o.Position,via)+Vector2.Distance(via,end));
+                int slot=used;
+                while(slot>0 && scores[slot-1]<score) --slot;
+                if (slot>=shortlist.Length) continue;
+                for(int a=Math.Min(used,shortlist.Length-1);a>slot;--a)
+                {
+                    shortlist[a]=shortlist[a-1];
+                    scores[a]=scores[a-1];
+                }
+                shortlist[slot]=leg;
+                scores[slot]=score;
+                used=Math.Min(used+1,shortlist.Length);
             }
+            for(int i=0;i<used && checkedCount<limit;++i)
+                if (trial.Safe(shortlist[i],ref checkedCount,out _))
+                {
+                    selected=shortlist[i];
+                    break;
+                }
         }
         Checked=checkedCount;
         if (selected is { } safe) return Accept(safe,trial,checkedCount,safe.Bend?"bend":"direct");

@@ -1,6 +1,10 @@
+#nullable enable
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
+using DeepDungeon.Fsd.Dalamud.GameState;
+using DeepDungeon.Fsd.Dalamud.Movement;
+using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
@@ -30,13 +34,13 @@ internal static class NpcInteractionGuard
         result = null;
         interacted = 0;
 		status = statusPrefix + ": locating NPC";
-		IGameObject gameObject = FindByBaseId(baseId);
+		IGameObject? gameObject = FindByBaseId(baseId);
 		if (gameObject == null || (expected != 0 && gameObject.GameObjectId != expected))
 		{
 			status = statusPrefix + ": NPC not found, waiting for load...";
 			return false;
 		}
-		IPlayerCharacter localPlayer = Service.LocalPlayer;
+		IPlayerCharacter? localPlayer = Service.LocalPlayer;
 		if (localPlayer == null)
 		{
 			status = statusPrefix + ": waiting for player";
@@ -60,6 +64,8 @@ internal static class NpcInteractionGuard
         if (!mustBeSelected && (ptr->Target != actual || NeedsRetarget(Service.TargetManager.Target?.GameObjectId, id)))
             Service.TargetManager.Target = gameObject;
         if (ptr->Target != actual || Service.TargetManager.Target?.GameObjectId != id) return false;
+        if (mustBeSelected && !EntranceNpcRetry.Facing(EntranceNpcRetry.Angle(
+            localPlayer.Position,gameObject.Position,localPlayer.Rotation))) return false;
         result = ptr->InteractWithObject(actual, checkLineOfSight: true);
         interacted = id;
 		status = statusPrefix + ": interacted with NPC";
@@ -78,10 +84,20 @@ internal static class NpcInteractionGuard
         if (npc.Address == 0 || npc.GameObjectId == 0 || !npc.IsTargetable || npc.IsDead) return false;
         var aim = npc.Position;
         if (!Selected(npc)) Service.TargetManager.Target = npc;
-        if (!turn || !float.IsFinite(aim.LengthSquared())) return false;
+        if (!turn || !float.IsFinite(aim.LengthSquared()) ||
+            Service.LocalPlayer is not { IsDead:false,IsCasting:false,Address:not 0 } player ||
+            DutyState.IsClientTransitioning || UserMovementInput.IsActive ||
+            CameraInputCompat.GetCameraInputSource()!=0 || EntranceTravel.BlockReason()!=null ||
+            !Selected(npc)) return false;
+        var delta=aim-player.Position;
+        if (!float.IsFinite(delta.LengthSquared()) || delta.X*delta.X+delta.Z*delta.Z<.01f) return false;
         var manager = ActionManager.Instance();
         if (manager == null) return false;
         manager->AutoFaceTargetPosition(&aim, 0xE0000000uL);
+        // Auto-face may be disabled or ignored. Use the same game rotation
+        // primitive as gaze handling. Callers re-read on a later framework tick.
+        if (!EntranceNpcRetry.Facing(EntranceNpcRetry.Angle(player.Position,aim,player.Rotation)) && Selected(npc))
+            ((GameObject*)player.Address)->SetRotation(System.MathF.Atan2(delta.X,delta.Z));
         return true;
     }
 

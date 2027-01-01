@@ -158,6 +158,7 @@ internal partial class FsdEngine : IDisposable
 	private readonly int?[] _recoveryPotionCounts = new int?[DungeonCatalog.All.Length];
 
 	private readonly FsdSettings _configuration;
+    private readonly BackgroundRendering _backgroundRendering = new();
 
 	private readonly FsdExecutionLease _executionLease;
 
@@ -239,6 +240,8 @@ internal partial class FsdEngine : IDisposable
 	private int _lastOffsetSyncFloor = int.MinValue;
 
 	private AutoSprintController? _autoSprint;
+
+	private InstantTeleportController? _instantTeleport;
 
 	private DeepDungeonScopeService? _scopeService;
 	internal bool HeightOffsetAllowed => _scopeService?.HeightOffsetAllowed == true;
@@ -1497,6 +1500,7 @@ internal partial class FsdEngine : IDisposable
 		_spinBossMovementFactory = spinBossMovementFactory;
 		_stateObserver = stateObserver;
 		_logMessageSource = new NativeDeepDungeonLogMessageSource(Service.GameInteropProvider);
+		_instantTeleport = new InstantTeleportController(_configuration, _logMessageSource);
 		ChatEvents.Message += ObserveTrap;
 	}
 
@@ -1675,8 +1679,10 @@ internal partial class FsdEngine : IDisposable
 
 	public void Update(IFramework framework)
 	{
+		_backgroundRendering.Update(_configuration.PauseBackgroundRendering);
 		UpdateLocalNotice();
 		VNav.Tick();
+		_instantTeleport?.Update();
 		long frameStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		_ddHost?.FloorController.BeginFrameworkUpdate();
 		_fsfScenarioIndex = GetEffectiveScenarioIndex();
@@ -2049,6 +2055,8 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
+		_backgroundRendering.Dispose();
+        _runFloorIndex.Dispose();
 		_manualBoss.Stop();
 		ChatEvents.Message -= ObserveTrap;
 		VNav.Reset();
@@ -2073,6 +2081,8 @@ internal partial class FsdEngine : IDisposable
 		{
 		}
 		_ddHost = null;
+		_instantTeleport?.Dispose();
+		_instantTeleport = null;
 		try
 		{
 			_logMessageSource.Dispose();
@@ -2220,7 +2230,7 @@ internal partial class FsdEngine : IDisposable
 						})
 						: farming.NormalizeHoardEntrance(num))));
 		FixedPartyOptions fixedParty = farming.PartyFor(farmingMode);
-		FsdFarmingRequest request2 = new FsdFarmingRequest(farmingMode, flag2 ? SaveUse.Prepared : SaveUse.Create, startFloor, preferences.Cycles, preferences.Infinite, new FarmingTargets(preferences.BandedEnabled == true, preferences.OpenGold, preferences.OpenSilver, preferences.OpenBronze), request, num)
+		FsdFarmingRequest request2 = new FsdFarmingRequest(farmingMode, flag2 ? SaveUse.Prepared : SaveUse.Create, startFloor, preferences.Cycles, preferences.Infinite, new FarmingTargets(FarmingSettings.WantsHoard(farmingMode,preferences.BandedEnabled==true,_configuration.SearchHoardWithIntuitionOnly), preferences.OpenGold, preferences.OpenSilver, preferences.OpenBronze), request, num)
 		{
 			FixedParty = fixedParty,
 			SummitRush = farming.IsRush(farmingMode),

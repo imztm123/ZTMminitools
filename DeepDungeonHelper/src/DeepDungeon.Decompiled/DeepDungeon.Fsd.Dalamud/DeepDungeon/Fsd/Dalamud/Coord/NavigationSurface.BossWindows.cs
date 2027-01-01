@@ -143,4 +143,39 @@ internal sealed partial class NavigationSurface
             twisters=w.Twisters.Length,nearestTwister=Point(_twister?.Nearest),allies=w.Allies.Length
         });
     }
+
+    private ExflammeusRoute? _exflammeus;
+    private DateTime _fireLog;
+    private NavigationCommand? EarlyExflammeus(float speed,INavigationGrid? grid)
+    {
+        if (_snapshot==null) return null;
+        try
+        {
+            var manual=_direct.WasCancelledByUser || UserMovementInput.IsActive;
+            if (_direct.WasCancelledByUser) _direct.ClearCancellation();
+            var previous=_route==null ? (NavigationCommand?)null : _follower.CopyForPrediction().Step(_observed);
+            _exflammeus??=new();
+            var decision=_exflammeus.Select(_snapshot,_observed,_playerId(),speed,_observation.BaseSpeed??speed,grid,manual,previous);
+            if (decision is { } command && (_observed.At>=_fireLog || _exflammeus.Reason=="early"))
+            {
+                _fireLog=_observed.At.AddMilliseconds(450);
+                _record("eo99-fire-move",new { action=31344, _exflammeus.Reason,manual,
+                    at=_exflammeus.At, slack=_exflammeus.Slack, speed, position=Point(_observed.Position),
+                    target=Point(command.Target), prior=Point(previous?.Target), velocity=Point(_observed.Velocity),
+                    playerCast=Service.LocalPlayer?.CastActionId, castActive=Service.LocalPlayer?.IsCasting });
+            }
+            return decision;
+        }
+        catch(Exception e)
+        {
+            _exflammeus?.Reset();
+            if(_observed.At>=_fireLog)
+            {
+                _fireLog=_observed.At.AddSeconds(5);
+                _record("eo99-fire-fallback",new { reason=e.GetType().Name });
+            }
+            return null;
+        }
+    }
+
 }

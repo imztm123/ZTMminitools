@@ -190,7 +190,8 @@ public sealed class RunContext : IDisposable
 		RunOptions = new RunOptionsProvider(defaults);
 		ChestInteraction = new FsdChestInteraction(configuration, RunOptions)
         {
-            CollectRevealed = options => FloorWorkPolicyBuilder.Build(FarmingPlan, options).CollectRevealed
+            CollectRevealed = options => FloorWorkPolicyBuilder.Build(FarmingPlan, options)
+                .WithIntuition(FarmingPlan,Configuration.SearchHoardWithIntuitionOnly,Knowledge.Floor).CollectRevealed
         };
 	}
 

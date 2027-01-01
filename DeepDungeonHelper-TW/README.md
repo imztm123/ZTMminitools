@@ -1,6 +1,13 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.7 · Dalamud API 13 · .NET 9**
+**台服 1.0.4.8 · Dalamud API 13 · .NET 9**
+
+## 1.0.4.8 更新
+
+- 四宮回到入口時會再確認角色是否面向 NPC，改善兌換聚魔柄、核對存檔及接續探索時已選取 NPC 卻無法對話的問題。
+- 朝聖交錯路 90 層會一併檢查黃圈、擊退路徑、落點與後續直線攻擊。正統優雷卡 40、70 層等首領新增安全路線搜尋。原路線會先交給角色執行，額外計算獨立進行，過期結果會捨棄。
+- 改善天之御柱大型樓層的出口搜尋、正統優雷卡 99 層提早走位及登頂獎勵確認。挖寶可選擇只在感知寶藏生效時搜尋，單人挑戰高樓層寶藏會提示難度。
+- 新增遊戲內懸浮圖示、背景暫停畫面算繪與即刻傳送選項。紀錄清單會顯示樓層。個別輔助功能依用戶端支援情況而定。
 
 ## 1.0.4.7 更新
 
@@ -74,7 +81,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.7-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.4.8-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 

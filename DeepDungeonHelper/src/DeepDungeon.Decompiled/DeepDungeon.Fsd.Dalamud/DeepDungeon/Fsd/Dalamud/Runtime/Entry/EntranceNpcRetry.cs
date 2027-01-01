@@ -5,7 +5,7 @@ using DeepDungeon.Fsd.Core;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
-internal enum EntranceContact { Align, Wait, Interact, SelectionMiss, Walk, Exhausted }
+internal enum EntranceContact { Align, Wait, Interact, SelectionMiss, Walk, Exhausted, FacingMiss }
 
 // An entry can span many ticks. Only a window or queue is evidence of a reply.
 // Never retain a pointer, issue multiple walks, or carry a turn across actors.
@@ -19,6 +19,8 @@ internal sealed class EntranceNpcRetry
     private float? _approachYaw;
     private Vector3 _approachStart;
     private long? _aimAt;
+    private long _nextTurn;
+    internal static bool Facing(float? angle) => angle is >=0 and <=40;
     private const int MaxAttempts = 6;
     private const int TurnMs = 200;
     private const int LastReplyMs = 5000;
@@ -66,14 +68,19 @@ internal sealed class EntranceNpcRetry
         if (_aimAt.HasValue)
         {
             long elapsed = now - _aimAt.Value;
-            if (elapsed < TurnMs || (onScreen == false && elapsed < NpcViewTarget.TurnBudget))
+            if (elapsed < TurnMs || now < _nextTurn || (Facing(angle) && onScreen == false && elapsed < NpcViewTarget.TurnBudget))
                 return EntranceContact.Wait;
-            // Facing is advisory. Even if a client ignores auto-face, allow the
-            // normal native line-of-sight check once the right actor is selected.
-            return selected ? EntranceContact.Interact : EntranceContact.SelectionMiss;
+            if (!selected) return EntranceContact.SelectionMiss;
+            if (Facing(angle)) return EntranceContact.Interact;
+            // Visibility is not character rotation. Re-aim without extending
+            // this attempt or charging each framework tick as an interaction.
+            if (elapsed >= NpcViewTarget.TurnBudget) return EntranceContact.FacingMiss;
+            _nextTurn=now+TurnMs;
+            return EntranceContact.Align;
         }
-        if (selected && angle is <= 40 && onScreen != false) return EntranceContact.Interact;
+        if (selected && Facing(angle) && onScreen != false) return EntranceContact.Interact;
         _aimAt = now;
+        _nextTurn = now+TurnMs;
         return EntranceContact.Align;
     }
 

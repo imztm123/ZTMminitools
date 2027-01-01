@@ -77,7 +77,7 @@ internal partial class FsdEngine
 
 	private void DrawDesktopOptions()
 	{
-		Section(L10n.Text("桌面悬浮窗", "Desktop overlay"));
+		Section(L10n.Text("游戏内悬浮图标", "In-game launcher"));
 		var s = _configuration;
 		void Toggle(string label, bool value, Action<bool> set)
 		{
@@ -86,7 +86,22 @@ internal partial class FsdEngine
 			_nextDesktopSample = 0;
 			s.Save();
 		}
-		Toggle(L10n.Text("启用桌面悬浮窗", "Enable overlay"), s.DesktopOverlayEnabled, v => { s.DesktopOverlayEnabled = v; _desktopFault = null; });
+		Toggle(L10n.Text("显示 DDH 悬浮图标","Show DDH icon"), s.LauncherEnabled,
+            v => { s.LauncherEnabled=v; _launcher.Cancel(); });
+        if (s.LauncherEnabled)
+        {
+            InlineIfFits(Em*8);
+            if (ImGui.SmallButton(L10n.Text("重置图标位置","Reset icon position")))
+            {
+                _launcher.Cancel();
+                s.LauncherX=s.LauncherY=-1;
+                s.Save();
+            }
+            ImGui.TextWrapped(L10n.Text("单击图标开关主面板，拖动调整位置。截图模式下自动隐藏。",
+                "Click to toggle the main panel. Drag to move. Hidden in screenshot mode."));
+        }
+        Section(L10n.Text("桌面悬浮窗", "Desktop overlay"));
+        Toggle(L10n.Text("启用桌面悬浮窗", "Enable desktop overlay"), s.DesktopOverlayEnabled, v => { s.DesktopOverlayEnabled = v; _desktopFault = null; });
 		if (!s.DesktopOverlayEnabled) return;
 		InlineIfFits(Em*7);
 		if (ImGui.SmallButton(L10n.Text("预览 10 秒", "Preview 10 s")))

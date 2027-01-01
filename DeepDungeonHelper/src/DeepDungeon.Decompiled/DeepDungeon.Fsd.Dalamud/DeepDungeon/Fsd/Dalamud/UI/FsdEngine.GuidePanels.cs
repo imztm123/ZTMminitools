@@ -30,8 +30,8 @@ internal partial class FsdEngine
         new(Pane.Boss,"手打首领走位","Boss movement"),new(Pane.Movement,"移动辅助","Movement"),
         new(Pane.Height,"高度偏移","Height offset"),new(Pane.Activity,"防挂机","Idle prevention")];
     private static readonly Destination[] SettingsPages = [
-        new(Pane.Entrance,"前往入口","Entrance"),new(Pane.Appearance,"主题与语言","Appearance"),new(Pane.Desktop,"桌面悬浮窗","Overlay"),
-        new(Pane.Privacy,"截图隐私","Screenshot"),
+        new(Pane.Entrance,"前往入口","Entrance"),new(Pane.Appearance,"主题与语言","Appearance"),new(Pane.Desktop,"悬浮窗","Overlays"),
+        new(Pane.Privacy,"截图显示","Capture & display"),
         new(Pane.Notices,"消息提醒","Notices"),new(Pane.Remote,"远程通知","Remote alerts"),new(Pane.Commands,"快捷指令","Commands")];
     private static readonly Destination[] HelpPages = [
         new(Pane.FirstSteps,"从这里开始","Start here"),new(Pane.Audit,"出发检查","Preflight"),new(Pane.Issues,"常见问题","Help"),
@@ -211,6 +211,7 @@ internal partial class FsdEngine
                 case Pane.Desktop: DrawDesktopOptions(); break;
                 case Pane.Privacy:
                     if(drawPrivacy!=null)drawPrivacy(); else drawHeight(DrawIcon);
+                DrawBackgroundRendering();
                     break;
                 case Pane.Notices: DrawNotificationSettings(false); break;
                 case Pane.Remote: DrawRemoteSettings(); break;
@@ -258,4 +259,21 @@ internal partial class FsdEngine
         try { Jump(page,pane,L10n.Text("前往检查","Check setting")); }
         finally { ImGui.PopID(); }
     }
+
+    private void DrawBackgroundRendering()
+    {
+        ImGui.Spacing();
+        Section(L10n.Text("后台显示","Background display"));
+        bool enabled=_configuration.PauseBackgroundRendering;
+        if (ImGui.Checkbox(L10n.Text("后台暂停画面渲染","Pause background rendering"),ref enabled))
+        {
+            _configuration.PauseBackgroundRendering=enabled;
+            _configuration.Save();
+        }
+        ImGui.TextWrapped(L10n.Text("切到其他应用时暂停游戏画面绘制，每 5 秒刷新一帧。切回游戏自动恢复。已开启其他插件的同类功能时，请只保留一处。",
+            "Pauses game rendering while another app is active. Refreshes every 5 seconds and resumes when you return. Use only one plugin for this feature."));
+        if (enabled && _backgroundRendering.Unavailable)
+            WrapColor(WarningText,L10n.Text("当前客户端无法启用，已保留正常显示。","Unavailable on this client. Rendering normally."));
+    }
+
 }

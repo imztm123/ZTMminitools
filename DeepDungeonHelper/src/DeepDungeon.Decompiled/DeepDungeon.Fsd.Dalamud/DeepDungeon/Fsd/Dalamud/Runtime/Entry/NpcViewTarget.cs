@@ -2,6 +2,8 @@
 using System;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Types;
+using DeepDungeon.Fsd.Dalamud.Movement;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 
@@ -15,6 +17,43 @@ internal sealed class NpcViewTarget
     private ulong _id;
     private uint _baseId, _zone;
     private long _until;
+    private long _began, _lastAlign;
+
+    // These callers have independent receipts and timeouts. Never borrow
+    // normal-entry movement or retry state for a save, delete or exchange.
+    internal static bool Ready(bool selected,float? angle,bool? visible,long elapsed,long sinceTurn) =>
+        selected && EntranceNpcRetry.Facing(angle) && sinceTurn>=200 &&
+        (visible!=false || elapsed>=TurnBudget);
+
+    internal bool Prepare(RunContext ctx,IGameObject npc,uint expected,uint zone,string stage)
+    {
+        if (expected==0 || expected!=npc.BaseId || npc.GameObjectId==0 || npc.Address==0 ||
+            !npc.IsTargetable || npc.IsDead || Service.ClientState.TerritoryType!=zone ||
+            ctx.Duty.IsInDuty || ctx.Duty.IsTransitioning || ctx.Duty.StateReadFailed ||
+            ctx.Token.IsCancellationRequested || ctx.StatusIsError || DutyState.IsClientTransitioning ||
+            Service.LocalPlayer is not {IsDead:false} player || !EntranceRoute.AtInteractionDistance(player.Position,npc.Position) ||
+            EntranceTravel.BlockReason()!=null || EntryUiReader.HasWindowOrQueue() ||
+            UserMovementInput.IsActive || CameraInputCompat.GetCameraInputSource()!=0) return false;
+        long now=Environment.TickCount64;
+        var actor=npc.GameObjectId;
+        bool same=actor==_id && _baseId==expected && _zone==zone && _began!=0 && now>=_began && now-_began<4500;
+        bool selected=NpcInteractionGuard.Selected(npc);
+        var angle=EntranceNpcRetry.Angle(player.Position,npc.Position,player.Rotation);
+        var visible=OnScreen(npc.Position);
+        if(Ready(selected,angle,visible,same?now-_began:0,same?now-_lastAlign:200))
+        {
+            _began=0;
+            return true;
+        }
+        if (same && now-_lastAlign<200) return false;
+        if (!same) _began=now;
+        _lastAlign=now;
+        Aim(actor,expected,zone,now);
+        bool called=NpcInteractionGuard.PrepareEntrance(npc,!EntranceNpcRetry.Facing(angle));
+        ctx.RecordDiagnostic?.Invoke("entrance-facing",new { stage,expected,actor,selected,angle,visible,called,
+            current=EntranceNpcRetry.Angle(player.Position,npc.Position,player.Rotation) });
+        return false;
+    }
 
     internal static bool? OnScreen(Vector3 position)
     {
@@ -35,7 +74,7 @@ internal sealed class NpcViewTarget
         _until = now + TurnBudget;
     }
 
-    internal void Clear() => _id = 0;
+    internal void Clear() { _id=0; _began=_lastAlign=0; }
     internal bool Matches(ulong id, uint baseId, uint zone, long now) =>
         id != 0 && id == _id && baseId == _baseId && zone != 0 && zone == _zone && now < _until;
 

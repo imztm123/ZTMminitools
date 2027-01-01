@@ -27,6 +27,9 @@ public sealed class FarmingSettings
     public int TargetHoardRounds { get; set; } = 1;
     public int TargetHoardQuantity { get; set; } = 10;
 
+    public static bool WantsHoard(FarmingMode mode, bool enabled, bool intuitionOnly) =>
+        enabled || (mode==FarmingMode.Hoard && intuitionOnly);
+
     public HoardBand? SelectedSack()
     {
         if (TargetSacks!=null && TargetSacks.TryGetValue(DungeonId,out var item))

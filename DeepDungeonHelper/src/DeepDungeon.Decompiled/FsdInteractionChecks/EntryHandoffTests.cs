@@ -123,4 +123,70 @@ public sealed class EntryHandoffTests
         Assert.Equal(0,s.TotalAttempts);
     }
 
+
+    [Theory]
+    [InlineData(true,200)]
+    [InlineData(false,900)]
+    [InlineData(null,200)]
+    public void Selecting_the_actor_is_not_proof_of_turning(bool? screen,int originalSendAt)
+    {
+        var r=new EntranceNpcRetry();
+        Assert.Equal(EntranceContact.Align,r.Next(1,0,2.5f,true,179,true,screen));
+        Assert.NotEqual(EntranceContact.Interact,r.Next(1,originalSendAt,2.5f,true,179,true,screen));
+        Assert.False(NpcViewTarget.Ready(true,179,screen,2000,2000));
+        Assert.False(NpcViewTarget.Ready(true,null,screen,2000,2000));
+        Assert.False(NpcViewTarget.Ready(true,float.NaN,screen,2000,2000));
+        Assert.False(NpcViewTarget.Ready(false,0,screen,2000,2000));
+        Assert.False(NpcViewTarget.Ready(true,0,screen,2000,10));
+        Assert.True(NpcViewTarget.Ready(true,1,screen,2000,200));
+    }
+
+    [Fact]
+    public void Rebound_is_corrected_before_the_next_native_click_and_failure_is_bounded()
+    {
+        var r=new EntranceNpcRetry();
+        Assert.Equal(EntranceContact.Align,r.Next(1,0,2,true,175,true,true));
+        Assert.Equal(EntranceContact.Align,r.Next(1,200,2,true,175,true,true));
+        Assert.Equal(EntranceContact.Interact,r.Next(1,420,2,true,5,true,true));
+        var stuck=new EntranceNpcRetry();
+        int walks=0;
+        for(long t=0;t<30000;t+=50)
+        {
+            var step=stuck.Next(777,t,2.5f,true,179,true,true);
+            Assert.NotEqual(EntranceContact.Interact,step);
+            if(step==EntranceContact.FacingMiss)stuck.Sent(777,t);
+            if(step==EntranceContact.Walk){stuck.Finish();walks++;}
+            if(step==EntranceContact.Exhausted)
+            {
+                Assert.Equal(6,stuck.TotalAttempts);
+                Assert.Equal(1,walks);
+                return;
+            }
+        }
+        Assert.Fail("Facing retries did not stop");
+    }
+
+
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    [InlineData(3u)]
+    [InlineData(4u)]
+    public void Verified_arrival_cannot_skip_facing_after_a_vendor_or_a_target_switch(uint area)
+    {
+        Assert.True(EntranceRoute.TryGet(area,out var route));
+        Vector3 player=route.Origin-new Vector3(0,0,2.5f);
+        var error=EntranceNpcRetry.Angle(player,route.Origin,MathF.PI);
+        Assert.False(NpcViewTarget.Ready(true,error,true,2500,1600));
+        Assert.False(NpcViewTarget.Ready(false,0,true,2500,1600));
+        Assert.True(NpcViewTarget.Ready(true,0,true,2500,1600));
+        Assert.False(NpcViewTarget.Ready(true,0,false,200,200));
+        var r=new EntranceNpcRetry();
+        Assert.Equal(EntranceContact.Align,r.Next(25,0,2.5f,false,error,false));
+        Assert.Equal(EntranceContact.Wait,r.Next(25,100,2.5f,true,1,false));
+        Assert.Equal(EntranceContact.Align,r.Next(25,220,2.5f,true,error,false));
+        Assert.Equal(EntranceContact.Wait,r.Next(25,240,2.5f,true,2,false));
+        Assert.Equal(EntranceContact.Interact,r.Next(25,430,2.5f,true,2,false));
+    }
+
 }

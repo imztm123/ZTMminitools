@@ -213,4 +213,117 @@ public sealed class Pt90MeteorRouteTests
             is {Kind:NavigationCommandKind.Move,Correction:null});
     }
 
+
+    // CN 1.0.5.4. Local session 210259, plans 555/558 and the fourth
+    // push. All three returned no-safe-path after twelve checks.
+    [Theory]
+    [InlineData(0,-307.21133f,-290.687f,2.618086,1.0)]
+    [InlineData(1,-307.21133f,-290.687f,2.33288,1.0)]
+    [InlineData(2,-310.9054f,-287.1544f,2.336398,0.5)]
+    public void Late_meteors_do_not_consume_the_entire_budget_before_testing_a_safe_lane(int sample,float x,float z,double hit,double duration)
+    {
+        EncounterHazard[] circles=sample switch
+        {
+            0=>[new(new SDCircle(new(-300.00763f,-300.00763f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-305.68396f,-283.0396f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-288.71594f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-316.97565f,-305.68396f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-288.71594f,-300.00763f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-305.68396f,-316.97565f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-277.39374f,-300.00763f),6f),Zero.AddSeconds(0.9631115),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-277.39374f),6f),Zero.AddSeconds(2.9597812),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-311.32983f,-288.71594f),6f),Zero.AddSeconds(2.9597812),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-311.32983f,-300.00763f),6f),Zero.AddSeconds(2.9597812),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-311.32983f),6f),Zero.AddSeconds(2.9597812),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-283.0396f,-305.68396f),6f),Zero.AddSeconds(2.9597812),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-294.36182f,-316.97565f),6f),Zero.AddSeconds(2.9597812),EncounterHazardKind.Impact)],
+            1=>[new(new SDCircle(new(-300.00763f,-300.00763f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-305.68396f,-283.0396f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-288.71594f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-316.97565f,-305.68396f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-288.71594f,-300.00763f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-305.68396f,-316.97565f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-277.39374f,-300.00763f),6f),Zero.AddSeconds(0.6779053),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-277.39374f),6f),Zero.AddSeconds(2.674575),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-311.32983f,-288.71594f),6f),Zero.AddSeconds(2.674575),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-311.32983f,-300.00763f),6f),Zero.AddSeconds(2.674575),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-311.32983f),6f),Zero.AddSeconds(2.674575),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-283.0396f,-305.68396f),6f),Zero.AddSeconds(2.674575),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-294.36182f,-316.97565f),6f),Zero.AddSeconds(2.674575),EncounterHazardKind.Impact)],
+            2=>[new(new SDCircle(new(-277.39374f,-300.00763f),6f),Zero.AddSeconds(0.9193352),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-305.68396f,-283.0396f),6f),Zero.AddSeconds(0.9193352),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-288.71594f),6f),Zero.AddSeconds(0.9193352),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-316.97565f,-305.68396f),6f),Zero.AddSeconds(0.9193352),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-288.71594f,-300.00763f),6f),Zero.AddSeconds(0.9193352),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-305.68396f,-316.97565f),6f),Zero.AddSeconds(0.9193352),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-277.39374f),6f),Zero.AddSeconds(2.9149712),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-311.32983f,-288.71594f),6f),Zero.AddSeconds(2.9911014),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-311.32983f,-300.00763f),6f),Zero.AddSeconds(2.9911014),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-311.32983f),6f),Zero.AddSeconds(2.9911014),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-283.0396f,-305.68396f),6f),Zero.AddSeconds(2.9911014),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-294.36182f,-316.97565f),6f),Zero.AddSeconds(2.9911014),EncounterHazardKind.Impact),
+                new(new SDCircle(new(-300.00763f,-300.00763f),6f),Zero.AddSeconds(2.9911014),EncounterHazardKind.Impact)],
+            _=>throw new ArgumentException()
+        };
+        Vector2 pos=new(x,z);
+        var t=Zero.AddSeconds(hit);
+        var push=new K.Knockback(new(-314.16803f,-285.87775f),30,t,
+            direction:135f.Degrees(),kind:K.Kind.DirForward,actionID:44266);
+        object boxed=new KnockbackPrediction(push,false,false,.5f,0)
+            {Timing=new(.766666667,duration,44266,0,true)};
+        typeof(KnockbackPrediction).GetProperty("UnsafeLanding",BindingFlags.NonPublic|BindingFlags.Instance)!
+            .SetValue(boxed,new SDInvertedRect(Center,Axis.ToDirection(),19,19,19));
+        var s=Scene(0) with {Hazards=circles,Knockbacks=[(KnockbackPrediction)boxed]};
+        var frame=Frame(s) with {End=t.AddSeconds(-.3)};
+        var p=new Pt90MeteorRoute();
+        var cmd=p.Select(frame,Observe(pos,0),1,6,null,Wait(pos),null,0,.1);
+        Assert.True(cmd is {Kind:NavigationCommandKind.Move},p.Reason);
+        Assert.InRange(p.Checked,1,12);
+        Assert.True(p.Landing.HasValue);
+        float distance=Vector2.Distance(pos,cmd!.Value.Target)+Vector2.Distance(cmd.Value.Target,p.Stop!.Value);
+        Assert.True(hit-.1-distance/6>=.25,"Prefer the available lane with reaction margin");
+        Assert.True(s.Arena.Contains(new WPos(p.Landing.Value.X,p.Landing.Value.Y)-Center));
+        foreach (var h in circles)
+            if (h.Activation>t && h.Activation<t.AddSeconds(.76))
+                Assert.True(h.Shape.Distance(new WPos(p.Stop!.Value.X,p.Stop.Value.Y))>.6f);
+    }
+
+
+    // A beam only intersecting the forced part of the trajectory passes
+    // the cheap endpoint screen. This exercises the full simulation budget.
+    private static Pt90MeteorRoute MidFlightStripe(float halfWidth)
+    {
+        var s=Scene(0,45,false) with {Hazards=[
+            new(new SDRect(Center,Axis.ToDirection(),40,40,halfWidth),Zero.AddSeconds(6.1),EncounterHazardKind.Impact)
+        ]};
+        var start=new Vector2(-310.6066f,-310.6066f);
+        var p=new Pt90MeteorRoute();
+        p.Select(Frame(s),Observe(start,0),1,6,null,Wait(start),null,0,.10);
+        return p;
+    }
+
+    [Fact]
+    public void Impossible_pushes_can_use_the_whole_direct_and_bend_budget_without_forcing_a_move()
+    {
+        var p=MidFlightStripe(50);
+        Assert.Equal("no-safe-path",p.Reason);
+        Assert.Null(p.Stop);
+        Assert.True(Pt90MeteorRoute.DirectLimit>=32);
+        Assert.True(Pt90MeteorRoute.TotalLimit-Pt90MeteorRoute.DirectLimit>=32);
+        Assert.Equal(Pt90MeteorRoute.TotalLimit,p.Checked);
+    }
+
+
+    [Theory]
+    [InlineData(12f)]
+    [InlineData(14f)]
+    public void A_stripe_mid_push_can_require_more_than_twelve_checks(float halfWidth)
+    {
+        var p=MidFlightStripe(halfWidth);
+        Assert.Equal("direct",p.Reason);
+        Assert.NotNull(p.Stop);
+        Assert.True(p.Landing.HasValue);
+        Assert.InRange(p.Checked,13,BossSearchBudget.Primary);
+    }
+
 }

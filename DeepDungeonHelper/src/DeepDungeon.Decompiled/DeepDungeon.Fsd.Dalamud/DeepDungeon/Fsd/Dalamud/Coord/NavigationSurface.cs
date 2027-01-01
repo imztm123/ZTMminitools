@@ -195,6 +195,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 	private int _backgroundGeneration = -1;
 
 	private PendingPlan? _pendingPlan;
+	private BossRouteSupplement? _supplement;
 
 	private Vector2? _lastAttackApproachGoal;
 
@@ -597,6 +598,9 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
         }
 		if (!haloMove.HasValue && BossCasts!=null && region==null)
             wingMove = CheckBossWindow(goal.EncounterId, speed, planningGrid);
+        if (!wingMove.HasValue && region==null && ExflammeusRoute.Matches(_snapshot))
+            wingMove = EarlyExflammeus(speed,planningGrid);
+        else if (!ExflammeusRoute.Matches(_snapshot)) _exflammeus?.Reset();
         if (_route == null && !wingMove.HasValue)
 		{
 			ReleaseDirect();
@@ -604,6 +608,8 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			return NavigationState.StuckRepathing;
 		}
 		NavigationCommand command = wingMove ?? _follower.Step(in _observed);
+        if (!wingMove.HasValue && _route?.Reason==BudgetEscape.Reason)
+            command=BudgetEscape.Settle(_snapshot,_route,_observed,command,planningGrid);
         if (region == null && _snapshot == null && LanternGuard?.Invoke(_observed.Position, command) == false)
         {
             DropRoute();
@@ -670,7 +676,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		try
 		{
 			correctionDecision = NativeNavigationOutput.Apply(_direct, command, playerPos, _correctionGuard, _adoptedPlanId, correctionTargetY, hasActiveRegion);
-			if (wingMove.HasValue || Pt99ArenaGuard.Active(_snapshot)) _direct.ClampFinalStep = true;
+			if (wingMove.HasValue || Pt99ArenaGuard.Active(_snapshot) || _route?.Reason==BudgetEscape.Reason) _direct.ClampFinalStep = true;
 			if (NativeNavigationOutput.MustAbortForRejectedCorrection(correctionDecision, hasActiveRegion))
 			{
 				HandleRejectedCorrection(utcNow, playerPos, region, command, correctionTargetY ?? playerPos.Y, correctionDecision);
@@ -943,6 +949,8 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		probe = region == null && encounterPlanningSnapshot == null && !flag4 && goal.EncounterId == 0
 			? HoardApproach.Match(ActiveProbe(), vector2) : null;
 		CompleteBackgroundPlan(utcNow, speed, encounterPlanningSnapshot, flag8, probe, out bool blockedProbe);
+		if (_supplement?.Pending == true && region == null && _pendingPlan == null)
+			CompleteSupplement(utcNow, speed, encounterPlanningSnapshot);
 		if (blockedProbe)
 		{
 			// Exactly one failure per finished search. NavigateOp owns the retry limit.
@@ -1481,6 +1489,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 	public void Cancel()
 	{
         if (BossCasts!=null) ResetBossWindow();
+        _exflammeus?.Reset();
         _pt70Active=false;
         _pt70Handoff=default;
         _pt70NextLog=default;
@@ -1526,6 +1535,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			_temporaryGridInner = null;
 			_temporaryGridVersion = -1L;
 			_lastTemporaryObstacleMap = null;
+			_supplement?.Dispose();
 			DrainOnDispose();
 			_observation.Reset();
 			_disposed = true;
@@ -2147,6 +2157,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		_generation++;
 		_nextReplan = nextReplan;
 		_pendingPlan?.Cancellation.Cancel();
+		_supplement?.Cancel();
 		_lastAttackApproachGoal = null;
 		_regionPlanner.Reset();
 		_currentTerrain = null;
@@ -2156,6 +2167,7 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 
 	private void StartBackgroundPlan(NavigationRequest request, ObjectiveSiteKind? probe = null)
 	{
+		_supplement?.Cancel();
 		request = request with
 		{
 			Follower = _follower.CopyForPrediction()
@@ -2289,6 +2301,10 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 			case "no-route":
 			case "budget-exhausted":
 				AdoptPlan(pendingPlan.Id, pendingPlan.Request, result);
+				// Never delay the original command or the next normal plan for a rescue.
+				if (result.Diagnostics.IntervalBudgetReached && now < _nextReplan && pendingPlan.Id == _planSequence &&
+					BudgetEscape.Eligible(pendingPlan.Request, route))
+					(_supplement ??= new BossRouteSupplement()).Start(pendingPlan.Id, pendingPlan.Generation, pendingPlan.Request, route, true, result.Terrain, _route);
 				return;
 			}
 			if (text != "request-replaced")
@@ -2322,6 +2338,37 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 		}
 	}
 
+	private void CompleteSupplement(DateTime now, float speed, EncounterPlanningSnapshot? snapshot)
+	{
+		if (!_supplement.TryTake(_planSequence, _generation, _route, out var job, out var result)) return;
+		if (result.Checks < 0 && result.Error == null) return;
+		var decision = result.Error == null ? "no-safe-path" : "supplement-failed";
+		long started = Stopwatch.GetTimestamp();
+		if (result.Route is { } route)
+		{
+			try
+			{
+				var arena = OrthosArenaGuard.Inspect(snapshot, _observed.Position, route);
+				decision = arena is { GeometryFailures: > 0 } ? "orthos-unsafe-route"
+					: CheckHandoff(job.Request, route, speed, snapshot, job.Terrain);
+				if (decision == "adopted")
+				{
+					var completion = new PlanCompletion(route, job.Request.Now, now, result.Milliseconds,
+						job.Terrain, Array.Empty<Vector3>(), _planDiagnostics, arena);
+					AdoptPlan(job.Plan, job.Request, completion);
+				}
+			}
+			catch (Exception) { decision = "budget-route-unverified"; }
+		}
+		_record("coord-boss-supplement", new
+		{
+			planId = job.Plan, decision, reason = result.Route?.Reason, checks = result.Checks,
+			limit = BossSearchBudget.Total, elapsedMs = result.Milliseconds,
+			ageMs = (now - job.Request.Now).TotalMilliseconds, handoffMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+			error = result.Error
+		});
+	}
+
 	private bool AttackApproachMakesProgress(EncounterRoute route, Vector2 target)
 	{
 		if (route.Points.Length > 1)
@@ -2349,6 +2396,15 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 					return "mechanic-handoff-passed";
 				}
 				EncounterPlanningSnapshot planned = (((object)route == _route) ? _routeSnapshot : request.Encounter);
+				if (route.Reason == BudgetEscape.Reason)
+				{
+					try
+					{
+						if (!BudgetEscape.Current(route, request, _observed, speed, snapshot, terrain))
+							return "budget-route-changed";
+					}
+					catch (Exception) { return "budget-route-unverified"; }
+				}
 				if (!Pt99ArenaGuard.Allows(snapshot, _observed.Position, command))
 					return "pt99-unsafe-handoff";
 				if (!OrthosArenaGuard.Allows(snapshot, _observed.Position, command))

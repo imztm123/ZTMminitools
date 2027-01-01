@@ -27,6 +27,12 @@ public sealed class FsdSettings : MovementOptions
 
 	public string UiThemeId { get; set; } = "starlight-gold";
 
+	public bool PauseBackgroundRendering { get; set; } = true;
+
+	public bool LauncherEnabled { get; set; } = true;
+    public float LauncherX { get; set; } = -1;
+    public float LauncherY { get; set; } = -1;
+
 	public bool DesktopOverlayEnabled { get; set; }
 	public bool DesktopBackgroundOnly { get; set; } = true;
 	public bool DesktopRunningOnly { get; set; } = true;
@@ -56,6 +62,11 @@ public sealed class FsdSettings : MovementOptions
 	public FsdRotationSettings Rotation { get; set; } = new FsdRotationSettings();
 
 	public bool AutoTravelToEntrance { get; set; } = true;
+
+	// Global movement aid; unlike the four MovementOptions entries this is
+	// intentionally not forked by SeparateMovement. Missing values in an old
+	// configuration deserialize to the initializer's opt-in default.
+	public bool InstantTeleportEnabled { get; set; } = true;
 
 	public bool PreventDutyInactivity { get; set; } = true;
 
@@ -142,6 +153,8 @@ public sealed class FsdSettings : MovementOptions
 	public int GenericRecoveryPotionHpThresholdPercent { get; set; } = 75;
 
 	public bool PreferSightOverIntuition { get; set; } = true;
+
+    public bool SearchHoardWithIntuitionOnly { get; set; }
 
 	public int SightPriorityHotkey { get; set; }
 

@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.5.4**。 [国服安装包](DeepDungeonHelper-v1.0.5.4.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.5**。 [国服安装包](DeepDungeonHelper-v1.0.5.5.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,13 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.5 更新
+
+- 四宫返回入口时会复核角色是否真正面向 NPC。改善换完聚魔柄、核对存档和续跑时已选中 NPC 却无法对话的问题。
+- 妖宫 90 层同时检查黄圈、击退路径、落点和后续直线攻击。U 宫 40、70 层等首领增加安全路线搜索。原路线先交付，补算独立进行，失效的结果会被丢弃。
+- 改善天宫大平层远处出口的搜索、U 宫 99 层提前走位及登顶奖励核验。挖宝可选择仅在感知宝藏生效时搜索，单人挑战高层宝藏会提示难度。
+- 新增游戏内悬浮图标、后台暂停画面渲染和即刻传送开关。日志列表显示楼层，荒野烛火更名为永夜荒原。
 
 ## 1.0.5.4 更新
 

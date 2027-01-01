@@ -143,6 +143,14 @@ internal sealed class Win32WindowFlasher : IFsdWindowFlasher
 		FlashWindowEx(ref info);
 	}
 
+	internal static bool GameInBackground()
+	{
+		var window=NativeGetForegroundWindow();
+		if (window==IntPtr.Zero) return false;
+		var owner=NativeGetWindowProcessId(window);
+		return owner!=0 && owner!=(uint)Environment.ProcessId;
+	}
+
 	internal static bool GameInForeground()
 	{
 		var window = NativeGetForegroundWindow();

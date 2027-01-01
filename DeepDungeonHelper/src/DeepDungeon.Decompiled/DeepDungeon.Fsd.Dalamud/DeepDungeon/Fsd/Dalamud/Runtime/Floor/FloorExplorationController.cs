@@ -604,7 +604,9 @@ internal sealed class FloorExplorationController : IDisposable
 		_siteDriver.SetNavigationMap(_navBitmap);
 		if (UsesSiteCoordination && _ctx != null)
 		{
-			_siteDriver.ConfigureWork(_ctx.DetailedMap, _ctx.Knowledge, () => FloorWorkPolicyBuilder.Build(_ctx.FarmingPlan, SnapshotRunOptions(), _ctx.Configuration.Farming.FinishSelectedHoardCoffers), RecordReplayEvent, CanClearChestOvercap);
+			_siteDriver.ConfigureWork(_ctx.DetailedMap, _ctx.Knowledge, () => FloorWorkPolicyBuilder.Build(_ctx.FarmingPlan, SnapshotRunOptions(), _ctx.Configuration.Farming.FinishSelectedHoardCoffers)
+                .WithIntuition(_ctx.FarmingPlan,_ctx.Configuration.SearchHoardWithIntuitionOnly,_ctx.Knowledge.Floor),
+                RecordReplayEvent, CanClearChestOvercap);
 		}
 		_siteSearch = new SiteSearchBoundary(_siteDriver, () => _scopeDd, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => ObjectEvidence.Current);
 		_navigation?.Cancel();
@@ -684,7 +686,7 @@ internal sealed class FloorExplorationController : IDisposable
 			&& !_ctx.Duty.IsBossFloor && !_normalActivity.PassageOpen && !_normalActivity.InCombat)
 		{
 			var last = EnemyChaseHelper.PickQuotaFallback(Service.GameObjects, position, _ctx.IsPullExcluded,
-				mob => !_ctx.IsCombatTargetSuppressed(mob.GameObjectId)
+				mob => MobPullPolicy.QuotaEligible(DungeonId,mob.NameId) && !_ctx.IsCombatTargetSuppressed(mob.GameObjectId)
 					&& !(_coordRecoveryController?.IsPullTargetUnavailable(mob.GameObjectId, mob.Position, utcNow) ?? false),
 				previousOverride);
 			if (last != null)
@@ -1843,7 +1845,8 @@ internal sealed class FloorExplorationController : IDisposable
 		FarmingPlan? plan = _ctx?.FarmingPlan;
 		return new HoardIntuitionImmediateSnapshot(
 			Mode: plan?.Mode ?? FarmingMode.DeepProgression,
-			BandedEnabled: plan?.BandedEnabled ?? false,
+			BandedEnabled: plan?.BandedEnabled == true || (plan is { Mode:FarmingMode.Hoard, TeamMember:false }
+                && _ctx?.Configuration.SearchHoardWithIntuitionOnly==true),
 			IsBossFloor: _ctx?.Duty.IsBossFloor ?? false,
 			IsInDuty: _ctx?.Duty.IsInDuty ?? false,
 			HasChatWatchers: _chatWatchers != null,
@@ -2446,7 +2449,9 @@ internal sealed class FloorExplorationController : IDisposable
 				openGold = runOptions.OpenGold,
 				openSilver = runOptions.OpenSilver,
 				openBronze = runOptions.OpenBronze,
-				bandedEnabled = runOptions.BandedEnabled
+				bandedEnabled = runOptions.BandedEnabled,
+                intuitionOnly = _ctx.FarmingPlan?.Mode==FarmingMode.Hoard && _ctx.Configuration.SearchHoardWithIntuitionOnly,
+                onPickup = UseImmediateIntuition(_ctx.FarmingPlan,_ctx.Configuration.PreferSightOverIntuition)
 			});
 			_siteDriver?.MarkRouteDirty();
 		}

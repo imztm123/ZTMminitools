@@ -20,7 +20,7 @@ public static class GuideTheme
 	private static readonly (string Id, string Button, string Label, string English)[] Themes =
 	{
 		(DefaultId, "##ddhStar", "落星矿井", "Starfall Mine"),
-		(PaperId, "##ddhWild", "荒野烛火", "Wildwood Candle"),
+		(PaperId, "##ddhWild", "永夜荒原", "Evernight Wilds"),
 		(BlockId, "##ddhBlock", "方块遗迹", "Block Ruins")
 	};
 
@@ -51,7 +51,7 @@ public static class GuideTheme
 		void Set(ImGuiCol slot, int mine, int camp, int stone, float alpha = 1f)
 			=> colors[(int)slot] = Tint(id == BlockId ? stone : id == PaperId ? camp : mine, alpha);
 
-		//                              落星矿井   荒野烛火   方块遗迹
+		//                              落星矿井   永夜荒原   方块遗迹
 		Set(ImGuiCol.Text,              0xfffcf1, 0xf1e9d8, 0x191d18);
 		Set(ImGuiCol.TextDisabled,      0xc5c9df, 0xc5bcab, 0x393e37);
 		Set(ImGuiCol.WindowBg,          0x181a33, 0x191715, 0xc3c5bf);

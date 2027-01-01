@@ -24,8 +24,8 @@ internal static class SupporterList
     [
         new(SupporterTier.Sun, "transparent-duck"),
         new(SupporterTier.Moon, "狐狸"),
-        new(SupporterTier.Moon, null), // TODO: 匿名支持者，确认公开昵称后替换 null
-        new(SupporterTier.Star, null)  // TODO: 匿名支持者，确认公开昵称后替换 null
+        new(SupporterTier.Moon, "Rin"),
+        new(SupporterTier.Star, "chiy")
     ];
 
     internal static Vector4 Ink(SupporterTier tier, bool paper, bool blocks) => tier switch

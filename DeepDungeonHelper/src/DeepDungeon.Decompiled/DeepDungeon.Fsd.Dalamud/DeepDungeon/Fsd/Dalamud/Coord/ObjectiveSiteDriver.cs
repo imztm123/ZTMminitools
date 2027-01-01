@@ -1288,7 +1288,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				{
 					var actor = evidence.PassageActors[j];
 					var beacon = new PassageBeacon(actor.GameObjectId, actor.BaseId, actor.SharedTimelineState,
-						dist.RoomOf(actor.Position), actor.Position);
+						Lanterns.Locate(actor.BaseId,actor.Position,dist.RoomOf(actor.Position),_anchors), actor.Position);
 					var candidate = new PassageGoal(beacon.Room, beacon.Position, beacon.ActorId);
 					bool eligible = !_failedWorkKeys.ContainsKey(candidate.Key) && !_observedPassageWork.Contains(candidate.Key);
 					candidates[j] = new(beacon, actor.LanternArg, Lanterns.Stable(beacon.ActorId), eligible, dist.Meters(playerPos,actor.Position));
@@ -1688,11 +1688,16 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	private unsafe PassageGoal? SelectPassageGoal(InstanceContentDeepDungeon* dd, FloorObjectEvidenceSnapshot evidence, Vector3 player, RoomSitePlanner.RoomDistanceEstimator distance, out bool exhausted, out int singleMarker)
 	{
 		exhausted = false;
-		List<PassageBeacon> list = new List<PassageBeacon>(evidence.PassageActors.Count);
+		int PassageRoom(FloorObjectEvidence actor)
+        {
+            int room=distance.RoomOf(actor.Position);
+            return Lanterns?.Locate(actor.BaseId,actor.Position,room,_anchors) ?? room;
+        }
+        List<PassageBeacon> list = new List<PassageBeacon>(evidence.PassageActors.Count);
 		using (IEnumerator<FloorObjectEvidence> enumerator = evidence.PassageActors.GetEnumerator())
 		{
 			FloorObjectEvidence current;
-			for (; enumerator.MoveNext(); list.Add(new PassageBeacon(current.GameObjectId, current.BaseId, current.SharedTimelineState, distance.RoomOf(current.Position), current.Position)))
+			for (; enumerator.MoveNext(); list.Add(new PassageBeacon(current.GameObjectId, current.BaseId, current.SharedTimelineState, PassageRoom(current), current.Position)))
 			{
 				current = enumerator.Current;
 				string key = $"pass:{current.GameObjectId}";
@@ -1790,7 +1795,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		bool Eligible(PassageGoal goal) => !_failedWorkKeys.ContainsKey(goal.Key) && !_observedPassageWork.Contains(goal.Key);
-        if (_activity.PassageOpen && !_activity.InCombat && Lanterns is { Avoiding:true } survey)
+        if (_activity.PassageOpen && !_activity.InCombat && Lanterns is { } survey &&
+            (survey.Avoiding || survey.WideHall && list.Count==0 && !partyExit))
             return survey.FindExit(list, list2, _anchors, _navigationMap?.PassageObservationPoints,
                 point => distance.Meters(player,point), Eligible, _selectedPassage, partyExit,
                 Environment.TickCount64, out exhausted);
@@ -1937,7 +1943,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			if (site.Kind == ObjectiveSiteKind.Passage)
 				Lanterns?.Failed(site.ActorId, failure?.ToString() ?? "unknown");
-            if (site.Kind == ObjectiveSiteKind.PassageSearch && Lanterns?.Avoiding == true)
+            if (site.Kind == ObjectiveSiteKind.PassageSearch && Lanterns!=null && (Lanterns.Avoiding || Lanterns.WideHall))
                 Lanterns.FailedProbe(token.Key);
 			if (site.Kind == ObjectiveSiteKind.ConfirmedChest && site.Chest == FloorChestKind.Banded)
 			{
@@ -1982,7 +1988,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 						floor = floorKnowledge.Floor,
 						Key = token.Key,
 						sequence = evidence.RefreshSequence,
-						position = valueOrDefault
+						position = new { x=valueOrDefault.X,y=valueOrDefault.Y,z=valueOrDefault.Z }
 					});
 				}
 			}

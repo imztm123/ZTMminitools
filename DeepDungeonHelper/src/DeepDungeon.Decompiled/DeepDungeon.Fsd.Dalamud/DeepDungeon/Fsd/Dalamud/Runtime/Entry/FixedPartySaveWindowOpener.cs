@@ -133,10 +133,13 @@ internal sealed partial class FixedPartySaveWindowOpener : IDisposable
 			return 0;
 		}
 		_navigation.Cancel();
-		context.EntryView.Aim(npc.GameObjectId, dungeon.NpcDataId, dungeon.TerritoryIdOutside, Environment.TickCount64);
-        if (!NpcInteractionGuard.TryInteract(dungeon.NpcDataId, "FixedParty save-window", out string interactStatus, out ulong interacted, memberCheck ? npc.GameObjectId : 0))
+		if (!context.EntryView.Prepare(context,npc,dungeon.NpcDataId,dungeon.TerritoryIdOutside,
+            memberCheck ? "party-check" : "party-reset")) return 0;
+        var interacted=npc.GameObjectId;
+        if (!NpcInteractionGuard.TryEnter(dungeon.NpcDataId,interacted,out string interactStatus,out _))
 		{
 			Service.Log.Info("[FixedParty] save-window NPC interaction failed: " + interactStatus);
+            return 0;
 		}
 		return interacted;
 	}

@@ -1,8 +1,15 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.5 · Dalamud API 15 · English game client**
+**Global build 1.0.5.6 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.6
+
+- DDH checks that your character is facing the entrance NPC before interacting. This helps when returning after a grip exchange, checking a save or continuing a run.
+- On floor 90 of Pilgrim's Traverse, DDH checks the circles, knockback path, landing and follow-up line attacks together. Several other bosses, including floors 40 and 70 of Eureka Orthos, get an extra route search. The normal plan runs first. Late or unsafe alternatives are discarded.
+- Improved exit searches on large Heaven-on-High floors, early movement on floor 99 of Eureka Orthos and summit reward checks. Hoard runs can search only while Intuition is active. Solo players get a warning when targeting difficult high-floor sacks.
+- Added an in-game launcher icon, an option to pause background rendering and an instant teleport setting on supported clients. Log selection now shows floor numbers.
 
 ## Changes in 1.0.5.5
 
@@ -154,7 +161,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.5-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.6-global.zip).
 
 ## Install
 

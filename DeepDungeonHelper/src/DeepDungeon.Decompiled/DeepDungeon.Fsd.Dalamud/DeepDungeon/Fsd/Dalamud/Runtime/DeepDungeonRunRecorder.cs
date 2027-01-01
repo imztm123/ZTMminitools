@@ -15,6 +15,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime;
 internal sealed class DeepDungeonRunRecorder : IDisposable
 {
 	private StreamWriter? _itemSummary;
+    private RunFloorLabel _floors;
     private bool _summaryFailed;
 
 	internal const int IncidentSnapshotCapacity = 280;
@@ -155,6 +156,16 @@ internal sealed class DeepDungeonRunRecorder : IDisposable
 		DateTime nowUtc = DateTime.UtcNow;
 		Dictionary<string, object?>? fields = ToDictionary(data);
         if(eventType=="controller-initialized")TwTrace.Annotate(fields);
+        if (fields!=null && RunFloorLabel.Marker(eventType))
+        {
+            _floors=_floors.Track(eventType,fields);
+            if (eventType=="run-recorder-closing" && _floors.First>0)
+            {
+                fields["firstFloor"]=_floors.First;
+                fields["lastFloor"]=_floors.Last;
+                if (_floors.Dungeon>0) fields["dungeonId"]=_floors.Dungeon;
+            }
+        }
 		if (eventType == "floor-object-evidence-refreshed" && fields != null && fields.TryGetValue("materialChanged", out object? mc) && mc is false)
 		{
 			return;
