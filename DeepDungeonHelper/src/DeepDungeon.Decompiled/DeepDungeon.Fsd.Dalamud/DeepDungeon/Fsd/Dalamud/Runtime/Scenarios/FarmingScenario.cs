@@ -376,6 +376,9 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 				return;
 			}
 			ObserveDutyCompletion(context);
+            // A discovery permits only a normal exit. Do not advance the return,
+            // loop, save, hoard, team or exchange flows before the actual credit.
+            if (context.PendingSummit is { } pending && !UpdateSummitPayment(context,pending)) return;
 			if (session.Plan.HoldAfterClear && context.DutyCompletionObserved && !context.DutyFailureObserved && !context.TerminalRewardsRequired)
 			{
 				context.EntryReadyForDuty = false;

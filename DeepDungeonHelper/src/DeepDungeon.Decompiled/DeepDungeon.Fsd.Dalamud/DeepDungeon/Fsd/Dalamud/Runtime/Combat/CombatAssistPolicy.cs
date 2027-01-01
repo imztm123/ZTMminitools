@@ -345,6 +345,16 @@ internal sealed class CombatAssistPolicy
             var now = DateTime.UtcNow;
             ulong candidateId = target?.GameObjectId ?? 0;
             var pull = pulls?.Decide(candidateId, now, flag) ?? PullDecision.Allow;
+            // Do not immediately restart the same neutral pull while navigation is
+            // replacing its failed firing point. Engaged targets still take priority.
+            if (!flag && !isBossFloor && !passageOpen && !evadeOnly &&
+                (context.PullResets.Holding(context.ClearingTargetId ?? 0,now) || target!=null && context.CoolingNewPull(target)) &&
+                (target==null || !CombatTargetingHelpers.IsFighting(target)))
+            {
+                Suspend();
+                status="pull-reset-reposition";
+                return;
+            }
             bool support = decision.Source == "summit-support" ||
                 (pull != PullDecision.Allow && target != null && context.FarmingPlan?.IsTeam == true &&
                     DefaultTargetProvider.IsTeamAttacker(target, localPlayer.GameObjectId));

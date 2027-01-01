@@ -450,7 +450,8 @@ public sealed class RunHost : IDisposable
 			MarkPlayerDeathFatalIfObserved();
 			StopInDutyMovementAfterDutyExit();
 			_context.Grips.Capture(_context);
-			_attachedScenario.Update(framework);
+            _context.SummitLoopRequested = _multiLoopDriver.InfiniteLoop || _multiLoopDriver.TargetLoops>1;
+            _attachedScenario.Update(framework);
 			if (_attachedScenario is FarmingScenario { Directed:true,Session.PlanConfirmed:true } route)
             {
                 var target=route.Session.Plan.Target!;

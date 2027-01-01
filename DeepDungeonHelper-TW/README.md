@@ -1,6 +1,12 @@
 ﻿# 深宮引路人 DDH 台服版
 
-**台服 1.0.4.10 · Dalamud API 13 · .NET 9**
+**台服 1.0.5.1 · Dalamud API 13 · .NET 9**
+
+## 1.0.5.1 更新
+
+- 修正朝聖交錯路 100 層獎勵核對逾時而中斷循環的問題。四宮均保留直接入袋核驗。若確認本次互動、通關及特定獎勵登記，可正常退出副本，再核對背包實際增加量。未確認入袋前不計次、不刪檔、不重開。
+- 修正死者宮殿、天之御柱設定多輪或無限登頂時，領獎後仍停在終點的問題。保留單次接手、手動停留及存檔保護。
+- 修正天之御柱 66 層寶箱怪反覆脫戰回滿、角色原地反覆開怪的問題。普通層會嘗試改換可抵達的攻擊位置，若仍然重置，暫緩主動引怪。已交戰目標仍會處理。
 
 ## 1.0.4.10 更新
 
@@ -95,7 +101,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.4.10-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.5.1-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 

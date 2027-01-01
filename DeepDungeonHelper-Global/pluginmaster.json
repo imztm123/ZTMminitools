@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.5.8",
+    "AssemblyVersion": "1.0.5.9",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.8-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.8-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.8-global.zip",
-    "LastUpdate": "1798795226",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.9-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.9-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.9-global.zip",
+    "LastUpdate": "1798797853",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Fixed a clipped bronze coffer checkbox under Loot → Coffers & passage. Coffer options now wrap to fit the available space. Aligned enemy lists, height offset values and slider labels. Coordinate fields, the key picker and community links now fit narrower windows. All themes and languages use the current font and control sizes. Chest choices, party permissions and run logic are unchanged."
+    "Changelog": "Fixed stalled summit loops after Pilgrim’s Traverse 100. All four dungeons still verify immediate drops. When a specific reward is registered for a confirmed interaction and clear, DDH can leave normally and check the inventory increase after exit. No credit, save reset or restart until receipt is verified. Fixed repeated climbs stopping in the Palace or Heaven-on-High reward room. Manual holds and save protections remain in effect. Fixed repeated pulls of the same enemy resetting to full HP, seen on Heaven-on-High 66. DDH tries another reachable attack position, then temporarily skips initiating that pull if the resets continue. Active combat still takes priority."
   }
 ]

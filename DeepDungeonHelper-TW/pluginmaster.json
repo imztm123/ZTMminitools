@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宮引路人台服版）",
     "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.4.10",
+    "AssemblyVersion": "1.0.5.1",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 13,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "台服專用。使用 /ddh 開啟主介面、/ddh mini 切換迷你狀態列、/ddh start 開始探索、/ddh stop 停止探索、/ddh status 查看進度、/ddh help 查看說明。自動探索需要 Palantir 和支援的輸出外掛。前往入口可選常規移動或快速傳送（智能潛水TP，僅野外有效，失敗會回退常規導航）。請勿混裝其他區服版本。",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.10-tw.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.10-tw.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.4.10-tw.zip",
-    "LastUpdate": "1798795226",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.1-tw.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.1-tw.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.1-tw.zip",
+    "LastUpdate": "1798797853",
     "Tags": [
       "深宮",
       "深層迷宮",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "修正「尋寶 → 寶箱與傳送」在窄視窗中裁掉銅寶箱勾選框和文字的問題。三種寶箱會依實際可用寬度自動換行。 調整怪物名單輸入框、高度偏移數值及刻度，改善座標輸入框、選鍵按鈕和說明頁在窄視窗下的顯示。 三套主題和三種語言都依字體及控制項尺寸排版。保留原有開箱選擇、固定隊權限及探索邏輯。"
+    "Changelog": "修正朝聖交錯路 100 層獎勵核對逾時而中斷循環的問題。四宮均保留直接入袋核驗。若確認本次互動、通關及特定獎勵登記，可正常退出副本，再核對背包實際增加量。未確認入袋前不計次、不刪檔、不重開。 修正死者宮殿、天之御柱設定多輪或無限登頂時，領獎後仍停在終點的問題。保留單次接手、手動停留及存檔保護。 修正天之御柱 66 層寶箱怪反覆脫戰回滿、角色原地反覆開怪的問題。普通層會嘗試改換可抵達的攻擊位置，若仍然重置，暫緩主動引怪。已交戰目標仍會處理。"
   }
 ]

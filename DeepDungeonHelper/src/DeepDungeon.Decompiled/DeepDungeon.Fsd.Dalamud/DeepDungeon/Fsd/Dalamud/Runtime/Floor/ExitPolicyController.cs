@@ -37,7 +37,7 @@ public sealed class ExitPolicyController
 	{
 		// Cover Immediate, timed exits and a leave request queued on the
 		// previous floor, not just AfterFinishDungeon.
-		if (_ctx?.BlockRewardExit == true)
+		if (_ctx?.BlockRewardExit == true && !_ctx.CanExitForSettlement)
 		{
 			_leaveFlow?.Dispose();
 			_leaveFlow = null;
@@ -60,7 +60,12 @@ public sealed class ExitPolicyController
 		{
 			return;
 		}
-		switch (_ctx.RunOptions.Current.LeaveMode)
+		if (_ctx.PendingSummit!=null)
+        {
+            if (_ctx.CanExitForSettlement) TriggerLeaveFlow();
+            return;
+        }
+        switch (_ctx.RunOptions.Current.LeaveMode)
 		{
 		case LeaveMode.Immediate:
 			TriggerLeaveFlow();
@@ -97,7 +102,7 @@ public sealed class ExitPolicyController
 
 	public void Update(IFramework framework)
 	{
-		if (_ctx?.BlockRewardExit != true) _leaveFlow?.Update(framework);
+		if (_ctx!=null && (!_ctx.BlockRewardExit || _ctx.CanExitForSettlement)) _leaveFlow?.Update(framework);
 	}
 
 	public void Dispose()

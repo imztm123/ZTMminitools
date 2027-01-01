@@ -70,6 +70,20 @@ public sealed class RunContext : IDisposable
 
 	internal bool TerminalRoomObserved;
 	internal bool TerminalRewardVerified;
+    internal SummitReceipt PendingSummit;
+    internal bool? SummitLoopRequested;
+    internal bool StayAtSummit => SummitReceipt.StayAfterReward(FarmingPlan,Duty.DungeonId,SummitLoopRequested);
+
+    // This narrower permission is only for the normal duty exit. Keep BlockRewardExit
+    // and TerminalRewardsRequired set until outside inventory verification succeeds.
+    internal bool CanExitForSettlement => PendingSummit is { Registered:true } receipt &&
+        TerminalRoomObserved && TerminalRewardsRequired && !TerminalRewardVerified &&
+        DutyCompletionObserved && !DutyFailureObserved && !AttemptAborted && !StatusIsError &&
+        !TerminalReviewRequested && !TerminalStayRequested && EntryReadyForDuty &&
+        Duty.IsInDuty && !Duty.IsTransitioning && !Duty.StateReadFailed &&
+        FarmingPlan is { } plan && plan.DungeonId==receipt.Dungeon &&
+        !StayAtSummit &&
+        receipt.Matches(Duty.DungeonId,Duty.Floor,receipt.Target,Entry.CreatedSaveProof.Current());
 	internal bool BlockRewardExit => TerminalRewardReceipt.BlockExit(TerminalRewardVerified, TerminalRoomObserved,
 		Duty.DungeonId, Duty.Floor, TerminalRewardsRequired, DutyCompletionObserved, DutyFailureObserved);
 
@@ -211,7 +225,12 @@ public sealed class RunContext : IDisposable
 			Configuration.Strategies.Excluded(name, target.NameId, builtIn);
 	}
 
-	internal ulong LastResortTargetId { get; set; }
+	internal readonly PullResetGuard PullResets = new();
+    internal bool CoolingNewPull(IBattleChara actor) =>
+        !Duty.IsBossFloor && PullResets.Cooling(actor.GameObjectId,DateTime.UtcNow) &&
+        !CombatTargetingHelpers.IsFighting(actor);
+
+    internal ulong LastResortTargetId { get; set; }
 
 	internal bool MayAttackClearingTarget(IBattleChara target, bool inCombat, bool passageOpen)
 	{
@@ -219,6 +238,7 @@ public sealed class RunContext : IDisposable
 			return false;
 		if (Duty.IsBossFloor) return IsNewCombatTargetAllowed(target);
 		if (inCombat) return CombatTargetingHelpers.IsEngaged(target);
+        if (CoolingNewPull(target)) return false;
         if (HasHoardBlocker) return ClearingTargetId == target.GameObjectId && CanClearHoardBlocker(target);
         if (passageOpen) return CombatTargetingHelpers.IsEngaged(target);
 		return IsNewCombatTargetAllowed(target) || (target.GameObjectId != 0 && target.GameObjectId == LastResortTargetId
@@ -227,7 +247,8 @@ public sealed class RunContext : IDisposable
 
 	internal bool IsNewCombatTargetAllowed(IBattleChara target)
 	{
-		if ((ProtectHoardRoute && !Duty.IsBossFloor) || IsPullExcluded(target))
+		if (CoolingNewPull(target)) return false;
+        if ((ProtectHoardRoute && !Duty.IsBossFloor) || IsPullExcluded(target))
 		{
 			return CombatTargetingHelpers.IsEngaged(target);
 		}
@@ -248,8 +269,11 @@ public sealed class RunContext : IDisposable
 	public void ResetAttemptState()
 	{
         EntryView.Clear();
+        PullResets.Reset();
         Grips.BeginAttempt();
-		TerminalRewardsRequired = TerminalRoomObserved = TerminalRewardVerified = false;
+		PendingSummit = null;
+        SummitLoopRequested = null;
+        TerminalRewardsRequired = TerminalRoomObserved = TerminalRewardVerified = false;
 		TerminalReviewRequested = TerminalStayRequested = false;
         _preparedCombatTarget = 0;
 		StatusIsError = false;

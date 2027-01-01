@@ -31,6 +31,8 @@ public sealed class DutyState
 
 	public int HoardCount { get; private set; }
 
+    internal uint? SummitBonusItem { get; private set; }
+
 	public bool PassageOpen { get; private set; }
 
     internal FloorEffectIds FloorEffects { get; private set; }
@@ -97,6 +99,7 @@ public sealed class DutyState
 			DungeonId = deepDungeonId;
 			Floor = floor;
 			HoardCount = hoardCount;
+            SummitBonusItem = !flag && (floor==100 || floor==200) ? ptr2->BonusLootItemId : null;
 			PassageOpen = passageOpen;
             FloorEffects = flag ? default : ReadFloorEffects(ptr2);
 			IsBossFloor = flag2;
@@ -217,6 +220,7 @@ public sealed class DutyState
 		DungeonId = 0u;
 		Floor = 0;
 		HoardCount = 0;
+        SummitBonusItem = null;
 		PassageOpen = false;
         FloorEffects = default;
 		IsBossFloor = false;

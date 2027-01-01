@@ -12,6 +12,7 @@ public sealed class AltarBagEvidence
     private int? _candidate;
     private bool _ready;
     public int? Before => _baseline.Before;
+    public bool Ready => _ready;
     public int? Last { get; private set; }
 
     public void SampleBefore(uint item, ulong actor, int? aggregate, int? bags, DateTime now)

@@ -475,7 +475,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 
 	private static IGameObject? FindResultExit(RunContext context)
 	{
-		if (!context.TerminalRoomObserved || context.TerminalRewardsRequired || !context.DutyCompletionObserved || !Potd200RewardPolicy.IsTerminal(context.Duty.DungeonId, context.Duty.Floor))
+		if (!context.TerminalRoomObserved || (context.TerminalRewardsRequired && !context.CanExitForSettlement)
+            || !context.DutyCompletionObserved || !Potd200RewardPolicy.IsTerminal(context.Duty.DungeonId, context.Duty.Floor))
 		{
 			return null;
 		}

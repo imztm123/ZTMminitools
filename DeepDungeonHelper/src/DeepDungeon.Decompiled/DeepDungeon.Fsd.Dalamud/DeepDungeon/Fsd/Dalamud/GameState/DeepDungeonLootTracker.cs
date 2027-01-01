@@ -65,8 +65,11 @@ internal static class DeepDungeonLootTracker
 
 	// Only the four personal bags count. A missing slot, partial load or
 	// invalid quantity is an unknown sample, never an empty inventory.
-	internal static unsafe int? PersonalBagCount(uint item)
-	{
+	internal static unsafe int? PersonalBagCount(uint item) => PersonalBagCount(item,0,out _);
+
+    internal static unsafe int? PersonalBagCount(uint item,uint stackLimit,out bool hasRoom)
+    {
+        hasRoom=false;
 		if (item==0) return null;
 		try
 		{
@@ -81,10 +84,12 @@ internal static class DeepDungeonLootTracker
 				{
 					var entry=bag->GetInventorySlot(slot);
 					if (entry==null) return null;
-					if (entry->ItemId!=item) continue;
+					if (entry->ItemId==0) hasRoom=true;
+                    if (entry->ItemId!=item) continue;
 					if (entry->IsSymbolic || entry->IsHighQuality() || entry->IsCollectable() ||
 						entry->Quantity is <=0 or >999) return null;
-					total=checked(total+entry->Quantity);
+					if (entry->Quantity<stackLimit) hasRoom=true;
+                    total=checked(total+entry->Quantity);
 				}
 			}
 			return total;

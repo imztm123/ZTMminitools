@@ -156,6 +156,8 @@ public sealed class NativeDeepDungeonLogMessageSource : IDisposable
 		case 7272u:
 		case 7273u:
 		case 7274u:
+            case 7279u: // Deep dungeon reward discovery, item in the first local number
+            case 7280u:
 		case 9208u:
 		case 9209u:
 		case 9217u:

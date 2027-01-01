@@ -48,8 +48,10 @@ internal sealed class FailedAttackStands
 		_points[_count++] = player;
 	}
 
-	internal bool Blocks(ulong id, Vector3 point)
-	{
+	internal PullResetGuard Retry;
+    internal bool Blocks(ulong id, Vector3 point)
+    {
+        if (Retry?.Blocks(id,point)==true) return true;
 		if (id != _id) return false;
 		for (int i = 0; i < _count; i++)
 		{

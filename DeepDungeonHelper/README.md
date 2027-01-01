@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.5.7**。 [国服安装包](DeepDungeonHelper-v1.0.5.7.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.5.8**。 [国服安装包](DeepDungeonHelper-v1.0.5.8.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,12 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.5.8 更新
+
+- 修复妖宫 100 层等到奖励核验超时、无法继续循环的问题。四宫终局保留直接到账核验。若本次交互、通关和具体奖励登记均已确认，可正常退本，随后核对背包实际增加量。未确认到账不计次、不清档、不重开。
+- 修正死宫和天宫设置多轮或无限登顶时，领奖后仍停在终局房的问题。保留单次接手、手动停留及存档保护。
+- 修复天宫 66 层抖动的宝箱反复脱战回满、人物原地重复开怪的问题。普通层会尝试更换可达攻击位置，仍然重置时暂缓主动拉这只怪，已交战目标照常处理。
 
 ## 1.0.5.7 更新
 

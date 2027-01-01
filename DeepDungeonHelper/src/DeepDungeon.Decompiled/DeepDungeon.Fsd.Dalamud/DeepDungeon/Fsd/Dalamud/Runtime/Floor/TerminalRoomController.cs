@@ -12,6 +12,8 @@ using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
+using DeepDungeon.Fsd.Dalamud.Runtime.Entry;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 
@@ -20,6 +22,8 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 internal sealed class TerminalRoomController
 {
 	private readonly RunContext _ctx;
+    private readonly NativeDeepDungeonLogMessageSource _messages;
+    private SummitRewardObserver _observation;
 
 	private readonly NavigationHelper _navHelper;
 
@@ -111,13 +115,14 @@ internal sealed class TerminalRoomController
 		}
 	}
 
-	public TerminalRoomController(RunContext context, NavigationHelper navigation, Action<string> setStatus, Action<string, object> record, Action<byte, string> endFloor)
+	public TerminalRoomController(RunContext context, NavigationHelper navigation, Action<string> setStatus, Action<string, object> record, Action<byte, string> endFloor, NativeDeepDungeonLogMessageSource messages)
 	{
 		_ctx = context;
 		_navHelper = navigation;
 		_setStatus = setStatus;
 		RecordReplayEvent = record;
 		DestroyFloorRuntime = endFloor;
+        _messages = messages;
 		_routes = new TerminalNavigation(record, context);
 	}
 
@@ -169,7 +174,8 @@ internal sealed class TerminalRoomController
 	public unsafe void UpdateResultRoom(Action<uint, int> onSummitReached)
 	{
 		RunContext ctx = _ctx;
-		// Refresh every frame, independently of the 500 ms object poll.
+		if (ctx.PendingSummit!=null) return;
+        // Refresh every frame, independently of the 500 ms object poll.
 		_routes.RefreshWalk();
 		if (_routes.Manual)
 		{
@@ -375,11 +381,12 @@ internal sealed class TerminalRoomController
 				gameObject.IsTargetable, _resultAltarCompletionBefore, ctx.DutyCompletionSequence,
 				_resultExitBefore, gameObject2?.GameObjectId ?? 0, ctx.DutyFailureObserved);
 		}
-		bool credited = _resultAltarInteractedId != 0 && CheckAltarInventory(profile,now);
+		bool credited = _resultAltarInteractedId != 0 && CheckAltarInventory(profile,now,gameObject is { IsTargetable:false });
+        if (ctx.PendingSummit!=null) return;
 		if (_altarEvidence && credited)
 		{
 			_resultAltarComplete = true;
-			bool flag = ctx.Duty.DungeonId == DungeonCatalog.HeavenOnHigh.DutyDungeonId || (ctx.FarmingPlan?.HoldAfterClear ?? false);
+			bool flag = ctx.StayAtSummit;
 			FinishResult(flag);
 			RecordReplayEvent("result-altar-completed", new
 			{
@@ -440,7 +447,7 @@ internal sealed class TerminalRoomController
 				_resultNextInteract = now.Add(InteractionTiming.GetRetryInterval());
 				long dutyCompletionSequence = ctx.DutyCompletionSequence;
 				ulong resultExitBefore = gameObject2?.GameObjectId ?? 0;
-				GameInteraction.InteractWith(gameObject, 3f, force: false, out string failure, out bool dispatched);
+                DispatchReward(gameObject,profile.BaseId,profile.RewardItem,out string failure,out bool dispatched);
 				if (dispatched)
 				{
 					_resultAltarInteractedId = gameObject.GameObjectId;
@@ -457,7 +464,7 @@ internal sealed class TerminalRoomController
 					BaseId = gameObject.BaseId,
 					dispatched = dispatched,
 					failure = failure,
-					profile.RewardItem, countBefore = _reward.Before, bagBefore = _altarBags.Before,
+					profile.RewardItem, countBefore = _reward.Before, bagBefore = _altarBags.Before, bonusBefore = ctx.Duty.SummitBonusItem,
 					completionBefore = dutyCompletionSequence
 				});
 				Service.Log.Info($"[ResultRoom] Dungeon {ctx.Duty.DungeonId} altar interaction: id={gameObject.GameObjectId}, dispatched={dispatched}, reason={failure}; awaiting {profile.Evidence}.");
@@ -478,13 +485,30 @@ internal sealed class TerminalRoomController
         return _reward.Prepare(item,actor,count,now);
     }
 
-    private bool CheckAltarInventory(ResultAltarProfile profile, DateTime now) =>
+    internal void EndObservation()
+    {
+        _observation?.Dispose();
+        _observation=null;
+    }
+
+    private void DispatchReward(IGameObject target,uint baseId,uint item,out string failure,out bool dispatched)
+    {
+        EndObservation();
+        if (_reward.Before is int before && _altarBags.Ready && _altarBags.Before==before &&
+            _reward.Actor==target.GameObjectId && _reward.Item==item && !_ctx.DutyCompletionObserved)
+            _observation=new SummitRewardObserver(_ctx,_messages,baseId,target.GameObjectId,item,before);
+        dispatched=false;
+        try { GameInteraction.InteractWith(target,3f,force:false,out failure,out dispatched); }
+        finally { if (!dispatched) EndObservation(); }
+    }
+
+    private bool CheckAltarInventory(ResultAltarProfile profile, DateTime now,bool consumed) =>
         CheckRewardInventory(profile.BaseId,profile.RewardItem,_resultAltarInteractedId,
-            _altarDispatchedAt,now,_boundAltar==_resultAltarInteractedId && _altarEvidence);
+            _altarDispatchedAt,now,_boundAltar==_resultAltarInteractedId && _altarEvidence,consumed);
 
     // Keep the original total-count path. A lagging total may only be supplemented
     // by a stable delta in physical bags for this exact reward, after interaction.
-    private bool CheckRewardInventory(uint objectBaseId,uint item,ulong actor,DateTime sent,DateTime now,bool witnessed)
+    private bool CheckRewardInventory(uint objectBaseId,uint item,ulong actor,DateTime sent,DateTime now,bool witnessed,bool consumed)
     {
         var total=DeepDungeonLootTracker.LoadedRewardCount(item);
         bool failed=_ctx.DutyFailureObserved;
@@ -494,15 +518,46 @@ internal sealed class TerminalRoomController
         if (sent==default || now<sent || now<_nextBagSample || _ctx.Duty.IsTransitioning ||
             _ctx.Duty.StateReadFailed || !AltarBagEvidence.ValidTarget(dungeon,floor,objectBaseId,item)) return false;
         _nextBagSample=now.AddMilliseconds(125);
-        var slots=DeepDungeonLootTracker.PersonalBagCount(item);
+        var watch=_observation;
+        var slots=DeepDungeonLootTracker.PersonalBagCount(item,watch?.StackLimit ?? 0,out bool room);
+        var bonus=_ctx.Duty.SummitBonusItem;
+        var signals=watch?.Signals ?? SummitSignal.None;
         var previous=_altarBags.Last;
         bool stable=_altarBags.Corroborated(item,actor,_reward.Before,total,slots,now,witnessed,failed);
-        if (stable || now>=_nextBagRecord || previous!=slots)
+        bool registered = watch!=null && !stable && watch.Receipt.Observe(Environment.TickCount64,
+            dungeon,floor,consumed ? actor : 0,CreatedSaveProof.Current(),_ctx.DutyCompletionSequence,
+            failed || _ctx.AttemptAborted,witnessed,bonus,signals,total,slots,room);
+        if (registered || stable || now>=_nextBagRecord || previous!=slots)
         {
             _nextBagRecord=now.AddSeconds(10);
             RecordReplayEvent("terminal-altar-inventory",new {dungeon,floor,item,actor,objectBaseId,
                 aggregateBefore=_reward.Before,aggregateNow=total,bagBefore=_altarBags.Before,bagNow=slots,
-                elapsedMs=(long)(now-sent).TotalMilliseconds,completion=witnessed,stable});
+                elapsedMs=(long)(now-sent).TotalMilliseconds,completion=witnessed,stable,
+                consumed,bonusBefore=watch?.Receipt.BonusBefore,bonus,signals=signals.ToString(),
+                room=slots.HasValue ? (bool?)room : null,registered});
+        }
+        if (registered && _ctx.FarmingPlan is { } plan && plan.DungeonId==dungeon &&
+            (plan.Mode==FarmingMode.DeepProgression || plan.Target!=null) &&
+            !_ctx.StayAtSummit)
+        {
+            // Do not skip another still-available Palace reward.
+            if (dungeon==1 && Service.GameObjects.Any(o=>o.IsTargetable && o.GameObjectId!=actor &&
+                o.ObjectKind==global::Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj &&
+                Potd200RewardPolicy.TryGet(o.BaseId,out _)))
+            {
+                StopResultReview(L10n.Text("仍有其他可领取奖励，已保留现场。",
+                    "Another reward is still available. Staying in the duty."),now);
+                return false;
+            }
+            _ctx.PendingSummit=watch.Receipt;
+            EndObservation();
+            Suspend();
+            _navHelper.Cancel();
+            _ctx.Navigator.CancelAll();
+            Status=_ctx.StatusLine=L10n.Text("本轮奖励已登记，正常退本后将核对背包增量。",
+                "Reward registered. Leaving normally to verify the inventory increase.");
+            RecordReplayEvent("terminal-reward-registered",new { dungeon,floor,item,actor,
+                objectBaseId,before=_reward.Before,bonus,evidence=_ctx.PendingSummit.Evidence.ToString() });
         }
         return _verifiedBySlots=stable && _reward.Increased(item,actor,slots,failed);
     }
@@ -517,7 +572,8 @@ internal sealed class TerminalRoomController
 			StopResultReview("未确认本次奖励增加，保留现场。", DateTime.UtcNow);
 			return;
 		}
-		_ctx.TerminalRewardVerified = true;
+		EndObservation();
+        _ctx.TerminalRewardVerified = true;
         Suspend();
 		_navHelper.Cancel();
 		_ctx.Navigator.CancelAll();
@@ -537,9 +593,13 @@ internal sealed class TerminalRoomController
 
 	private void StopResultReview(string message, DateTime now)
 	{
+        var watch=_observation;
+        EndObservation();
         _routes.Final(message, now);
 		RecordReplayEvent("terminal-reward-unverified", new { _reward.Actor, _reward.Item,
-			_reward.Before, _reward.After, _reward.Delta, _altarEvidence, bagBefore=_altarBags.Before, bagAfter=_altarBags.Last, message });
+			_reward.Before, _reward.After, _reward.Delta, _altarEvidence, bagBefore=_altarBags.Before, bagAfter=_altarBags.Last,
+            signals=watch?.Signals.ToString(),bonusBefore=watch?.Receipt.BonusBefore,
+            bonus=_ctx.Duty.SummitBonusItem,space=watch?.Receipt.HasRoom,message });
         Suspend();
 		_navHelper.Cancel();
 		RunContext ctx = _ctx;
@@ -609,12 +669,14 @@ internal sealed class TerminalRoomController
             bool witness=AltarBagEvidence.WitnessedPotd(consumed,_potdRewardCompletionBefore,
                 _ctx.DutyCompletionSequence,_ctx.DutyFailureObserved);
             bool increased=CheckRewardInventory(_potdRewardProfile.BaseId,_potdRewardProfile.ItemId,
-                _potdRewardId,_potdRewardDispatchedAt,now,witness);
+                _potdRewardId,_potdRewardDispatchedAt,now,witness,consumed);
+            if (_ctx.PendingSummit!=null) return;
             int? after=_reward.After;
             if (increased &&
 				Potd200RewardPolicy.CanConfirm(_reward.Before, after, gameObject is { IsTargetable: false },
                 _potdRewardCompletionBefore, _ctx.DutyCompletionSequence, _ctx.DutyFailureObserved))
             {
+                EndObservation();
                 _resultOpened.Add(_potdRewardId);
                 RecordReplayEvent("result-reward-received", new
                 {
@@ -679,7 +741,7 @@ internal sealed class TerminalRoomController
 				int? num4 = _reward.Before;
 				long dutyCompletionSequence = _ctx.DutyCompletionSequence;
 				_resultNextInteract = now.Add(InteractionTiming.GetRetryInterval());
-				GameInteraction.InteractWith(gameObject, 3f, force: false, out string failure, out bool dispatched);
+                DispatchReward(gameObject,_potdRewardProfile.BaseId,_potdRewardProfile.ItemId,out string failure,out bool dispatched);
 				if (dispatched)
 				{
 
@@ -695,7 +757,7 @@ internal sealed class TerminalRoomController
 					GameObjectId = gameObject.GameObjectId,
 					BaseId = gameObject.BaseId,
 					ItemId = _potdRewardProfile.ItemId,
-					before = num4,
+					before = num4, bagBefore = _altarBags.Before, bonusBefore = _ctx.Duty.SummitBonusItem,
 					completionBefore = dutyCompletionSequence,
 					sent = dispatched,
 					failure = failure
@@ -705,7 +767,7 @@ internal sealed class TerminalRoomController
 		}
 		if (_resultOpened.Count > 0)
 		{
-			FinishResult(stayInDuty: true);
+			FinishResult(_ctx.StayAtSummit);
 			return;
 		}
         if (_potdAtRewardRegion == default && (now - _resultStarted).TotalSeconds > TerminalTiming.StairsSeconds)

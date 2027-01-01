@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.7.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.7.zip",
-        "LastUpdate": "1798795226",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.8.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.8.zip",
+        "LastUpdate": "1798797853",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.5.7",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.7.zip",
-        "Changelog": "修复「寻宝 → 宝箱与传送」缩窄窗口后铜箱勾选框和文字被裁掉的问题。三种宝箱按实际可用宽度自动换行。 修正怪物名单输入框、偏移数值和刻度的位置，改善坐标输入框、选键按钮和说明页的窄窗显示。 三套主题和三种语言均使用实际控件尺寸排版。原有开箱选择、固定队权限和探索逻辑不变。",
+        "AssemblyVersion": "1.0.5.8",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.8.zip",
+        "Changelog": "修复妖宫 100 层等到奖励核验超时、无法继续循环的问题。四宫终局保留直接到账核验。若本次交互、通关和具体奖励登记均已确认，可正常退本，随后核对背包实际增加量。未确认到账不计次、不清档、不重开。 修正死宫和天宫设置多轮或无限登顶时，领奖后仍停在终局房的问题。保留单次接手、手动停留及存档保护。 修复天宫 66 层抖动的宝箱反复脱战回满、人物原地重复开怪的问题。普通层会尝试更换可达攻击位置，仍然重置时暂缓主动拉这只怪，已交战目标照常处理。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

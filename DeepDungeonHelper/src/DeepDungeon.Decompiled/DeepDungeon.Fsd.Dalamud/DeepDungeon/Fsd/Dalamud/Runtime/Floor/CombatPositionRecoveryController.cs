@@ -109,7 +109,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		ReleaseCombatRaise();
 		_offsetRegionSearchStartedAtUtc = default;
 		_offsetRegionSearchTargetId = 0uL;
-		bool hadState = _pullRecovery.HasTransientState;
+		context.PullResets.Reset();
+        bool hadState = _pullRecovery.HasTransientState;
 		_pullRecovery.ClearAll();
 		_availabilitySnapshotAt = DateTime.MinValue;
 		_availabilitySnapshot.Clear();
@@ -410,7 +411,9 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			_hp = target.CurrentHp;
 			return UpdatePullRecovery(surface, target, player, targetPosition, range, now);
 		}
-		bool canReposition = CombatAttackWindow.CanReposition(proactivePull && !context.HasHoardBlocker && !allowImmediateUnaggroedRaise,
+		if (context.PullResets.Drops>0 && RetryResetPull(surface,target,player,targetPosition,range,now) is { } retry)
+            return retry;
+        bool canReposition = CombatAttackWindow.CanReposition(proactivePull && !context.HasHoardBlocker && !allowImmediateUnaggroedRaise,
 			context.Duty.IsBossFloor, _aggroObserved || CombatTargetingHelpers.IsFighting(target) ||
 			CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen, range);
 		if (!canReposition && (now >= _outputMoveUntil || surface.NeedsSafetyPlan || !CombatTargetingHelpers.IsFighting(target) ||
@@ -714,7 +717,51 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 		return NavOutcome.Arrived;
 	}
 
-	private void RecordStalledAttack(IBattleChara target, Vector3 player, bool holding, DateTime now)
+	private NavOutcome? RetryResetPull(NavigationSurface surface,IBattleChara target,Vector3 player,
+        Vector3 position,float range,DateTime now)
+    {
+        var guard=context.PullResets;
+        ulong id=target.GameObjectId;
+        bool idle=!context.Duty.IsBossFloor && !context.Duty.PassageOpen && !context.HasHoardBlocker &&
+            !surface.NeedsSafetyPlan && !_combatRaiseLease && !_trapLocked && !_recovering &&
+            context.Encounters is not EncounterMechanicHost { GazeTurn:not null } &&
+            context.Encounters is not EncounterMechanicHost { WaitingForSerenity:true } &&
+            !MechanicExecutionState.ActionsBlocked && !MechanicExecutionState.MovementBlocked &&
+            !CombatTargetingHelpers.IsFighting(target) && !CombatTargetingHelpers.CombatActive() &&
+            Service.LocalPlayer is { IsCasting:false, IsDead:false } && !Service.Condition[ConditionFlag.Casting];
+        int drops=guard.Drops;
+        var action=guard.Next(id,target.EntityId,now,player,target.Position,target.CurrentHp,target.MaxHp,range,idle);
+        if (action==ResetPullAction.None) return null;
+        if (action!=ResetPullAction.Hold)
+            record("combat-reset-recovery",new { floor=context.Duty.Floor,targetId=id,target.NameId,
+                target.CurrentHp,target.MaxHp,drops,action=action.ToString(),player=Position(player),
+                mob=Position(target.Position),offset=CombatPositionNavigation.CurrentYOffset });
+        if (action==ResetPullAction.Release) return null;
+        if (action==ResetPullAction.Reposition)
+        {
+            context.CombatAssist.Suspend();
+            surface.AttackRegion.Reject(player);
+            _window.Interrupt();
+        }
+        if (action!=ResetPullAction.Cooldown)
+        {
+            // The same attack-region solver performs ground, reach and line-of-sight
+            // checks. The rejection applies only to this neutral retry during this call.
+            NavigationState state;
+            surface.FailedStands.Retry=guard;
+            try { state=surface.NavigateToAttack(id,position,player,range); }
+            finally { surface.FailedStands.Retry=null; }
+            if (!surface.AttackRegion.Unreachable && state is not (NavigationState.Failed or NavigationState.StuckGiveUp))
+                return state==NavigationState.Moving ? NavOutcome.Moving : NavOutcome.Pending;
+            guard.Defer(id,now);
+            record("combat-reset-unreachable",new {targetId=id,state=state.ToString()});
+        }
+        context.CombatAssist.Suspend();
+        DropInvalidTarget(surface);
+        return NavOutcome.Pending;
+    }
+
+    private void RecordStalledAttack(IBattleChara target, Vector3 player, bool holding, DateTime now)
 	{
 		try
 		{
@@ -1177,8 +1224,14 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	}
 
 	private void DropInvalidTarget(NavigationSurface surface)
-	{
-		ulong id = _id;
+    {
+        ulong id = _id;
+        if (_aggroObserved && !context.Duty.IsBossFloor && !context.Duty.PassageOpen &&
+            Service.LocalPlayer is { IsDead:false } player &&
+            Service.GameObjects.SearchById(id) is IBattleChara { IsDead:false, CurrentHp:>0 } mob &&
+            mob.EntityId==_entityId && !CombatTargetingHelpers.IsEngaged(mob))
+            context.PullResets.Lost(id,mob.EntityId,DateTime.UtcNow,player.Position,mob.Position,
+                _hp<mob.MaxHp || mob.CurrentHp<mob.MaxHp);
 		ReleaseCombatRaise();
 		_pullRecovery.CancelMotionKeepCooldowns();
 		_pullRecovery.ForgetTarget(id);

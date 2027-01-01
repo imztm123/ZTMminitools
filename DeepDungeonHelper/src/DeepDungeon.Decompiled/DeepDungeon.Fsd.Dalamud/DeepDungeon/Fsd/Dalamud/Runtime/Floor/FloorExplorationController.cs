@@ -383,7 +383,8 @@ internal sealed class FloorExplorationController : IDisposable
 		_chatWatchers = watchers;
 		context.ClearingTargetId = null;
 		context.LastResortTargetId = 0;
-		chase.IsTargetBlocked = id =>
+        context.PullResets.Reset();
+        chase.IsTargetBlocked = id =>
 			context.IsCombatTargetSuppressed(id)
 			|| (_coordRecoveryController?.IsPullTargetUnavailable(id, _selectionNowUtc) ?? false);
 		_runTelemetryObserver = telemetryObserver;
@@ -686,7 +687,8 @@ internal sealed class FloorExplorationController : IDisposable
 			&& !_ctx.Duty.IsBossFloor && !_normalActivity.PassageOpen && !_normalActivity.InCombat)
 		{
 			var last = EnemyChaseHelper.PickQuotaFallback(Service.GameObjects, position, _ctx.IsPullExcluded,
-				mob => MobPullPolicy.QuotaEligible(DungeonId,mob.NameId) && !_ctx.IsCombatTargetSuppressed(mob.GameObjectId)
+				mob => MobPullPolicy.QuotaEligible(DungeonId,mob.NameId) && !_ctx.CoolingNewPull(mob)
+                    && !_ctx.IsCombatTargetSuppressed(mob.GameObjectId)
 					&& !(_coordRecoveryController?.IsPullTargetUnavailable(mob.GameObjectId, mob.Position, utcNow) ?? false),
 				previousOverride);
 			if (last != null)

@@ -432,7 +432,7 @@ public sealed class FloorPhaseController
 		_terminalRooms = new TerminalRoomController(context, _navHelper, (string status) =>
 		{
 			_status = status;
-		}, RecordReplayEvent, DestroyFloorRuntime);
+		}, RecordReplayEvent, DestroyFloorRuntime, _logMessageSource);
 		DisposeChatWatchers();
 		_chatWatchers = new ChatWatchers(_logMessageSource);
 		_chatWatchers.StateChanged += OnChatWatchersStateChanged;
@@ -661,6 +661,7 @@ public sealed class FloorPhaseController
 	{
 		ResetDeathObservation();
 		DestroyFloorRuntime(0, "controller-disposed");
+		_terminalRooms?.EndObservation();
 		_terminalRooms?.Suspend();
 		_terminalRooms = null;
 		CancelActiveMovement();
