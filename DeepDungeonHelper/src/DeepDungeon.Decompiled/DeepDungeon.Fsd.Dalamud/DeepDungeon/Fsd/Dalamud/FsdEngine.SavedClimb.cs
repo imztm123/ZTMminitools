@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using DeepDungeon.Fsd.Core;
 using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Runtime.Scenarios;
+using DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 using DeepDungeon.Fsd.Runtime;
 using static DeepDungeon.Fsd.Dalamud.GuideTheme;
 
@@ -18,16 +19,18 @@ internal partial class FsdEngine
     private bool _savedClimbInside;
     private string? _savedClimbError;
 
-    private void DrawSavedClimbButton(bool besideEmergency)
+    private void DrawSavedClimbButton(bool besideEmergency,float width=0,string? caption=null)
     {
         const string popup = "##ddhSavedClimb";
-        string title = _currentInDeepDungeon ? L10n.Text("从当前层接手登顶", "Climb from here")
+        bool partyClimb=_configuration.Farming.TeamEnabled && _configuration.Farming.Mode==FarmingMode.DeepProgression;
+        string title = partyClimb ? L10n.Text("原队接手登顶","Resume party") : _currentInDeepDungeon ? L10n.Text("从当前层接手登顶", "Climb from here")
             : L10n.Text("从指定层接手登顶", "Climb from save");
         if (besideEmergency && ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X +
             ImGui.CalcTextSize(title).X + 2 * ImGui.GetStyle().FramePadding.X <=
             ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X)
             ImGui.SameLine();
-        if (ImGui.Button(title + "###ddhSavedClimbButton"))
+        if (width>0 ? Bevel("##ddhSavedClimbButton",caption??title,width,_currentInDeepDungeon)
+            : ImGui.Button(title + "###ddhSavedClimbButton"))
         {
             _savedClimbSet = _savedClimbSlot = 0;
             _savedClimbInside = _currentInDeepDungeon;
@@ -38,14 +41,30 @@ internal partial class FsdEngine
             ImGui.SetTooltip(L10n.Text("沿用当前登顶策略，打完本组后继续下一组，直至登顶。保留原档。",
                 "Keep climbing across sets with the selected strategy. Keep the save at the summit."));
         if (!ImGui.IsPopupOpen(popup)) return;
-        ImGui.SetNextWindowSize(new Vector2(Math.Min(28 * Em, ImGui.GetMainViewport().WorkSize.X - 2 * Em), 0), ImGuiCond.Always);
+        float dialogWidth=Math.Min(30*Em,ImGui.GetMainViewport().WorkSize.X-2*Em);
+        if (partyClimb)
+        {
+            // Anchor the dialog over the launch row, independent of mouse
+            // position or which side of the window the button occupies.
+            var low=ImGui.GetItemRectMin();
+            var high=ImGui.GetItemRectMax();
+            var vp=ImGui.GetMainViewport();
+            float center=ImGui.GetWindowPos().X+ImGui.GetWindowSize().X*.5f;
+            float left=Math.Clamp(center-dialogWidth*.5f,vp.WorkPos.X+Em,
+                Math.Max(vp.WorkPos.X+Em,vp.WorkPos.X+vp.WorkSize.X-dialogWidth-Em));
+            bool above=low.Y-vp.WorkPos.Y>Em*19;
+            ImGui.SetNextWindowPos(new Vector2(left,above?low.Y-Em*.5f:high.Y+Em*.5f),
+                ImGuiCond.Appearing,new Vector2(0,above?1:0));
+        }
+        ImGui.SetNextWindowSize(new Vector2(dialogWidth,0),ImGuiCond.Always);
         if (!ImGui.BeginPopup(popup)) return;
         try
         {
             var farming = _configuration.Farming;
             var dungeon = farming.DungeonId;
             int top = EmergencyTakeoverPolicy.GetMaxFloor(dungeon);
-            string mode = farming.SummitRush ? L10n.Text("登顶速刷", "Summit Rush") : L10n.Text("死灵术士", "Necromancer");
+            string mode = partyClimb ? (farming.SummitRush ? L10n.Text("组队快速登顶","Party summit rush") :
+            L10n.Text("组队登顶","Party climb")) : farming.SummitRush ? L10n.Text("登顶速刷", "Summit Rush") : L10n.Text("死灵术士", "Necromancer");
             var ids = FarmingDungeonIds;
             int selected = Array.IndexOf(ids, dungeon);
             if (selected < 0 || _savedClimbInside != _currentInDeepDungeon)
@@ -54,7 +73,12 @@ internal partial class FsdEngine
                 return;
             }
             string name = DungeonLabelsFor(ids.Length == 4)[selected];
-            ImGui.TextColored(Gold, $"{name}  ·  {mode}");
+            string heading=partyClimb ? $"{name}  ·  {mode}  ·  "+(farming.SummitRole==FixedPartyRole.Leader
+                ? L10n.Text("队长","Leader") : L10n.Text("队员","Member")) : $"{name}  ·  {mode}";
+            WrapColor(Gold,heading);
+            if (partyClimb)
+                WrapColor(MutedText,L10n.Text("保持原队伍、队长和职业。全员选择同一模式并确认。",
+                    "Keep the same party, leader and jobs. Everyone confirms the same mode."));
             ImGui.Separator();
             int floor = _savedClimbInside ? _currentDeepDungeonState.Floor :
                 _savedClimbSet == 0 ? 0 : 1 + (_savedClimbSet - 1) * 10;
@@ -65,10 +89,10 @@ internal partial class FsdEngine
             else
             {
                 string[] choices = new string[top / 10 + 1];
-                choices[0] = L10n.Text("选择存档显示的起始层", "Select the saved starting floor");
+                choices[0] = partyClimb ? L10n.Text("自动 · 全队共同的最高层段","Auto · highest shared floor") : L10n.Text("选择存档显示的起始层", "Select the saved starting floor");
                 for (int i = 1; i < choices.Length; i++)
                     choices[i] = L10n.Text($"第 {i * 10 - 9} 层", $"Floor {i * 10 - 9}");
-                ImGui.TextUnformatted(L10n.Text("存档起始层", "Starting floor"));
+                ImGui.TextUnformatted(partyClimb ? L10n.Text("全队起始层","Party starting floor") : L10n.Text("存档起始层", "Starting floor"));
                 ImGui.SetNextItemWidth(-1);
                 if (ImGui.Combo("##savedClimbFloor", ref _savedClimbSet, choices, choices.Length))
                 {
@@ -76,19 +100,25 @@ internal partial class FsdEngine
                     _savedClimbError = null;
                 }
             }
-            ImGui.TextUnformatted(L10n.Text("存档槽位", "Save slot"));
+            ImGui.TextUnformatted(partyClimb ? (_savedClimbInside ? L10n.Text("本组通关后读取","After this set") : L10n.Text("我的存档","My save slot")) : L10n.Text("存档槽位", "Save slot"));
             string[] slots = [L10n.Text("自动匹配层数", "Match by floor"), L10n.Text("存档 1", "Save 1"), L10n.Text("存档 2", "Save 2")];
             ImGui.SetNextItemWidth(-1);
             if (ImGui.Combo("##savedClimbSlot", ref _savedClimbSlot, slots, slots.Length)) _savedClimbError = null;
             ImGui.Spacing();
-            ImGui.TextWrapped(L10n.Text($"每组出本后续用同一存档，直至第 {top} 层。只跑一次，不新建、不删档。两份存档同层时请指定槽位。",
+            if (partyClimb)
+            {
+                WrapColor(MutedText,L10n.Text("同层有两份存档时，请指定自己那一份。队员的槽位可以不同。",
+                    "If both saves start at the same floor, choose yours. Players can use different slots."));
+                WrapColor(SuccessText,L10n.Text("只接手这一次，不新建、不删档。","One climb. No saves created or deleted."));
+            }
+            else ImGui.TextWrapped(L10n.Text($"每组出本后续用同一存档，直至第 {top} 层。只跑一次，不新建、不删档。两份存档同层时请指定槽位。",
                 $"Continue on the same save through floor {top}. One climb only. No save creation or deletion. Choose a slot if both saves start on the same floor."));
             if (!string.IsNullOrEmpty(_savedClimbError)) ImGui.TextWrapped(_savedClimbError);
             ImGui.Spacing();
-            bool valid = floor > 0 && _savedClimbInside == _currentInDeepDungeon;
+            bool valid = (floor>0 || partyClimb && !_savedClimbInside) && _savedClimbInside == _currentInDeepDungeon;
             float half = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * .5f;
             ImGui.BeginDisabled(!valid);
-            bool start = Bevel("##startSavedClimb", valid ? L10n.Text($"从 {floor} 层登顶", $"Climb from F{floor}")
+            bool start = Bevel("##startSavedClimb", partyClimb ? L10n.Text("确认接手","Take over") : valid ? L10n.Text($"从 {floor} 层登顶", $"Climb from F{floor}")
                 : L10n.Text("接手登顶", "Start climb"), half, true);
             ImGui.EndDisabled();
             ImGui.SameLine();
@@ -124,8 +154,18 @@ internal partial class FsdEngine
             return new(false, L10n.Text("当前状态已变更，请重新选择起点。", "State changed. Select your starting floor again."));
         var facts = new FarmingEntryFacts(!duty.StateReadFailed && !duty.IsTransitioning && !DutyState.IsClientTransitioning,
             duty.IsInDuty, duty.DungeonId, duty.Floor);
-        if (!SavedClimbPolicy.TryCreate(_configuration, floor, slot, facts, Service.PlayerState.ContentId,
-                player.ClassJob.RowId, Service.PartyList.Length > 1, out var session, out string error))
+        FarmingSession? session;
+        string error;
+        var config=_configuration.Farming;
+        if (config.TeamEnabled && config.Mode==FarmingMode.DeepProgression)
+        {
+            if (!TeamRoster.TryRead(config.Mode,config.PartyFor(config.Mode).Role,out var team,out error,
+                allowUnloadedJobs:!facts.InDuty)) return new(false,error);
+            if (!SavedClimbPolicy.TryParty(_configuration,facts,floor,slot,Service.PlayerState.ContentId,
+                player.ClassJob.RowId,team.Key,team.Index,team.Count,out session,out error)) return new(false,error);
+        }
+        else if (!SavedClimbPolicy.TryCreate(_configuration, floor, slot, facts, Service.PlayerState.ContentId,
+            player.ClassJob.RowId, Service.PartyList.Length > 1, out session, out error))
             return new(false, error);
         if (!TryStartOutsideDutyFsd(() => new FarmingScenario(session!), 1, false, null, out error))
             return new(false, error);

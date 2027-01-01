@@ -344,7 +344,8 @@ public sealed class RunHost : IDisposable
 			_floorController?.SessionStats.Observe(DateTime.UtcNow, false);
 			return;
 		}
-		_floorController?.SessionStats.Observe(DateTime.UtcNow, IsSessionStatsActive());
+		if (_context?.Manual.Active==true) return;
+        _floorController?.SessionStats.Observe(DateTime.UtcNow, IsSessionStatsActive());
 		RunContext context = _context;
 		if (context != null)
 		{

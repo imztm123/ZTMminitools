@@ -90,6 +90,8 @@ public static class ProgressionPauseResumePolicy
 			}
 
 			(FarmingTargets currentTargets, int currentCycles, bool currentInfinite) = ReadEffectivePreferences(currentSettings, farming, currentMode);
+        if (pausedPlan.IsSavedClimb && pausedPlan.IsTeam && party.Enabled)
+            currentTargets=TeamPolicy.Targets(currentMode,party.Role);
 			if (pausedPlan.Mode != FarmingMode.DeepProgression
 				&& (currentInfinite != pausedPlan.Infinite || (!pausedPlan.Infinite && currentCycles != pausedPlan.TargetCycles)))
 			{

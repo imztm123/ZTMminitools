@@ -307,7 +307,15 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 	internal bool ManualMovementLocked { get; private set; }
 	internal void UpdateMovementOnly(IFramework _) => UpdateFrame(true);
 
-	private void UpdateFrame(bool movementOnly)
+	internal void UpdateForRun(IFramework framework,bool observeOnly)
+    {
+        if (!observeOnly) { Update(framework); return; }
+        _execution?.Update(ExecutionRestrictions.None,DateTime.UtcNow);
+        _gaze.Reset();
+        UpdateFrame(false,true);
+    }
+
+    private void UpdateFrame(bool movementOnly,bool observeOnly=false)
 	{
 		ManualMovementLocked = true;
 		ObjectDisposedException.ThrowIf(_disposed, this);
@@ -387,7 +395,7 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 			_session.Update();
 			UpdateZoneModuleCapture();
 			UpdateForbiddenZones(tuple.Item1, tuple.Item2);
-			UpdateExecutionRestrictions(tuple.Item1, tuple.Item2, movementOnly);
+			if (!observeOnly) UpdateExecutionRestrictions(tuple.Item1, tuple.Item2, movementOnly);
 			IsAvailable = true;
             if (!_firstFrameObserved)
             {

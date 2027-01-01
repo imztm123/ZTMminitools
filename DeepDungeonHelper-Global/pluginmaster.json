@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.5.9",
+    "AssemblyVersion": "1.0.5.10",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.9-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.9-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.9-global.zip",
-    "LastUpdate": "1798797853",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.10-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.10-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.5.10-global.zip",
+    "LastUpdate": "1798808121",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Fixed stalled summit loops after Pilgrim’s Traverse 100. All four dungeons still verify immediate drops. When a specific reward is registered for a confirmed interaction and clear, DDH can leave normally and check the inventory increase after exit. No credit, save reset or restart until receipt is verified. Fixed repeated climbs stopping in the Palace or Heaven-on-High reward room. Manual holds and save protections remain in effect. Fixed repeated pulls of the same enemy resetting to full HP, seen on Heaven-on-High 66. DDH tries another reachable attack position, then temporarily skips initiating that pull if the resets continue. Active combat still takes priority."
+    "Changelog": "Take control pauses local automation in solo and fixed-party runs. Select Resume auto in the same set. The duty timer continues. Stop and Pause after set remain separate. Party Climb and Party Summit Rush now accept ranged jobs and healers in all four dungeons. Everyone selects Resume party to take over the current floor or use the highest common save outside. Choose a slot if both saves match. A takeover never creates or resets saves. One survivor at a time handles revival. The party clears threats before surfacing at a charged return device. After 90 seconds without progress, automation waits for help and uses your error notification settings. It resumes after 3 seconds of stable recovery unless you choose Stay manual. Updated the run controls and mini bar. Background rendering suppression defaults to off for new settings. Added duty exit diagnostics without changing retry timing."
   }
 ]

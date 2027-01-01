@@ -12,5 +12,6 @@ public enum EntryUiKind
 	SoloExplanation,
 	SoloConfirmation,
 	FloorChoice,
-	DutyConfirmation
+	DutyConfirmation,
+    PreparedConsent
 }

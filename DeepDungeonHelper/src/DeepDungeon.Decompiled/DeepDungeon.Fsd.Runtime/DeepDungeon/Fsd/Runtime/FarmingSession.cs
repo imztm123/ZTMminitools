@@ -3,6 +3,7 @@
 // Based on transparent-duck/NewFolder3. Modified by LeftEarbud, 2026-12-24.
 // Released under GNU GPLv3; see LICENSE (AS IS, NO WARRANTY).
 using System;
+using System.Collections.Generic;
 using DeepDungeon.Fsd.Core;
 
 namespace DeepDungeon.Fsd.Runtime;
@@ -188,6 +189,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 	public void CompleteAttempt(in FarmingSessionDecision decision, int discoveries)
 	{
 		_attachCurrentSet = false;
+        AttachFloor=0;
 		NextFloor = decision.NextFloor;
 		Discoveries += discoveries;
 		if (decision.RecoverFailure)
@@ -199,6 +201,7 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 	public void CompleteAttempt(in FarmingAttemptResult result, in FarmingSessionDecision decision, int discoveries)
 	{
 		_attachCurrentSet = false;
+        AttachFloor=0;
 		NextFloor = decision.NextFloor;
 		Discoveries += discoveries;
 		if (Plan.Target!=null && decision.Error.Length==0)
@@ -212,4 +215,41 @@ internal sealed class FarmingSession(FarmingPlan plan, int ownedSlot = -1)
 			Failures++;
 		}
 	}
+    internal bool NeedsPartyScan { get; private set; }
+    internal int RequestedEntry { get; private set; }
+    internal int AttachFloor { get; private set; }
+
+    internal static FarmingSession FromPartySave(FarmingPlan plan,int requested,int slot,ulong character,uint job,bool inside)
+    {
+        if (!plan.IsTeam || !plan.ValidSavedClimb() || job==0 || !TeamPolicy.Ranged(job) ||
+            (inside && (requested<plan.StartFloor || requested>=plan.StartFloor+10 || requested>=plan.MaxFloor)) ||
+            (!inside && requested!=0 && requested!=plan.StartFloor))
+            throw new ArgumentException("Invalid party climb.");
+        var result=FromSave(plan,slot,character,inside);
+        result.RequestedEntry=requested;
+        result.AttachFloor=inside ? requested : 0;
+        result.NeedsPartyScan=!inside;
+        result.Owner=(character,job);
+        return result;
+    }
+
+    internal bool SelectPartySave(int floor,IReadOnlyList<SaveSlotSnapshot> rows,out string error)
+    {
+        error=L10n.Text("接手存档不匹配。已保留存档。","Party save mismatch. Save kept.");
+        if (!Plan.IsTeam || !Plan.ValidSavedClimb() || _attachCurrentSet ||
+            !NeedsPartyScan && floor!=NextFloor || NeedsPartyScan && RequestedEntry!=0 && RequestedEntry!=floor)
+            return false;
+        var binding=PrepareSource(floor);
+        if (!binding.Observe(rows,out var slot,out error)) return false;
+        if (NeedsPartyScan)
+        {
+            Plan=Plan with { StartFloor=floor };
+            NextFloor=floor;
+            NeedsPartyScan=false;
+        }
+        if (!AcceptClimbSlot(slot.Index)) return false;
+        binding.PinCheckpoint(slot);
+        return true;
+    }
+
 }

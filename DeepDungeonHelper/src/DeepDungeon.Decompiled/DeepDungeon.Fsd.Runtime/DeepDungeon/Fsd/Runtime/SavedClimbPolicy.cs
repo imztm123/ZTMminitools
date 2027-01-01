@@ -89,4 +89,38 @@ internal static class SavedClimbPolicy
         error = string.Empty;
         return true;
     }
+    internal static bool TryParty(FsdSettings settings,in FarmingEntryFacts facts,int requested,int slot,
+        ulong character,uint job,string key,int index,int count,out FarmingSession? session,out string error)
+    {
+        session=null;
+        var f=settings.Farming;
+        var party=f.PartyFor(f.Mode);
+        uint area=f.DungeonId;
+        int max=area==1 ? 200 : 100;
+        bool rush=f.IsRush(f.Mode);
+        int entry=facts.InDuty ? EmergencyTakeoverPolicy.GetSegmentStartFloor(facts.Floor) :
+            requested==0 ? 1 : requested;
+        if (f.Mode!=FarmingMode.DeepProgression || !party.Enabled || !facts.Ready ||
+            character==0 || area is <1 or >4 || !TeamPolicy.Ranged(job) ||
+            slot is < -1 or >1 || entry<1 || entry>=max || entry%10!=1 ||
+            facts.InDuty && (facts.DungeonId!=area || facts.Floor!=requested || requested<1 || requested>=max))
+        {
+            error=L10n.Text("请核对当前地宫、层段、组队职责和角色状态。","Check the dungeon, floor, party role and character.");
+            return false;
+        }
+        var targets=TeamPolicy.Targets(f.Mode,party.Role);
+        var plan=new FarmingPlan(f.Mode,SaveUse.SavedClimb,entry,1,false,targets.Hoard,targets.Gold,targets.Silver,targets.Bronze)
+        {
+            DungeonId=area,FixedParty=party,SummitRush=rush,TeamRoster=key,MemberIndex=index,MemberCount=count
+        };
+        if (!plan.ValidSavedClimb())
+        {
+            error=L10n.Text("固定队信息不完整，未接手。","Incomplete fixed party. Takeover cancelled.");
+            return false;
+        }
+        session=FarmingSession.FromPartySave(plan,requested,slot,character,job,facts.InDuty);
+        error="";
+        return true;
+    }
+
 }

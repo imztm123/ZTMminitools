@@ -25,7 +25,10 @@ public sealed record FarmingPlan(FarmingMode Mode, SaveUse SaveUse, int StartFlo
 
 	public bool ValidSavedClimb() => IsSavedClimb && Mode == FarmingMode.DeepProgression
 		&& DungeonId is >= 1 and <= 4 && StartFloor >= 1 && StartFloor <= TerminalEntryFloor && StartFloor % 10 == 1
-		&& TargetCycles == 1 && !Infinite && !FixedParty.Enabled && !EmergencyTakeover
+		&& TargetCycles == 1 && !Infinite && !EmergencyTakeover && Target==null
+        && (!FixedParty.Enabled || (IsTeam && TeamRoster is { Length:64 } && MemberCount is >=1 and <=3 &&
+            ((FixedParty.Role==FixedPartyRole.Leader && MemberIndex==-1) ||
+             (FixedParty.Role==FixedPartyRole.Member && MemberIndex>=0 && MemberIndex<MemberCount))))
 		&& !StopAfterFloor.HasValue && !HoldAfterClear && !HoldOnFailure;
 	public bool PalaceSilverConfigured { get; init; }
 	public bool AllowPalaceSilver => DungeonId == 1 && Mode == FarmingMode.DeepProgression && !IsTeam;

@@ -89,6 +89,18 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 
 	private CompletedDutyExitGuard _guard = new();
 
+    // Telemetry only. Occupancy is also seen on normal scoring screens,
+    // so it must not block the first request, retries or result handling.
+    private static object ExitOccupancy()
+    {
+        try { return new {
+        occupied=Service.Condition[ConditionFlag.Occupied33],
+        cutscene=Service.Condition[ConditionFlag.OccupiedInCutSceneEvent],
+        watching=Service.Condition[ConditionFlag.WatchingCutscene78]
+        }; }
+        catch { return new { unknown=true }; }
+    }
+
 	private long _nextRead;
 
 	private long _lastRequest = long.MinValue;
@@ -172,7 +184,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
                     floor = context.Duty.Floor, ui = facts.Ui.ToString(), exitUiObservation.Detail,
                     language = Service.DataManager.Language.ToString(),
                     requests = _guard.Count(ExitAction.RequestDutyExit), confirmations = _guard.Count(ExitAction.ConfirmDutyExit),
-                    results = _guard.Count(ExitAction.LeaveResult), pending = _dispatch.Pending?.Action
+                    results = _guard.Count(ExitAction.LeaveResult), pending = _dispatch.Pending?.Action,
+                    occupancy=ExitOccupancy()
                 });
                 Service.Chat.Print("[DDH] " + context.StatusLine);
                 return Outcome;
@@ -196,6 +209,7 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 					{
 						floor = context.Duty.Floor, reason, ui = facts.Ui.ToString(), facts.InCombat,
 						action = text2, attempts = _guard.Count(exitAction), pending = _dispatch.Pending?.Action,
+                        occupancy=ExitOccupancy(),
                         language = Service.DataManager.Language.ToString(), exitUiObservation.Detail,
                         requests = _guard.Count(ExitAction.RequestDutyExit), confirmations = _guard.Count(ExitAction.ConfirmDutyExit),
                         results = _guard.Count(ExitAction.LeaveResult)
@@ -377,7 +391,8 @@ internal sealed class DungeonExitController(bool returnToEntrance, uint entrance
 			Revision = exitUiObservation.Revision,
 			sent = flag2,
 			attempt = _guard.Count(exitAction),
-			floor = context.Duty.Floor
+            occupancy=ExitOccupancy(),
+            floor = context.Duty.Floor
 		});
 		return Outcome;
 	}

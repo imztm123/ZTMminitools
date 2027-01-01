@@ -114,7 +114,7 @@ internal partial class FsdEngine
 		int? acquired = stats?.HoardsAcquired;
 		int? skipped = stats?.HoardsSkipped;
 		string floorText = FsdMiniPresenter.FormatFloor(in snapshot);
-		string actionText = EntranceActivity ?? FsdActivityPresenter.Label(in snapshot);
+		string actionText = ManualInterventionActive ? L10n.Text("手动接管","Manual") : EntranceActivity ?? FsdActivityPresenter.Label(in snapshot);
 		string statsText = FsdMiniPresenter.FormatStats(acquired, skipped);
 
 		ImGui.BeginGroup();
@@ -133,7 +133,12 @@ internal partial class FsdEngine
 		}
 
 		ImGui.SameLine();
-		ImGui.BeginDisabled(!snapshot.CanStop);
+		if (ManualAvailable || ManualInterventionActive)
+        {
+            DrawManualControl(0,true);
+            ImGui.SameLine();
+        }
+        ImGui.BeginDisabled(!snapshot.CanStop);
 		if (ImGui.SmallButton(L10n.Text("停止##fsdMiniStop", "Stop##fsdMiniStop")))
 		{
 			FsdMiniPresenter.TryStop(snapshot.CanStop, () =>

@@ -19,6 +19,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using OmenTools.Extensions;
+using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 
@@ -107,10 +108,12 @@ internal sealed class FixedPartyDutyController : IDisposable
 		if (local.IsDead)
 		{
 			_aliveStableSince = DateTime.MinValue;
-			CancelRaise(context);
+            context.Rescue.Reset();
+            CancelRaise(context);
 			if (!_deathLease)
 			{
 				_deathLease = true;
+                _reviveClickLogged = _reviveRejectedLogged = false;
 				FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.SelfDeathLease);
 				Service.Log.Info("[FixedParty] self-death offset lease acquired");
 			}
@@ -134,20 +137,38 @@ internal sealed class FixedPartyDutyController : IDisposable
 				Service.Log.Info("[FixedParty] self-death offset lease released after revive stabilize");
 			}
 		}
-		UpdateRaise(context, local, plan);
+		var now=Environment.TickCount64;
+        try { context.Rescue.Observe(context,plan,local,now); }
+        catch(Exception ex)
+        {
+            context.Rescue.ApplyTurn(default,0,now);
+            context.Rescue.Yield();
+            context.Rescue.Report(context,"roster-unavailable",now,ex.GetType().Name);
+            CancelRaise(context);
+            return;
+        }
+        if (PartyReturnPolicy.Enabled(plan,context.Duty.DungeonId,context.Duty.Floor) &&
+            (!context.Rescue.AllowFeather(now,context.Duty.ReturnProgress>=11) ||
+             CombatTargetingHelpers.CombatActive() || MechanicExecutionState.ActionsBlocked ||
+             MechanicExecutionState.MovementBlocked))
+        {
+            CancelRaise(context);
+            return;
+        }
+        UpdateRaise(context, local, plan);
 	}
 
 	private unsafe void TryConfirmNativeRevive()
 	{
 		try
 		{
-			if (!DeepDungeonUi.TryGetAddon("SelectYesno", out AtkUnitBase* addon)
+			if (_reviveClickLogged || !DeepDungeonUi.TryGetVisibleAddon("SelectYesno", out AtkUnitBase* addon)
 				|| addon == null || !addon->IsAddonAndNodesReady())
 			{
 				return;
 			}
-			if (!DeepDungeonUi.TryGetConfirmationPromptText(addon, out string prompt, out string readError)
-				|| !FixedPartyRevivePromptPolicy.ShouldConfirm(prompt))
+			if (!DeepDungeonUi.TryGetConfirmationPromptText(addon, out string prompt, out string readError,plainText:true)
+                || !KnownRevivePrompt(prompt))
 			{
 				if (!_reviveRejectedLogged)
 				{
@@ -156,12 +177,17 @@ internal sealed class FixedPartyDutyController : IDisposable
 				}
 				return;
 			}
-			if (!_reviveClickLogged)
-			{
-				_reviveClickLogged = true;
-				Service.Log.Info("[FixedParty] revive SelectYesno prompt matched; clicking yes");
-			}
-			DeepDungeonUi.Fire(addon, 1);
+			var popup=(AddonSelectYesno*)addon;
+            var yes=popup->YesButton;
+            var check=popup->ConfirmCheckBox;
+            if (check!=null && check->OwnerNode!=null && check->OwnerNode->IsVisible()) return;
+            if (yes==null || yes==popup->NoButton || !yes->IsEnabled || yes->OwnerNode==null || !yes->OwnerNode->IsVisible() ||
+                Service.LocalPlayer?.IsDead!=true || !DeepDungeonUi.TryGetVisibleAddon("SelectYesno",out var live) ||
+                live!=addon || !DeepDungeonUi.TryGetConfirmationPromptText(live,out string second,out _,plainText:true) ||
+                second!=prompt) return;
+            _reviveClickLogged=true;
+            bool sent=DeepDungeonUi.Fire(live,0);
+            Service.Log.Info($"[FixedParty] revive SelectYesno confirmed once, sent={sent}");
 		}
 		catch (Exception ex)
 		{
@@ -169,7 +195,15 @@ internal sealed class FixedPartyDutyController : IDisposable
 		}
 	}
 
-	private unsafe void UpdateRaise(RunContext context, IPlayerCharacter local, FarmingPlan plan)
+	private static bool KnownRevivePrompt(string text)
+    {
+        if (FixedPartyRevivePromptPolicy.ShouldConfirm(text)) return true;
+        var question=Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(112);
+        return !string.IsNullOrWhiteSpace(text) && question is { } row &&
+            ExitWindowText.Clean(row.Text.ToString())==ExitWindowText.Clean(text);
+    }
+
+    private unsafe void UpdateRaise(RunContext context, IPlayerCharacter local, FarmingPlan plan)
 	{
 		DateTime now = DateTime.UtcNow;
 		if (context.Duty.IsTransitioning || context.Duty.StateReadFailed ||
@@ -218,10 +252,18 @@ internal sealed class FixedPartyDutyController : IDisposable
 		}
 		int attempts = _raiseTracker.Attempts(target.Value.EntityId);
 		bool deferred = _raiseTracker.IsDeferred(target.Value.EntityId);
-		bool contextEligible = FixedPartyRaisePolicy.IsEligibleContext(true, context.Duty.IsInDuty, context.Duty.IsBossFloor, context.Duty.PassageOpen, inCombat: false, localPlayerAlive: true);
+		bool contextEligible = FixedPartyRaisePolicy.IsEligibleContext(true, context.Duty.IsInDuty, context.Duty.IsBossFloor, context.Duty.PassageOpen && !context.Rescue.Active, inCombat: false, localPlayerAlive: true);
 		FixedPartyRaiseCandidate self = party.FirstOrDefault(c => c.IsSelf);
 		FixedPartyRaiseCandidate targetCandidate = target.Value;
-		if (!FixedPartyRaisePolicy.IsLowestEligibleActor(party, local.EntityId, contextEligible, _raiseTracker.Attempts, _raiseTracker.IsDeferred)
+		if (context.Rescue.Active && _castStartedAt==default &&
+            (ResolvePosition(targetCandidate.EntityId) is not Vector3 near ||
+                Vector3.Distance(local.Position,near)>FixedPartyRaisePolicy.UseDistance ||
+                !FloorExplorationController.ClearForGround(local.Position,near)))
+        {
+            CancelRaise(context);
+            return;
+        }
+        if ((!context.Rescue.Active && !FixedPartyRaisePolicy.IsLowestEligibleActor(party, local.EntityId, contextEligible, _raiseTracker.Attempts, _raiseTracker.IsDeferred))
 			|| !FixedPartyRaisePolicy.ShouldAttemptTarget(in self, in targetCandidate, contextEligible, attempts, deferred))
 		{
 			CancelRaise(context);
@@ -276,8 +318,13 @@ internal sealed class FixedPartyDutyController : IDisposable
 			return;
 		}
 		if (_castStartedAt == default)
-		{
-			if (now - _leaseHeldSince < TimeSpan.FromMilliseconds(FixedPartyRaisePolicy.StabilizeMilliseconds))
+        {
+            if (!float.IsFinite(CombatPositionNavigation.ObservedOffset) || Math.Abs(CombatPositionNavigation.ObservedOffset)>.1f)
+            {
+                if ((now-_leaseHeldSince).TotalSeconds>3) { _retryTarget=target.Value.EntityId; _retryAt=now.AddSeconds(20); CancelRaise(context); }
+                return;
+            }
+            if (now - _leaseHeldSince < TimeSpan.FromMilliseconds(FixedPartyRaisePolicy.StabilizeMilliseconds))
 			{
 				return;
 			}
@@ -328,7 +375,11 @@ internal sealed class FixedPartyDutyController : IDisposable
 			IPlayerCharacter? pc = obj as IPlayerCharacter;
 			bool online = pc != null && obj != null;
 			bool self = member.EntityId == local.EntityId;
-			list.Add(new FixedPartyRaiseCandidate(i, member.EntityId, self, pc != null && !pc.IsDead, online, true, self ? _phoenixDownAvailable : true, false, obj != null));
+			bool pending=false;
+            if (pc?.IsDead==true)
+                foreach (var status in member.Statuses)
+                    if (status.StatusId is 148 or 1140) { pending=true; break; }
+            list.Add(new FixedPartyRaiseCandidate(i, member.EntityId, self, pc != null && !pc.IsDead, online, true, self ? _phoenixDownAvailable : true, pending, obj != null));
 		}
 		return list;
 	}
@@ -343,15 +394,16 @@ internal sealed class FixedPartyDutyController : IDisposable
 		// Missing or temporarily untargetable players are not proof of arrival.
 		// Offset users may be at different heights on the same trigger.
 		IPlayerCharacter? local = Service.LocalPlayer;
-		if (local == null || Service.PartyList.Length != FixedPartyRuntimeBridge.TeamSize) return true;
+		if (local == null || local.IsDead || _owner?.Rescue.Active==true ||
+            Service.PartyList.Length != FixedPartyRuntimeBridge.TeamSize) return true;
 		for (int i = 0; i < Service.PartyList.Length; i++)
 		{
 			IPartyMember? member = Service.PartyList[i];
 			if (member == null || member.EntityId == 0) return true;
 			if (member.EntityId == local.EntityId) continue;
 			if (Service.GameObjects.SearchByEntityId(member.EntityId) is not IPlayerCharacter pc) return true;
-			if (!pc.IsDead && ((pc.StatusFlags & global::Dalamud.Game.ClientState.Objects.Enums.StatusFlags.InCombat) != 0
-				|| !new NavigationRange(1.5f).Contains(pc.Position, target))) return true;
+			if (pc.IsDead || (pc.StatusFlags & global::Dalamud.Game.ClientState.Objects.Enums.StatusFlags.InCombat) != 0
+                || !new NavigationRange(1.5f).Contains(pc.Position, target)) return true;
 		}
 		return false;
 	}
@@ -395,7 +447,8 @@ internal sealed class FixedPartyDutyController : IDisposable
 	}
 
 	private void ReleaseAll(RunContext? context)
-	{
+    {
+        _owner?.Rescue.Reset();
 		CancelRaise(context);
 		FixedPartyRuntimeBridge.BlocksFloorExploration = false;
 		if (_deathLease)

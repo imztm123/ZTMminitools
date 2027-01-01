@@ -198,7 +198,9 @@ internal sealed class CombatAssistPolicy
 						return new CombatTargetChoice(battleChara, request.Context.HasHoardBlocker && !request.InCombat ? "hoard-blocker" : "clearing-target");
 					}
 				}
-				if (request.Context.HasHoardBlocker && !request.InCombat)
+				if (request.Context.Rescue.Active && !request.InCombat)
+                    return new CombatTargetChoice(null, "return-target-out-of-range", HoldFire: true);
+                if (request.Context.HasHoardBlocker && !request.InCombat)
                     return new CombatTargetChoice(null, "hoard-blocker-out-of-range", HoldFire: true);
                 CombatTargetChoice combatTargetChoice = Choose(request with
 				{

@@ -18,7 +18,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
-internal sealed class DungeonEntryController : IDisposable
+internal sealed partial class DungeonEntryController : IDisposable
 {
 	private readonly DungeonData _dungeon;
 
@@ -129,6 +129,11 @@ internal sealed class DungeonEntryController : IDisposable
 			_cleanup = new EntranceWindowCleanup();
 			_dispatch = new EntryDispatchGate();
             _response = new EntryResponseGuard();
+#if DDH_TW
+            _readSource=null;
+            _readConsent=new();
+            _readStage="";
+#endif
 			_panelsAbsentSince = 0L;
 			SetStatus("等待可识别的入口 UI。");
 		}
@@ -247,6 +252,9 @@ internal sealed class DungeonEntryController : IDisposable
 				}
 			}
 		}
+        #if DDH_TW
+        if (ReviewReadConsent(entryUiObservation,tickCount)) return Result;
+#endif
         EntryProgress progress = _response.Observe(entryUiObservation, context.Duty.IsInDuty, tickCount);
         if (progress != EntryProgress.Continue)
         {
@@ -493,6 +501,9 @@ internal sealed class DungeonEntryController : IDisposable
             if (action == EntryAction.SelectSave)
             {
                 _expectList = false;
+#if DDH_TW
+                if (_prepared!=null && !_verifyOnly) _readSource=current;
+#endif
                 _saveWait.Clear();
                 if (Proof != null && !Proof.Continue(SourceFloor,current.Slots!,_operator,true))
                     return Fail("存檔來源確認失敗，已保留存檔。",true);

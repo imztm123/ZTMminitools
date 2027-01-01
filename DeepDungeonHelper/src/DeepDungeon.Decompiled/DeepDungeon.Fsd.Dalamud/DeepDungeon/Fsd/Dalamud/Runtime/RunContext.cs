@@ -225,7 +225,16 @@ public sealed class RunContext : IDisposable
 			Configuration.Strategies.Excluded(name, target.NameId, builtIn);
 	}
 
-	internal readonly PullResetGuard PullResets = new();
+	internal readonly PartyReturn Rescue = new();
+    internal readonly ManualIntervention Manual = new();
+    internal void ForgetPreparation()
+    {
+        _preparedCombatTarget=0;
+        _rotationWasInCombat=false;
+        ClearingTargetId=null;
+        LastResortTargetId=0;
+    }
+    internal readonly PullResetGuard PullResets = new();
     internal bool CoolingNewPull(IBattleChara actor) =>
         !Duty.IsBossFloor && PullResets.Cooling(actor.GameObjectId,DateTime.UtcNow) &&
         !CombatTargetingHelpers.IsFighting(actor);
@@ -239,6 +248,9 @@ public sealed class RunContext : IDisposable
 		if (Duty.IsBossFloor) return IsNewCombatTargetAllowed(target);
 		if (inCombat) return CombatTargetingHelpers.IsEngaged(target);
         if (CoolingNewPull(target)) return false;
+        if (Rescue.Active)
+            return Rescue.Mine && Rescue.Target!=0 && Rescue.Target==target.GameObjectId &&
+                ClearingTargetId==Rescue.Target && !IsPullExcluded(target);
         if (HasHoardBlocker) return ClearingTargetId == target.GameObjectId && CanClearHoardBlocker(target);
         if (passageOpen) return CombatTargetingHelpers.IsEngaged(target);
 		return IsNewCombatTargetAllowed(target) || (target.GameObjectId != 0 && target.GameObjectId == LastResortTargetId
@@ -271,7 +283,9 @@ public sealed class RunContext : IDisposable
         EntryView.Clear();
         PullResets.Reset();
         Grips.BeginAttempt();
-		PendingSummit = null;
+		Manual.Reset();
+        PendingSummit = null;
+        Rescue.Reset();
         SummitLoopRequested = null;
         TerminalRewardsRequired = TerminalRoomObserved = TerminalRewardVerified = false;
 		TerminalReviewRequested = TerminalStayRequested = false;
@@ -286,7 +300,8 @@ public sealed class RunContext : IDisposable
 
 	public void Dispose()
 	{
-		Knowledge.Reset();
+		Rescue.Reset();
+        Knowledge.Reset();
 		Cancel();
 		try
 		{

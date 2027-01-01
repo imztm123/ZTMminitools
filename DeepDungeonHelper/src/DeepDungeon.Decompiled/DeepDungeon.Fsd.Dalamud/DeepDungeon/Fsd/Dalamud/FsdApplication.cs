@@ -672,7 +672,7 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 			{
 				if (IsRunActive)
 				{
-					ownedEncounter.Update(framework);
+					ownedEncounter.UpdateForRun(framework,_module.ObserveOnly);
 				}
 				else if (!_module.ManualEncounterActive && (ownedEncounter.IsAvailable || ownedEncounter.LastError != null))
 				{

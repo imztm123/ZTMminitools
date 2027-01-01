@@ -49,7 +49,7 @@ internal partial class FsdEngine
         new(Page.Help,Pane.Audit,"探索配套","Companion plugins","自动输出 导航 Navex vnavmesh Palantir ACR AEAssist4 RSR"),
         new(Page.Help,Pane.Issues,"常见问题","Troubleshooting","不打怪 不出手 不进本 卡住 等待队友 选不到 视野 入口没反应 没生效 stuck npc not attacking"),
         new(Page.Help,Pane.Logs,"反馈与日志","Feedback and logs","导出日志 zip 异常 日志 历史 log export report"),
-        new(Page.Explore,Pane.None,"接手与续跑","Takeover and resume","紧急接手 续跑 指定层 存档 resume continue save"),
+        new(Page.Explore,Pane.None,"接手与续跑","Takeover and resume","紧急接手 组队接手登顶 組隊接手登頂 临时手动接管 臨時手動接管 继续自动探索 复活 救援 续跑 指定层 存档 resume continue save manual control party takeover"),
         new(Page.Explore,Pane.None,"目标宝藏与停止条件","Target sack and limit","实收数量 停止条件 宝藏品级 target quantity"),
     ];
 

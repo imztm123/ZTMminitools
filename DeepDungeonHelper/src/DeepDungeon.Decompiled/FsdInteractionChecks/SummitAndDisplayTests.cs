@@ -90,10 +90,11 @@ public sealed class SummitAndDisplayTests
     }
 
     [Fact]
-    public void Rendering_is_opt_out_resumes_on_focus_and_does_not_change_player_settings()
+    public void Rendering_is_opt_in_resumes_on_focus_and_does_not_change_player_settings()
     {
-        Assert.True(new FsdSettings().PauseBackgroundRendering);
-        Assert.True(JsonSerializer.Deserialize<FsdSettings>("{}")!.PauseBackgroundRendering);
+        Assert.False(new FsdSettings().PauseBackgroundRendering);
+        Assert.False(JsonSerializer.Deserialize<FsdSettings>("{}")!.PauseBackgroundRendering);
+        Assert.True(JsonSerializer.Deserialize<FsdSettings>("{\"PauseBackgroundRendering\":true}")!.PauseBackgroundRendering);
         Assert.False(JsonSerializer.Deserialize<FsdSettings>("{\"PauseBackgroundRendering\":false}")!.PauseBackgroundRendering);
         Assert.Equal("wildfire",GuideTheme.PaperId);
         for(int m=0;m<32;m++)

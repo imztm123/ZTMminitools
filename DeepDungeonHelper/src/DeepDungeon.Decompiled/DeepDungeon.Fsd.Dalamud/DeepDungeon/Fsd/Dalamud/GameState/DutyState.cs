@@ -30,6 +30,8 @@ public sealed class DutyState
 	public byte Floor { get; private set; }
 
 	public int HoardCount { get; private set; }
+    internal int ReturnProgress { get; private set; }
+    internal long DutyStarted { get; private set; }
 
     internal uint? SummitBonusItem { get; private set; }
 
@@ -99,6 +101,8 @@ public sealed class DutyState
 			DungeonId = deepDungeonId;
 			Floor = floor;
 			HoardCount = hoardCount;
+            ReturnProgress = flag ? 0 : ptr2->ReturnProgress;
+            DutyStarted = flag ? 0 : ptr2->DirectorStartTimestamp;
             SummitBonusItem = !flag && (floor==100 || floor==200) ? ptr2->BonusLootItemId : null;
 			PassageOpen = passageOpen;
             FloorEffects = flag ? default : ReadFloorEffects(ptr2);
@@ -220,6 +224,8 @@ public sealed class DutyState
 		DungeonId = 0u;
 		Floor = 0;
 		HoardCount = 0;
+        ReturnProgress = 0;
+        DutyStarted = 0;
         SummitBonusItem = null;
 		PassageOpen = false;
         FloorEffects = default;

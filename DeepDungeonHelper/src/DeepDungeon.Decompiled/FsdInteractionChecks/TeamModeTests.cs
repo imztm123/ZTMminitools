@@ -25,7 +25,13 @@ public class TeamModeTests
 	{
 		for (uint id = 0; id <= 48; id++)
 		{
-			Assert.Equal(id is 23 or 31 or 38, TeamPolicy.AllowsJob(FarmingMode.DeepProgression, id));
+			bool ranged=id is 5 or 6 or 7 or 23 or 24 or 25 or 26 or 27 or 28 or 31 or 33 or 35 or 36 or 38 or 40 or 42;
+            Assert.Equal(ranged, TeamPolicy.AllowsJob(FarmingMode.DeepProgression,id));
+            foreach (uint area in new uint[] {1,2,3,4})
+            {
+                Assert.Equal(ranged,TeamPolicy.AllowsClimbJob(area,true,id));
+                Assert.Equal(area>2 || id is 23 or 31 or 38,TeamPolicy.AllowsClimbJob(area,false,id));
+            }
 			Assert.True(TeamPolicy.AllowsJob(FarmingMode.Hoard, id));
 		}
 		foreach (uint id in new uint[] { 19, 20, 21, 22, 30, 32, 34, 37, 39, 41 }) Assert.False(TeamPolicy.Ranged(id));

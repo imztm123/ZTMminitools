@@ -4,10 +4,27 @@ using System.Numerics;
 
 namespace DeepDungeon.Fsd.Dalamud.Movement;
 
-// API 13 only. The existing phase controller still owns acquisition, sense of
-// rotation, movement, cast handling and release. Only its radius is conditioned.
+// API 13 automatic boss orbit only. Latch the initial direction for one
+// strategy and boss instance, including transient loss of movement control.
 internal sealed class TwOrbit
 {
+    private ulong _bound;
+    private float _sign;
+    internal float Bind(ulong target,float candidate)
+    {
+        if (_bound!=target || _sign==0)
+        {
+            _bound=target;
+            _sign=candidate<0 ? -1 : 1;
+        }
+        Reset();
+        _frames=_stableFrames=_unavailable=0;
+        _longest=_max=0;
+        _min=float.MaxValue;
+        _nextReport=0;
+        return _sign;
+    }
+
     // The stable reference traces turn about 240 degrees/s. Estimate the
     // corresponding radius from measured horizontal travel, not the speed UI.
     private const float ReferenceTurn = 4 * MathF.PI / 3;
@@ -78,6 +95,8 @@ internal sealed class TwOrbit
     private float _min=float.MaxValue, _max;
     private double _longest;
     private uint _cast;
+    private bool _lastLock;
+    private long _nextLockReport;
 
     internal void Observe(ulong target, Vector2 radial, float rotation, float phase, float sign,
         float raw, float applied, uint action, bool moving, bool locked, bool legacy,
@@ -92,12 +111,16 @@ internal sealed class TwOrbit
         _longest=Math.Max(_longest,gap);
         long now=Environment.TickCount64;
         string? reason=action!=_cast ? action!=0 ? "cast-start" : "cast-end" :
-            gap>=125 && now>=_nextGap ? "update-gap" : now>=_nextReport ? "sample" : null;
+            gap>=125 && now>=_nextGap ? "update-gap" :
+            locked!=_lastLock && now>=_nextLockReport ? "rotation-lock-change" :
+            now>=_nextReport ? "sample" : null;
+        if (locked!=_lastLock && reason!=null) _nextLockReport=now+500;
+        _lastLock=locked;
         if (reason==null) return;
         _cast=action;
         _nextReport=now+3000;
         if (gap>=125) _nextGap=now+2000;
-        TwTrace.Emit("tw-orbit",new { reason,target,action,distance,rotation,phase,sign,raw,applied,
+        TwTrace.Emit("tw-orbit",new { reason,target,action,distance,rotation,phase,sign,directionHeld=_bound==target && _sign==sign,raw,applied,
             moving,locked,legacy,controls,owner,gapMs=Math.Round(gap,2),peakGapMs=Math.Round(_longest,2),
             frames=_frames,stabilized=_stableFrames,controlMisses=_unavailable,measuredSpeed=_speed,
             minDistance=_min==float.MaxValue?(float?)null:_min, maxDistance=_max });

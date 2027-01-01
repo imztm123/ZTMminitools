@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.8.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.8.zip",
-        "LastUpdate": "1798797853",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip",
+        "LastUpdate": "1798808121",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.5.8",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.8.zip",
-        "Changelog": "修复妖宫 100 层等到奖励核验超时、无法继续循环的问题。四宫终局保留直接到账核验。若本次交互、通关和具体奖励登记均已确认，可正常退本，随后核对背包实际增加量。未确认到账不计次、不清档、不重开。 修正死宫和天宫设置多轮或无限登顶时，领奖后仍停在终局房的问题。保留单次接手、手动停留及存档保护。 修复天宫 66 层抖动的宝箱反复脱战回满、人物原地重复开怪的问题。普通层会尝试更换可达攻击位置，仍然重置时暂缓主动拉这只怪，已交战目标照常处理。",
+        "AssemblyVersion": "1.0.5.9",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.9.zip",
+        "Changelog": "单人和固定队可在探索中点「临时手动接管」暂停本机操作，同一组内点「继续自动探索」恢复。游戏计时继续。本组出本后暂停和停止探索仍各自独立。 四宫组队登顶和组队快速登顶支持远程物理、远程魔法与治疗。停止后由原队全员选「原队接手登顶」。副本内从当前层接手，副本外默认匹配共同可用的最高层段。同层双档需本人指定。接手只跑一次，不新建、不删档。 队友倒地时优先救援。按需清怪点亮再生装置，轮值一人清理周围威胁后回到地面交互。救援 90 秒无进展时等待人工处理，按异常提醒设置通知。全员复活并稳定 3 秒后自动继续，可选「保持手动」。 优化探索页起点选择与迷你状态条。后台暂停画面渲染默认关闭，已有明确设置保留。补充退本占用诊断，保留原有超时和重试时序。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

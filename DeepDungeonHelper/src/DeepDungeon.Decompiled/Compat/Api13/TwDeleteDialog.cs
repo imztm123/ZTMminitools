@@ -217,13 +217,16 @@ internal static unsafe partial class TwDeleteDialog
         return false;
     }
 
-    internal static bool TryLabel(AtkUnitBase* addon,AtkComponentCheckBox* check,TwResetText words,out string label)
+    internal static bool TryLabel(AtkUnitBase* addon,AtkComponentCheckBox* check,TwResetText words,out string label) =>
+        TryLabel(addon,check,words.MatchesLabel,out label);
+
+    internal static bool TryLabel(AtkUnitBase* addon,AtkComponentCheckBox* check,Func<string,bool> matches,out string label)
     {
         label="";
         if (check->ButtonTextNode!=null)
         {
             if (!TryText(check->ButtonTextNode,out label))return false;
-            if (label.Length!=0)return words.MatchesLabel(label);
+            if (label.Length!=0)return matches(label);
         }
         // Some layouts place the caption beside the check rather than inside it.
         var manager=&addon->UldManager;
@@ -233,7 +236,7 @@ internal static unsafe partial class TwDeleteDialog
             var node=manager->NodeList[i];
             if (!TwRowReader.Readable(node,(nuint)sizeof(AtkResNode)) || node->Type!=NodeType.Text ||
                 (node->NodeFlags&NodeFlags.Visible)==0 || !TryText((AtkTextNode*)node,out var value) ||
-                !words.MatchesLabel(value)) continue;
+                !matches(value)) continue;
             label=value;
             found++;
         }

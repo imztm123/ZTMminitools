@@ -8,9 +8,15 @@ namespace DeepDungeon.Fsd.Core;
 public static class TeamPolicy
 {
 	public static bool AllowsJob(FarmingMode mode, uint job) =>
-		mode == FarmingMode.Hoard || (mode == FarmingMode.DeepProgression && job is 23 or 31 or 38);
+		mode == FarmingMode.Hoard || (mode == FarmingMode.DeepProgression && Ranged(job));
 
-	public static bool Ranged(uint job) => job is 5 or 6 or 7 or 23 or 24 or 25 or 26 or 27 or 28 or 31 or 33 or 35 or 36 or 38 or 40 or 42;
+	// The Palace/Heaven physical-ranged restriction belongs only to solo climbs.
+    // The same qualification is used at a fresh start and when resuming a checkpoint.
+    public static bool AllowsClimbJob(uint dungeon,bool team,uint job) =>
+        team ? AllowsJob(FarmingMode.DeepProgression,job) :
+        dungeon is not (1 or 2) || EmergencyTakeoverPolicy.IsRangedPhysicalJob(job);
+
+    public static bool Ranged(uint job) => job is 5 or 6 or 7 or 23 or 24 or 25 or 26 or 27 or 28 or 31 or 33 or 35 or 36 or 38 or 40 or 42;
 
 	public static FarmingTargets Targets(FarmingMode mode, FixedPartyRole role) =>
 		mode == FarmingMode.Hoard

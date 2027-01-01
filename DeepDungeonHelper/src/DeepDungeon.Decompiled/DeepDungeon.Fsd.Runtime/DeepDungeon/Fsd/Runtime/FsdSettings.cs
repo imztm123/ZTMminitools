@@ -27,7 +27,7 @@ public sealed class FsdSettings : MovementOptions
 
 	public string UiThemeId { get; set; } = "starlight-gold";
 
-	public bool PauseBackgroundRendering { get; set; } = true;
+	public bool PauseBackgroundRendering { get; set; }
 
 	public bool LauncherEnabled { get; set; } = true;
     public float LauncherX { get; set; } = -1;

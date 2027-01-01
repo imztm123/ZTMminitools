@@ -165,7 +165,10 @@ public sealed class SpinningMob : IDisposable
 			_spinSign = 1f;
 			_hasEnteredCloseApproach = false;
 		}
-		_movement.ClearCancellation();
+		#if DDH_TW
+        if (_twOrbit!=null) _spinSign=_twOrbit.Bind(_targetId,_spinSign);
+#endif
+        _movement.ClearCancellation();
 		_movement.ObserveUserInput = true;
 		_movement.CancelOnManualInput = true;
 		RecordSpinDiagnostic("started", 0.0);
@@ -182,12 +185,18 @@ public sealed class SpinningMob : IDisposable
 		WasCancelledByUser = userCancelled;
 		_isActive = false;
 #if DDH_TW
+        var stoppedOrbit=_twOrbit;
+        ulong previousTarget=_targetId;
         _twOrbit = null;
 #endif
 		_updateOwner = null;
 		_target = null;
 		_targetId = 0uL;
-		ReleaseMovement();
+        ReleaseMovement();
+#if DDH_TW
+        try { stoppedOrbit?.Pause(previousTarget,userCancelled ? "manual-input" : "owner-released"); }
+        catch { /* Optional diagnostics cannot prevent release. */ }
+#endif
 	}
 
 	public void Update()
@@ -209,14 +218,18 @@ public sealed class SpinningMob : IDisposable
 
 	internal bool StartOwned(IGameObject target, object owner)
 	{
-		if (_isActive || !Start(target))
-		{
-			return false;
-		}
-		_updateOwner = owner;
+		if (_isActive) return false;
 #if DDH_TW
-        _twOrbit = owner is SpinBossMovementStrategy ? new TwOrbit() : null;
+        _twOrbit = (owner as SpinBossMovementStrategy)?.AutomaticOrbit;
 #endif
+        if (!Start(target))
+        {
+#if DDH_TW
+            _twOrbit=null;
+#endif
+            return false;
+        }
+        _updateOwner = owner;
 		return true;
 	}
 
@@ -314,8 +327,11 @@ public sealed class SpinningMob : IDisposable
 		}
 		if (!_hasEnteredCloseApproach && num2 <= 2.5f)
 		{
-			_spinSign = ChooseSpinSign(radial, gameObject.Rotation);
-			_hasEnteredCloseApproach = true;
+#if DDH_TW
+            if (_twOrbit==null)
+#endif
+                _spinSign = ChooseSpinSign(radial, gameObject.Rotation);
+            _hasEnteredCloseApproach = true;
 		}
 		if (!_hasPrevTargetRot)
 		{
@@ -333,7 +349,10 @@ public sealed class SpinningMob : IDisposable
 					_isTargetRotationLocked = false;
 					_prevTargetRot = gameObject.Rotation;
 					_lastRotSampleTimestamp = timestamp2;
-					_spinSign = ChooseSpinSign(radial, gameObject.Rotation);
+#if DDH_TW
+                    if (_twOrbit==null)
+#endif
+                        _spinSign = ChooseSpinSign(radial, gameObject.Rotation);
 				}
 			}
 			else if ((double)(timestamp2 - _lastRotSampleTimestamp) / (double)Stopwatch.Frequency >= 0.25)
@@ -366,7 +385,13 @@ public sealed class SpinningMob : IDisposable
                 isLegacyMoveMode,_movement.ControlsAvailable,num,activeOwner);
         }
 #endif
-		if (_adaptivePhase && !_isTargetMoving && num2 <= 2.5f && (flag || _isTargetRotationLocked))
+		// The rear-hold correction may reverse the tangent or stop completely.
+        // Automatic TW orbit keeps using the normal, signed movement vector.
+        if (
+#if DDH_TW
+            _twOrbit==null &&
+#endif
+            _adaptivePhase && !_isTargetMoving && num2 <= 2.5f && (flag || _isTargetRotationLocked))
 		{
 			if (TryComputeRearHoldDirection(radial, num2, localPlayer.Rotation, gameObject.Rotation, isLegacyMoveMode, out var direction))
 			{

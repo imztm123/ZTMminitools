@@ -1036,7 +1036,7 @@ internal partial class FsdEngine : IDisposable
 		}
 		bool errorStopped = (!active && !string.IsNullOrWhiteSpace(error)) || (active && host?.CurrentStatusIsError == true);
 		string? errorReason = errorStopped ? (active ? host?.CurrentStatus : error) : null;
-		bool paused = FsdActivityProjector.PausedForSnapshot(active, ProgressionPauseLocked);
+		bool paused = ManualInterventionActive || FsdActivityProjector.PausedForSnapshot(active, ProgressionPauseLocked);
 		uint dungeonId = ResolveActivityDungeonId(
 			farming?.Session.Plan.DungeonId ?? 0u,
 			_checkpoint?.Plan.DungeonId ?? 0u,
@@ -1694,7 +1694,7 @@ internal partial class FsdEngine : IDisposable
 		if (_currentInDeepDungeon && _dutyState != null)
 		{
 			flag = _dutyState.Update(framework);
-			if (flag)
+            if (flag && !ObserveOnly)
 			{
 				if (_genericGuard.Uncertain(recoveryNow) || _dedicatedGuard.Uncertain(recoveryNow))
 					recoveryDispatched = true;
@@ -1717,6 +1717,21 @@ internal partial class FsdEngine : IDisposable
             _dutyState?.IsTransitioning == true,_dutyState?.StateReadFailed == true,(int)(_ddHost?.Context?.FarmingPlan?.Mode ?? _configuration.Farming.Mode));
 		_scopeService?.Update(in _currentDeepDungeonState);
 		_scopeService?.RefreshHeightPermission(in _currentDeepDungeonState);
+        // Keep fresh duty observations and the original host. No exploration,
+        // combat, item use, camera, sprint, re-entry or cleanup while held.
+        if (ObserveOnly)
+        {
+            _stateObserver?.Invoke(_currentDeepDungeonState);
+            if (ManualInterventionActive) PollManual();
+            else _ddHost?.Update(framework);
+            UpdateNotificationDeathEdge();
+            PublishActivitySnapshot();
+            SampleFloorPanel();
+            UpdateDesktop();
+            UpdateRemoteReports();
+            UpdateNotificationCountdown();
+            return;
+        }
 		int currentOffsetFloor = _ddHost?.Context?.Duty.Floor ?? 0;
 		if (Service.LocalPlayer is not { IsDead: false } || !HeightOffsetAllowed || currentOffsetFloor != _lastOffsetSyncFloor)
 		{
@@ -1778,6 +1793,8 @@ internal partial class FsdEngine : IDisposable
 		UpdateNotificationDeathEdge();
 		CheckPotionStock();
 		_fixedPartyDuty.Update(_ddHost?.Context);
+        CheckRescueTimeout();
+        if (ManualInterventionActive) return;
 		long hostStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 		_ddHost?.Update(framework);
 		_lastHostUpdateTicks = System.Diagnostics.Stopwatch.GetTimestamp() - hostStartTicks;
@@ -2271,29 +2288,15 @@ internal partial class FsdEngine : IDisposable
 				infinite = false;
 			}
 		}
-		bool Hoard = farmingMode2 == FarmingMode.DeepProgression && (num6 == 1 || num6 == 2);
-		bool Gold;
-		if (Hoard)
-		{
-			switch (Service.LocalPlayer?.ClassJob.RowId)
-			{
-			case 23u:
-			case 31u:
-			case 38u:
-				Gold = true;
-				break;
-			default:
-				Gold = false;
-				break;
-			}
-			Hoard = !Gold;
-		}
-		if (Hoard)
-		{
-			error = L10n.Text("死宫／天宫登顶仅支持机工士、吟游诗人、舞者。请切换职业后再启动。", "Palace and Heaven climbs require MCH, BRD or DNC. Switch jobs first.");
-			return false;
-		}
-		FarmingTargets farmingTargets3 = farmingTargets2;
+		if (farmingMode2 == FarmingMode.DeepProgression &&
+            !TeamPolicy.AllowsClimbJob(num6,coordinated,Service.LocalPlayer?.ClassJob.RowId ?? 0))
+        {
+            error = coordinated ? TeamRoster.WrongJob :
+                L10n.Text("死宫／天宫登顶仅支持机工士、吟游诗人、舞者。请切换职业后再启动。", "Palace and Heaven climbs require MCH, BRD or DNC. Switch jobs first.");
+            return false;
+        }
+        bool Hoard, Gold;
+        FarmingTargets farmingTargets3 = farmingTargets2;
 		farmingTargets3.Deconstruct(out Hoard, out Gold, out var Silver, out var Bronze);
 		bool flag2 = Hoard;
 		bool flag3 = Gold;
@@ -3073,15 +3076,11 @@ internal partial class FsdEngine : IDisposable
 					return new FsdControlResult(Ok: false, L10n.Text("请使用暂停任务时的角色继续。", "Resume with the original character."));
 				}
 				uint dungeonId = checkpoint.Plan.DungeonId;
-				if (checkpoint.Plan.Mode == FarmingMode.DeepProgression && (dungeonId == 1 || dungeonId == 2))
-				{
-					dungeonId = localPlayer.ClassJob.RowId;
-					if (dungeonId != 23 && dungeonId != 31 && dungeonId != 38)
-					{
-						return new FsdControlResult(Ok: false, L10n.Text("死宫／天宫登顶仅支持机工士、吟游诗人、舞者。", "Palace and Heaven climbs require MCH, BRD or DNC."));
-					}
-				}
-				ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
+				if (checkpoint.Plan.Mode==FarmingMode.DeepProgression &&
+                    !TeamPolicy.AllowsClimbJob(dungeonId,checkpoint.Plan.IsTeam,localPlayer.ClassJob.RowId))
+                    return new FsdControlResult(false,checkpoint.Plan.IsTeam ? TeamRoster.WrongJob :
+                        L10n.Text("死宫／天宫登顶仅支持机工士、吟游诗人、舞者。", "Palace and Heaven climbs require MCH, BRD or DNC."));
+                ProgressionPauseValidationResult pauseValidation = ProgressionPauseResumePolicy.Validate(checkpoint.Plan, _configuration);
 				if (!pauseValidation.IsCompatible)
 				{
 					return new FsdControlResult(Ok: false, pauseValidation.ErrorMessage);

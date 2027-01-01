@@ -394,7 +394,18 @@ public sealed class FloorPhaseController
 		});
 	}
 
-	public void SuspendBossMovement()
+	internal int RescueRoom => _floorRuntime?.RescueRoom ?? -1;
+    internal bool IsRescueUnsafe => _floorRuntime?.IsRescueUnsafe==true;
+    internal void InterruptForManual()
+    {
+        CancelActiveMovement();
+        _floorRuntime?.InterruptForManual();
+        _chaseHelper.Reset();
+        _ctx?.EntryView.Clear();
+        _nextNativeIntuitionPollAt=default;
+    }
+
+    public void SuspendBossMovement()
 	{
 		_floorRuntime?.Boss?.SuspendMovement();
 	}
@@ -584,7 +595,11 @@ public sealed class FloorPhaseController
                 floorRuntime.Items.SampleItems(instanceContentDeepDungeon);
                 // Run before chest interaction and normal target selection, including floor setup.
                 if ((_phase == FloorPhase.FloorActive || _phase == FloorPhase.FloorSetup) &&
-                    floorRuntime.TryEvadeZaghnal(instanceContentDeepDungeon)) return;
+                    floorRuntime.TryEvadeZaghnal(instanceContentDeepDungeon))
+            {
+                _ctx.Rescue.Yield();
+                return;
+            }
 				if (floorRuntime.Kind == FloorRuntimeKind.Normal && !RefreshFloorObjectEvidence(instanceContentDeepDungeon, floorRuntime))
 				{
 					return;
@@ -605,7 +620,8 @@ public sealed class FloorPhaseController
 				}
 				if (floorRuntime.UsesSiteCoordination && _phase == FloorPhase.FloorActive)
 				{
-					floorRuntime.PrepareNormalDecision(instanceContentDeepDungeon);
+					if (floorRuntime.TryPartyReturn(instanceContentDeepDungeon)) return;
+                floorRuntime.PrepareNormalDecision(instanceContentDeepDungeon);
 				}
 				if (_ctx.StatusIsError || floorRuntime.TryFinishHarvest(instanceContentDeepDungeon))
 				{
@@ -651,8 +667,9 @@ public sealed class FloorPhaseController
 		}
 		catch (Exception ex)
 		{
-			SuspendBossMovement();
-			_floorRuntime?.Objectives.ClearObjectiveDecision();
+			_ctx?.Rescue.Yield();
+            SuspendBossMovement();
+            _floorRuntime?.Objectives.ClearObjectiveDecision();
 			Service.Log.Error("[FloorPhase] Update error: " + ex.Message + "\n" + ex.StackTrace);
 		}
 	}
@@ -771,7 +788,21 @@ public sealed class FloorPhaseController
 		if (ctx != null)
 		{
 			FarmingPlan? farmingPlan = ctx.FarmingPlan;
-			bool helpClear = ctx.ProtectHoardRoute && CanHelpTreasureClear(farmingPlan, ctx.Duty.PassageOpen, ctx.Duty.IsBossFloor)
+            if (ctx.Rescue.Active && !_ctx.Duty.IsBossFloor && !CombatTargetingHelpers.CombatActive())
+            {
+                if (floorRuntime!=null && ctx.Rescue.Operating && ctx.Rescue.Mine &&
+                    ctx.Rescue.Target!=0 && ctx.Rescue.Target==ctx.ClearingTargetId &&
+                    !Coord.FixedPartyRuntimeBridge.BlocksFloorExploration)
+                {
+                    // Only this selected enemy can be pulled, even when the passage is open.
+                    ctx.CombatAssist.Tick(ctx,false,false,out status,floor:floorRuntime);
+                    return true;
+                }
+                ctx.CombatAssist.Suspend();
+                status=ctx.StatusLine;
+                return false;
+            }
+            bool helpClear = ctx.ProtectHoardRoute && CanHelpTreasureClear(farmingPlan, ctx.Duty.PassageOpen, ctx.Duty.IsBossFloor)
 				&& _phase == FloorPhase.FloorActive && floorRuntime is { Kind: FloorRuntimeKind.Normal, IsDisposed: false }
 				&& !floorRuntime.ForceMovementInteractionProtected && !floorRuntime.CameraChestPosition.HasValue;
 			// The combat channel closes when the gate opens, so release our own

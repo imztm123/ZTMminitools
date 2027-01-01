@@ -1250,6 +1250,8 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 	private string? RaiseBlockReason()
 	{
 		if (!IsFlexibleDynamicOffsetEnabled) return "flexible-disabled";
+        if (context.Rescue.Active && !context.Duty.IsBossFloor &&
+            !CombatTargetingHelpers.CombatActive()) return "rescue-clear-before-surfacing";
 		if (_id == 0 || Service.LocalPlayer is not { IsDead: false } player
 			|| Service.GameObjects.SearchById(_id) is not IBattleChara mob || mob.EntityId != _entityId) return "invalid-player-or-target";
 		if (!context.MayAttackClearingTarget(mob, CombatTargetingHelpers.CombatActive(), context.Duty.PassageOpen)) return "target-ineligible";

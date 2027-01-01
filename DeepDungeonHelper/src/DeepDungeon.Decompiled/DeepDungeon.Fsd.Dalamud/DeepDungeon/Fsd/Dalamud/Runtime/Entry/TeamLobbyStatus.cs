@@ -10,7 +10,7 @@ namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 internal static class TeamLobbyStatus
 {
     internal static string Source(FarmingSession session) =>
-        session.ConfirmResume != null ? "resume" : session.OwnedSlot >= 0 && session.NextFloor != session.Plan.StartFloor
+        session.ConfirmResume != null ? "resume" : session.Plan.IsSavedClimb && session.Plan.IsTeam ? "party-climb" : session.OwnedSlot >= 0 && session.NextFloor != session.Plan.StartFloor
             ? "continued" : "new";
 
     internal static bool OtherFloor(string line, FarmingPlan plan, int local, out int advertised)

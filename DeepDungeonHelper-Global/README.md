@@ -1,8 +1,15 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.5.9 · Dalamud API 15 · English game client**
+**Global build 1.0.5.10 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.5.10
+
+- Take control pauses local automation in solo and fixed-party runs. Select Resume auto in the same set. The duty timer continues. Stop and Pause after set remain separate.
+- Party Climb and Party Summit Rush now accept ranged jobs and healers in all four dungeons. Everyone selects Resume party to take over the current floor or use the highest common save outside. Choose a slot if both saves match. A takeover never creates or resets saves.
+- One survivor at a time handles revival. The party clears threats before surfacing at a charged return device. After 90 seconds without progress, automation waits for help and uses your error notification settings. It resumes after 3 seconds of stable recovery unless you choose Stay manual.
+- Updated the run controls and mini bar. Background rendering suppression defaults to off for new settings. Added duty exit diagnostics without changing retry timing.
 
 ## Changes in 1.0.5.9
 
@@ -181,7 +188,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.5.9-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.5.10-global.zip).
 
 ## Install
 

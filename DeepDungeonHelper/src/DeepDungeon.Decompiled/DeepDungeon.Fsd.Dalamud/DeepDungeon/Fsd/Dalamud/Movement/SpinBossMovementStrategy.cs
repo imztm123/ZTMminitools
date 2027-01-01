@@ -15,6 +15,9 @@ internal sealed class SpinBossMovementStrategy(SpinningMob spin) : IBossMovement
 	private DateTime _resumeAfterUtc;
 
 	private bool _hadOwnership;
+#if DDH_TW
+    internal readonly TwOrbit AutomaticOrbit=new();
+#endif
 
 	private bool _speedPauseLease;
 

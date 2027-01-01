@@ -22,6 +22,7 @@ internal sealed partial class FixedPartySaveWindowOpener
     private long _nextPoll, _nextReport;
     private string? _lastReport;
 
+    internal bool InspectingClimb => _check?.Source.Purpose == MemberRead.Climb;
     internal bool PreparingMember => _check?.Source.Purpose == MemberRead.Prepare;
     private MemberReturn? _watch;
 
@@ -70,7 +71,8 @@ internal sealed partial class FixedPartySaveWindowOpener
         var check = _check;
         if (ctx.Token.IsCancellationRequested || key != check.Source || session.NextFloor !=
             (purpose == MemberRead.Handoff ? next : entry) || !ReferenceEquals(ctx.FarmingPlan, session.Plan) ||
-            !session.Plan.TeamMember || session.Plan.DungeonId != key.Area)
+            (!session.Plan.TeamMember && !(purpose==MemberRead.Climb && session.Plan.IsTeam && session.Plan.ValidSavedClimb())) ||
+            session.Plan.DungeonId != key.Area)
             return FailCheck(ctx, check, "source-changed");
         if (now < _nextPoll) return false;
         _nextPoll = now + 100;
@@ -99,7 +101,7 @@ internal sealed partial class FixedPartySaveWindowOpener
                     if (action == MemberAction.OpenList && sent == true) check.Requested(frame.Window.Id, now);
                     break;
                 case MemberAction.Read:
-                    if (DeepDungeonUi.TryReadSaveSlots(out var rows, out _, key.Area, true) &&
+                    if (DeepDungeonUi.TryReadSaveSlots(out var rows, out _, key.Area, !ReadLeader(check,session.Plan)) &&
                         ObserveMember(ctx, session.Plan, check) == frame && check.Capture(rows, now))
                     {
                         TraceMember(ctx, check, frame, action, now, true);
@@ -193,9 +195,9 @@ internal sealed partial class FixedPartySaveWindowOpener
             !EntranceRoute.TryGet(plan.DungeonId, out var route) || Service.ClientState.TerritoryType != route.Zone)
             return new(default, SourceChanged: true);
         if (!TeamRoster.TryRead(plan.Mode, plan.FixedParty.Role, out var roster, out var reason))
-            return reason is TeamRoster.LoadingJob or TeamRoster.LoadingParty or TeamRoster.WrongJob
+            return (reason is TeamRoster.LoadingJob or TeamRoster.LoadingParty || reason==TeamRoster.WrongJob)
                 ? new(default, "roster-loading") : new(default, SourceChanged: true);
-        if (!MemberSaveCheck.SameTeam(plan, roster))
+        if (!MemberSaveCheck.SameInspector(plan, roster,check.Source.Purpose))
             return new(default, SourceChanged: true);
         _actor = actor;
         _job = job;
@@ -211,7 +213,7 @@ internal sealed partial class FixedPartySaveWindowOpener
                 route.MatchesNpc(npc.BaseId, npc.Position) && EntranceRoute.Near(player.Position, npc.Position) &&
                 (Service.TargetManager.Target is not { } selected || selected.GameObjectId == check.Npc);
         }
-        return new(ReadWindow(route.Area), block, owned);
+        return new(ReadWindow(route.Area,ReadLeader(check,plan)), block, owned);
     }
 
     internal static unsafe string? MemberBlock()
@@ -247,7 +249,10 @@ internal sealed partial class FixedPartySaveWindowOpener
         return null;
     }
 
-    private static unsafe MemberWindow ReadWindow(uint area)
+    private static bool ReadLeader(MemberSaveCheck check,FarmingPlan plan) =>
+        check.Source.Purpose==MemberRead.Climb && plan.IsTeam && !plan.TeamMember && plan.ValidSavedClimb();
+
+    private static unsafe MemberWindow ReadWindow(uint area,bool readLeader)
     {
         foreach (var layer in Layers)
         {
@@ -259,7 +264,8 @@ internal sealed partial class FixedPartySaveWindowOpener
             {
                 string title = EntryUiReader.StringAt(ptr, 10);
                 return new(layer, id, true, EntryUiReader.IntAt(ptr, 11) == area,
-                    title.Length != 0 && title == text.DeleteSaveTitle && title != text.ReadSaveTitle);
+                    title.Length!=0 && text.DeleteSaveTitle!=text.ReadSaveTitle &&
+                    title==(readLeader ? text.ReadSaveTitle : text.DeleteSaveTitle));
             }
             if (layer == MemberLayer.Menu)
             {
@@ -286,7 +292,7 @@ internal sealed partial class FixedPartySaveWindowOpener
         return action switch {
             MemberAction.Close => active->Close(fireCallback: true),
             MemberAction.OpenList when frame.Window.Layer == MemberLayer.Menu =>
-                EntryUiReader.ActivateChoice(active, PtEntryText.ForDungeon(plan.DungeonId)["START_MENU_RESET"]),
+                EntryUiReader.ActivateChoice(active, PtEntryText.ForDungeon(plan.DungeonId)[ReadLeader(check,plan) ? "START_MENU_ENTER" : "START_MENU_RESET"]),
             MemberAction.Advance when frame.Window.Layer is MemberLayer.Talk or MemberLayer.EventTalk =>
                 DeepDungeonUi.Fire(active, 0),
             _ => false

@@ -30,7 +30,7 @@ using MasterPlayer.MechanicRuntime;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 
-internal sealed class FloorExplorationController : IDisposable
+internal sealed partial class FloorExplorationController : IDisposable
 {
 	internal delegate void NativeStateRecorder(string checkpoint, bool force);
 
@@ -275,6 +275,21 @@ internal sealed class FloorExplorationController : IDisposable
 	private RunFloorStateCumulativePublisher? RunFloorStatePublisher { get; set; }
 
 	private int LastObservedRoomIndex { get; set; } = -1;
+    internal int RescueRoom {get; private set;} = -1;
+    internal bool IsRescueUnsafe => _navigation?.NeedsSafetyPlan==true || EvadingZaghnal ||
+        MechanicExecutionState.ActionsBlocked || MechanicExecutionState.MovementBlocked;
+
+    internal void InterruptForManual()
+    {
+        StopReturnMotion();
+        _floorNoProgressWatchdog.Reset();
+        _coordPipeline?.Reset();
+        Pulls.Observe(null,FloorObjectiveKind.None,null,DateTime.UtcNow);
+        RescueRoom=-1;
+        _siteSearch?.MarkRouteDirty();
+        Objectives.ClearObjectiveDecision();
+        _outputWatch.Reset();
+    }
 
 	private bool FarmingPassageItemConfirmed { get; set; }
 
@@ -418,7 +433,8 @@ internal sealed class FloorExplorationController : IDisposable
 		if (!IsDisposed)
 		{
 			IsDisposed = true;
-			NormalGraph = null;
+            StopReturnMotion();
+            NormalGraph = null;
 			NativeIntuitionActive = null;
 			LastObservedRoomIndex = -1;
 			Survey.Dispose();

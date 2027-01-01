@@ -14,6 +14,9 @@ internal static class CombatPositionNavigation
 
 	private static Func<float>? _yOffsetProvider;
 
+    // A missing provider cannot be used as proof of reaching ground level.
+    internal static float ObservedOffset => _yOffsetProvider?.Invoke() ?? float.NaN;
+
 	internal static float CurrentYOffset
 	{
 		get

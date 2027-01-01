@@ -19,7 +19,8 @@ internal readonly record struct TeamRoster(string Key, int Index, int Count, ulo
     internal int PartySize => Count is >= 1 and <= 3 && Leader != 0 && Index >= -1 && Index < Count &&
         !string.IsNullOrEmpty(Key) ? Count + 1 : 0;
 
-    internal const string WrongJob = "组队登顶全员仅限机工士、吟游诗人、舞者。请检查队伍职业。";
+    internal static string WrongJob => L10n.Text("组队登顶支持远程物理、远程魔法和治疗职业。请检查全员职业。",
+        "Party climbs support physical ranged, magical ranged and healer jobs. Check all party members.");
 	internal const string LoadingJob = "正在等待队员职业信息加载。";
 	internal const string LoadingParty = "请组成 2–4 人固定队，等待队伍与职业信息加载完成。";
 
@@ -152,6 +153,8 @@ internal sealed class TeamLobby : IDisposable
 {
 	private readonly FarmingPlan _plan;
     private readonly TargetHoardParty? _directed;
+    private readonly ClimbAgreement? _climb;
+    private bool RequiresAgreement => _directed!=null || _climb!=null;
     internal int SharedMask => _directed?.SharedMask ?? 0;
 	private readonly string _prefix;
 	private DateTime _issued;
@@ -169,7 +172,7 @@ internal sealed class TeamLobby : IDisposable
 		error switch
 		{
 			TeamRoster.LoadingJob or TeamRoster.LoadingParty => elapsed < TimeSpan.FromSeconds(90),
-			TeamRoster.WrongJob => elapsed < TimeSpan.FromSeconds(3),
+			_ when error==TeamRoster.WrongJob => elapsed < TimeSpan.FromSeconds(3),
 			_ => false
 		};
 
@@ -233,14 +236,15 @@ internal sealed class TeamLobby : IDisposable
 		});
 	}
 
-	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin, TargetHoardParty? directed=null)
+	internal TeamLobby(FarmingPlan plan, int floor, RunContext context, string origin, TargetHoardParty? directed=null, ClimbAgreement? climb=null)
 	{
 		_origin = origin;
 		_context = context;
 		_floor = floor;
 		_plan = plan;
 		_directed=directed;
-        _prefix = directed?.Prefix(floor) ?? Prefix(plan, floor);
+        _climb=climb;
+        _prefix = climb?.Prefix ?? directed?.Prefix(floor) ?? Prefix(plan, floor);
 		ChatEvents.Message += Receive;
 		Trace("listening");
 	}
@@ -248,7 +252,7 @@ internal sealed class TeamLobby : IDisposable
 	// A new high-entrance save must never satisfy an ordinary party resuming
 	// at the same floor. Existing team modes keep their original wire format.
 	internal static string Header(FarmingPlan plan) =>
-		$"[DDHT:{plan.DungeonId}:{(int)plan.Mode}{(plan.IsTeam && plan.SummitRush ? "S" : "")}:";
+		$"[DDHT:{(plan.IsSavedClimb && plan.IsTeam ? "B" : "")}{plan.DungeonId}:{(int)plan.Mode}{(plan.IsTeam && plan.SummitRush ? "S" : "")}:";
 
 	internal static string Prefix(FarmingPlan plan, int floor) =>
 		$"{Header(plan)}{floor}:{plan.TeamRoster[..10]}:";
@@ -278,7 +282,7 @@ internal sealed class TeamLobby : IDisposable
 	{
 		if (context.Duty.IsTransitioning || context.Duty.StateReadFailed || GameState.DutyState.IsClientTransitioning) return false;
 		DateTime now = DateTime.UtcNow;
-		if (context.Duty.IsInDuty)
+		if (context.Duty.IsInDuty && _climb?.Inside!=true)
 		{
 			if (!_accepted) return Stop(context, "未完成组队确认，请手动核对副本。");
 			if (_checkingEntry == default) _checkingEntry = now;
@@ -333,7 +337,7 @@ internal sealed class TeamLobby : IDisposable
 			{
 				// A delayed dialog may have appeared after the final clear sample.
 				// Keep listening, but do not acknowledge it or interfere with a valid pop.
-				string? hold = FixedPartySaveWindowOpener.MemberBlock() ?? FixedPartySaveWindowOpener.VisibleLayer();
+				string? hold = _climb?.Inside==true ? null : FixedPartySaveWindowOpener.MemberBlock() ?? FixedPartySaveWindowOpener.VisibleLayer();
 				if (hold != null)
 				{
 					if (_replyHold != hold) Trace("reply-held", hold);
@@ -346,7 +350,7 @@ internal sealed class TeamLobby : IDisposable
 				_lastSend = now;
 				if (SendChallenge("R:",_challenge))
                 {
-                    if (_directed==null) _accepted=true;
+                    if (!RequiresAgreement) _accepted=true;
                     else { _replied=_challenge; _repliedAt=now; }
 					_repliesSent++;
 					_waitReason = null;
@@ -359,7 +363,10 @@ internal sealed class TeamLobby : IDisposable
 			{
 				Waiting(now,_otherFloor.HasValue ? "floor-mismatch" : _challenge != null ? "reply-pending" :
 					_received == default ? "no-valid-ping" : "waiting-new-ping");
-				context.StatusLine = _lastIssue ?? (_directed?.IsSettlement==true
+				context.StatusLine = _lastIssue ?? (_climb!=null ?
+                    (_climb.Inside ? L10n.Text("等待队长核对当前楼层和队伍。","Waiting for the leader to verify the current floor.") :
+                        L10n.Text("已核对我的存档，等待队长匹配共同层段。","Save checked. Waiting for the leader to match floors.")) :
+                    _directed?.IsSettlement==true
                     ? L10n.Text("等待队长核对全员实收。","Waiting for the leader to verify all receipts.")
                     : TeamLobbyStatus.Waiting(_floor,true,0,_plan.MemberCount,
 					TeamLobbyStatus.Age(_received,now)));
@@ -374,7 +381,16 @@ internal sealed class TeamLobby : IDisposable
         }
         int ready = ReadyCount(_ready, now);
 		if (ready == _plan.MemberCount)
-		{
+        {
+            if (_climb!=null)
+            {
+                if (!_climb.Choose(_ready.Keys,out var failure)) return Stop(context,failure);
+                if ((now-_lastSend).TotalSeconds<1.5) return false;
+                _lastSend=now;
+                string done=TargetHoardParty.CommitPrefix(_prefix)+"P:"+_nonce+"]";
+                if (!FixedPartyChatTransceiver.Send(_climb.Extend(done,true))) return false;
+                Trace("climb-agreement",_climb.Inside?"in-duty":"save");
+            }
             if (_directed!=null)
             {
                 if (_directed.SharedMask==0) return Stop(context,L10n.Text("没有共同可用入口，已保留存档。","No common entrance. Saves preserved."));
@@ -392,7 +408,10 @@ internal sealed class TeamLobby : IDisposable
 			return true;
 		}
 		Waiting(now,"missing-replies");
-		context.StatusLine = (_directed?.IsSettlement==true
+		context.StatusLine = (_climb!=null ?
+            (_climb.Inside ? L10n.Text($"接手当前层 · 队员就绪 {ready}/{_plan.MemberCount}",$"Taking over · ready {ready}/{_plan.MemberCount}") :
+                L10n.Text($"匹配共同层段 · 队员核档 {ready}/{_plan.MemberCount}",$"Matching party saves · {ready}/{_plan.MemberCount} checked")) :
+            _directed?.IsSettlement==true
             ? L10n.Text($"核对全员实收 · {ready}/{_plan.MemberCount}",$"Checking group receipts · {ready}/{_plan.MemberCount}")
             : TeamLobbyStatus.Waiting(_floor,false,ready,_plan.MemberCount,null)) + (_lastIssue == null ? "" : "，" + _lastIssue);
 		if ((now - _lastSend).TotalSeconds >= 8)
@@ -419,6 +438,7 @@ internal sealed class TeamLobby : IDisposable
 	private bool SendChallenge(string direction,string nonce)
     {
         string message=_prefix+direction+nonce+"]";
+        if (_climb!=null) message=_climb.Extend(message);
         if (_directed!=null)
         {
             message=_directed.Extend(message);
@@ -433,19 +453,21 @@ internal sealed class TeamLobby : IDisposable
 
     private void Receive(IChatMessage message)
 	{
-		if (_closed || (_directed!=null && _accepted) || message.LogKind is not (XivChatType.Party or XivChatType.CrossParty)) return;
+		if (_closed || (RequiresAgreement && _accepted) || message.LogKind is not (XivChatType.Party or XivChatType.CrossParty)) return;
 		try
 		{
 			string line = message.OriginalMessage.IsEmpty ? message.Message?.TextValue ?? "" : message.OriginalMessage.ToString();
 			if (!line.Contains("[DDHT:", StringComparison.Ordinal)) return;
 			HoardOffer offer=default;
             if (_directed!=null && !_directed.Split(ref line,out offer)) return;
-            bool commit=_directed!=null && _plan.TeamMember && line.StartsWith("[DDHT:V",StringComparison.Ordinal);
+            PartyClimbSlots climbOffer=default;
+            if (_climb!=null && !_climb.Split(ref line,out climbOffer)) return;
+            bool commit=RequiresAgreement && _plan.TeamMember && line.StartsWith("[DDHT:V",StringComparison.Ordinal);
             string? payload = TeamLobbyChat.ReadPayload(line,commit?TargetHoardParty.CommitPrefix(_prefix):_prefix,
                 _plan.TeamMember ? 'P' : 'R');
             if (commit && !TargetHoardParty.CanCommit(_replied,_repliedAt,payload,DateTime.UtcNow)) return;
 			int advertised = 0;
-			if (payload == null && (_directed!=null || !TeamLobbyStatus.OtherFloor(line,_plan,_floor,out advertised)))
+			if (payload == null && (RequiresAgreement || !TeamLobbyStatus.OtherFloor(line,_plan,_floor,out advertised)))
 			{
 				Trace("marker-mismatch", line.IndexOfAny(['*','＊']) >= 0 ? "masked" : "format");
 				return;
@@ -492,7 +514,12 @@ internal sealed class TeamLobby : IDisposable
 				}
 				return;
 			}
-			if (_directed!=null && !_directed.Agree(id,offer))
+			if (_climb!=null && (!_verified && _plan.TeamMember || !_climb.Receive(id,climbOffer,commit)))
+            {
+                Trace("climb-offer-rejected");
+                return;
+            }
+            if (_directed!=null && !_directed.Agree(id,offer))
             {
                 _lastIssue=L10n.Text("定向挖宝的目标或本轮实收不一致，已暂停确认。","Target or receipt mismatch. Ready check withheld.");
                 _challenge=null;
@@ -503,11 +530,11 @@ internal sealed class TeamLobby : IDisposable
             }
             if (commit)
             {
-                if (!_verified || _directed!.SharedMask==0) return;
+                if (!_verified || _directed?.SharedMask==0 || _climb?.Agreed==0) return;
                 _accepted=true;
                 _replied=null;
                 _challenge=null;
-                Trace("target-agreement-received");
+                Trace(_climb!=null?"climb-agreement-received":"target-agreement-received");
                 return;
             }
             _otherFloor = null;

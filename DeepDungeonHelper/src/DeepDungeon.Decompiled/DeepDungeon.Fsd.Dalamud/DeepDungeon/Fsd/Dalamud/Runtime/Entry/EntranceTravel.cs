@@ -150,7 +150,18 @@ internal sealed class EntranceTravel : IDisposable
         _quickFallback.Reset();
         ResetSmartDiveAttempt();
         _skip=!EntranceRouteState.Applies(plan,ctx.Duty.IsInDuty) || (!_enabled && !plan.FixedParty.Enabled);
-        if(_skip){Ready=true;return;}
+        if(_skip)
+        {
+            // An in-duty party takeover can request a checkpoint in this very
+            // set. The post-clear member read still needs the original owner.
+            if(plan.IsSavedClimb && plan.IsTeam && ctx.Duty.IsInDuty)
+            {
+                _owner=session.ResumeCharacter ?? Service.PlayerState.ContentId;
+                _job=Service.LocalPlayer?.ClassJob.RowId ?? 0;
+            }
+            Ready=true;
+            return;
+        }
         _started=Environment.TickCount64;
         _owner=session.ResumeCharacter ?? Service.PlayerState.ContentId;
         _job=Service.LocalPlayer?.ClassJob.RowId ?? 0;

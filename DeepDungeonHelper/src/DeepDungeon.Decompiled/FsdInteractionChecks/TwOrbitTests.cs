@@ -99,5 +99,69 @@ public sealed class TwOrbitTests
         Assert.Equal(2f,o.Radius(Vector2.Zero,1.43f,250,2f,170));
         Assert.False(o.Tracking);
     }
+    [Theory]
+    [InlineData(60,1f)]
+    [InlineData(120,-1f)]
+    [InlineData(200,1f)]
+    [InlineData(200,-1f)]
+    public void Same_boss_keeps_tangent_after_bursts_casts_and_reacquisition(int fps,float sign)
+    {
+        using var spin=new SpinningMob();
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var type=typeof(SpinningMob);
+        type.GetField("_spinSign",flags)!.SetValue(spin,sign);
+        var radius=type.GetMethod("ComputeTargetRadius",flags)!.CreateDelegate<Func<Vector2,float,float,float>>(spin);
+        var move=type.GetMethod("ComputeDesiredWorldDirection",flags)!
+            .CreateDelegate<Func<Vector2,float,float,float,float,bool,Vector2>>(spin);
+        var orbit=new TwOrbit();
+        var latched=orbit.Bind(42,sign);
+        Vector2 p=new(0,1.45f);
+        for(int i=0;i<fps*12;i++)
+        {
+            // Hold the observed boss heading for 350 ms. Rebind on the
+            // other side of the boss after a simulated control interruption.
+            var sample=(int)(i/(fps*.35f));
+            float angle=sample*1.3f;
+            if (i%fps==0) latched=orbit.Bind(42,-sign);
+            Assert.Equal(sign,latched);
+            float len=p.Length();
+            var input=move(p,len,angle,radius(p,len,angle),latched,true);
+            Assert.True(Vector2.Dot(input,new Vector2(p.Y,-p.X))*sign>0);
+            p+=input*(6f/fps);
+        }
+        Assert.Equal(-sign,orbit.Bind(43,-sign));
+    }
+    [Fact]
+    public void Potd130_recorded_sign_changes_cannot_reverse_the_same_orbit()
+    {
+        // Same instance. The old trace has two locks and a later cast of 7141
+        // while returning to center. These are sparse recorded headings, not
+        // reconstructed intermediate movement or evidence of server suppression.
+        (float Distance,float Phase,float Rotation,float Sign)[] trace =
+        [
+            (1.52384f,230.63663f,3.05518f,1), (1.27126f,330.47467f,-1.12342f,-1),
+            (1.53302f,243.05746f,-1.49042f,1), (1.44989f,186.77528f,1.83826f,-1),
+            (1.55079f,237.23038f,-.10848f,1), (2.06860f,.44695f,-.93512f,1),
+            (7.31990f,.03238f,.40675f,1), (2.34082f,204.05896f,1.85731f,1),
+            (4.59976f,79.62894f,.29516f,-1), (2.39466f,.1864f,.00407f,1)
+        ];
+        var orbit=new TwOrbit();
+        using var spin=new SpinningMob();
+        var type=typeof(SpinningMob);
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var move=type.GetMethod("ComputeDesiredWorldDirection",flags)!
+            .CreateDelegate<Func<Vector2,float,float,float,float,bool,Vector2>>(spin);
+        var radius=type.GetMethod("ComputeTargetRadius",flags)!
+            .CreateDelegate<Func<Vector2,float,float,float>>(spin);
+        foreach (var row in trace)
+        {
+            var angle=row.Rotation + row.Sign*row.Phase*MathF.PI/180;
+            Vector2 pos=new Vector2(MathF.Sin(angle),MathF.Cos(angle))*row.Distance;
+            float sign=orbit.Bind(42,row.Sign);
+            Assert.Equal(1f,sign);
+            var velocity=move(pos,row.Distance,0,radius(pos,row.Distance,row.Rotation),sign,true);
+            Assert.True(Vector2.Dot(velocity,new Vector2(pos.Y,-pos.X))>0f);
+        }
+    }
 }
 #endif

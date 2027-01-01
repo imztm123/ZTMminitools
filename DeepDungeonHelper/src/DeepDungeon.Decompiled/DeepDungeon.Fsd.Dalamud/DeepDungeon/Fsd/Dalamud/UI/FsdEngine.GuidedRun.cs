@@ -226,6 +226,8 @@ internal partial class FsdEngine
         }
         ImGui.Spacing();
         if(Array.IndexOf(ids,f.DungeonId)<0)return;
+        if(f.Mode==FarmingMode.DeepProgression && f.TeamEnabled && !_currentInDeepDungeon)
+            WrapColor(MutedText,L10n.Text("已有组队存档？在「出发核对」选择原队接手。","Already have a save? Select Resume party in Review."));
         if(f.Mode==FarmingMode.DeepProgression && !f.TeamEnabled)
         {
             WrapColor(MutedText,L10n.Text("已有存档可直接接手登顶。只想打完本组？请在下一步选紧急接手。",
@@ -292,8 +294,9 @@ internal partial class FsdEngine
     {
         Section(L10n.Text("出发核对","Review the plan"));
         WrapColor(Gold,GuidePlanCaption());
-        WrapColor(SuccessText,GuidedRun.Route(f));
         var party=f.PartyFor(f.Mode);
+        if(!party.Enabled || f.Mode!=FarmingMode.DeepProgression)
+            WrapColor(SuccessText,GuidedRun.Route(f));
         bool member=party.Enabled && party.Role==FixedPartyRole.Member;
         bool targeted=f.Mode==FarmingMode.Hoard && f.DirectedHoard;
         bool emergency=GuidedRun.Emergency(f);
@@ -304,7 +307,7 @@ internal partial class FsdEngine
             (targeted?f.TargetHoardStop==1:preferences.Infinite)?L10n.Text("无限循环","Unlimited"):
             L10n.Text($"完成 {(targeted?f.TargetHoardRounds:preferences.Cycles)} 轮后停止。",$"Stop after {(targeted?f.TargetHoardRounds:preferences.Cycles)} routes.");
         ImGui.TextWrapped(stop);
-        if(!emergency)
+        if(!emergency && !(f.TeamEnabled && f.Mode==FarmingMode.DeepProgression))
         {
             string save=f.Mode switch
             {
@@ -354,7 +357,7 @@ internal partial class FsdEngine
         }
         if(!string.IsNullOrWhiteSpace(_rotationPreflightError))WrapColor(ErrorText,_rotationPreflightError);
         if(!emergency&&!_vnavReady)WrapColor(WarningText,FsdStartupPolicy.VNavReminder);
-        if(party.Enabled)WrapColor(MutedText,L10n.Text("全员同模式、同层段，到入口后等队员就绪。","Match the mode and set. Wait for all members at the entrance."));
+        if(party.Enabled && !_currentInDeepDungeon)WrapColor(MutedText,L10n.Text("全员同模式、同层段，到入口后等队员就绪。","Match the mode and set. Wait for all members at the entrance."));
         if(ImGui.SmallButton(L10n.Text("查看审查报告","Review setup"))) RequestStartupReport();
         InlineIfFits(9*Em);
         Jump(Page.Help,Pane.Audit,L10n.Text("检查配套","Check providers"));

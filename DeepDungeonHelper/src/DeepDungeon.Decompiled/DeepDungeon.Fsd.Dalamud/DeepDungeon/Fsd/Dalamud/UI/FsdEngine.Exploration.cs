@@ -96,17 +96,20 @@ internal partial class FsdEngine
 				else farming.TreasureRole = (FixedPartyRole)role;
 				_configuration.Save();
 			}
-			ImGui.TextWrapped(L10n.Text("2–4 人固定队，全员选择相同模式和层段，职责须与游戏队长一致。通过小队频道确认就绪。建议全员跳过已看过的过场动画，减少出本等待。", "Fixed party of 2–4. Match mode, floors and in-game leader. Ready checks use party chat. Skip watched cutscenes to reduce wait times."));
-			if (farming.IsRush(farmingMode))
-			{
-				int entry = FarmingPlan.SummitEntry(farming.DungeonId);
-				int end = farming.DungeonId == 1 ? 200 : 100;
-				ImGui.TextWrapped(L10n.Text($"第 {entry}–{end} 层。全员选择「组队快速登顶」，解锁最高入口并各留一个空档。沿用组队登顶预设，单次登顶后停止。",
-					$"F{entry}–{end}. Everyone must select Party Summit Rush, unlock the highest entrance and keep a free slot. Uses Party Climb rules and stops after one climb."));
-			}
-			ImGui.TextWrapped(summit
-				? L10n.Text("仅限机工士、吟游诗人、舞者。全员清怪，队长开金银箱并使用共享道具。登顶后保留存档。暂停时请全员分别申请。", "MCH, BRD or DNC only. Everyone fights. The leader opens gold and silver chests and uses shared items. Keep the save at the summit. Each player must request a pause.")
-				: L10n.Text("不限职业。队长优先使用「感知宝藏」直奔标记，没有时按 Palantir 点位盲踩。传送点开启前，队长会沿途协助攻击射程内的怪物。队员清怪、分区探图并开金银铜箱。近战保持地面战斗。", "All jobs. The leader uses Intuition or Palantir locations and helps fight until the passage opens. Members explore separate areas, fight and open chests. Melee jobs should stay at ground level."));
+			if (summit)
+            {
+                WrapColor(MutedText,L10n.Text("固定队 2–4 人，支持远程物理、远程魔法和治疗。全员选同一模式，职责与游戏队长一致。",
+                    "2–4 players. Ranged jobs and healers only. Match the mode and in-game leader."));
+                WrapColor(MutedText,L10n.Text("队长负责开箱和共享道具，全员清怪。登顶后保留存档。",
+                    "Everyone fights. The leader opens coffers and uses shared items. Saves are kept."));
+            }
+            else
+            {
+                ImGui.TextWrapped(L10n.Text("固定队 2–4 人，全员选择相同模式和层段，职责与游戏队长一致。通过小队频道确认就绪。",
+                    "Fixed party of 2–4. Match mode, floors and in-game leader. Ready checks use party chat."));
+                ImGui.TextWrapped(L10n.Text("不限职业。队长使用「感知宝藏」或 Palantir 寻宝，队员清怪、分区探图并开箱。近战保持地面战斗。",
+                    "All jobs. The leader tracks treasure with Intuition or Palantir. Members explore, fight and open coffers. Melee jobs stay on the ground."));
+            }
 		}
 		switch (farmingMode)
 		{
@@ -292,7 +295,7 @@ internal partial class FsdEngine
 		}
 		if (farmingMode == FarmingMode.Hoard)
 			ImGui.TextWrapped(L10n.Text("挖宝需要频繁移动、反复踩点，容易打断读条。推荐使用远敏职业（机工士、吟游诗人、舞者）。", "Frequent movement while locating hoards can interrupt casts. Physical ranged jobs (MCH, BRD, DNC) are recommended."));
-		if (farming.TeamEnabled || (farmingMode == FarmingMode.SpeedLeveling && farming.SpeedLevelingFixedPartyEnabled))
+		if (farmingMode!=FarmingMode.DeepProgression && (farming.TeamEnabled || (farmingMode == FarmingMode.SpeedLeveling && farming.SpeedLevelingFixedPartyEnabled)))
 		{
 			ImGui.TextWrapped(L10n.Text("共享道具仅由队长使用。推荐队长选机工士，队员选吟游诗人或舞者，方便队长稳住第一仇恨，并使用防御强化道具承伤。", "Only the leader uses shared items. Consider an MCH leader with BRD or DNC members to help the leader hold aggro and use Steel."));
 		}
@@ -370,7 +373,7 @@ internal partial class FsdEngine
 
             if(!busy && !resumeLocked)
             {
-                if(!(f.Mode==FarmingMode.Hoard && f.DirectedHoard))
+                if(!(f.Mode==FarmingMode.Hoard && f.DirectedHoard) && !(f.TeamEnabled && f.Mode==FarmingMode.DeepProgression))
                     WrapColor(Gold,GuidedRun.Route(f));
                 GuideLinks();
                 if(!quick)
@@ -383,9 +386,10 @@ internal partial class FsdEngine
             }
         }
         bool showStart=GuidedRun.ShowAction(quick,renderedStep,busy,resumeLocked) && (allowed || busy || resumeLocked);
-		ImGui.Spacing();
-		ImGui.Separator();
-		string folderLabel = L10n.Text("打开快照目录", "Snapshots");
+        ImGui.Spacing();
+        if (!(f.TeamEnabled && f.Mode==FarmingMode.DeepProgression && !busy && !resumeLocked) &&
+            !ManualInterventionActive) ImGui.Separator();
+        string folderLabel = L10n.Text("打开快照目录", "Snapshots");
 		float spacing = ImGui.GetStyle().ItemSpacing.X;
 		float folderW = ImGui.CalcTextSize(folderLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
 		bool stackActions=ImGui.GetContentRegionAvail().X<folderW+spacing*3+Em*(L10n.English?22:18);
@@ -399,9 +403,25 @@ internal partial class FsdEngine
 		bool startDisabled = emergencyTakeoverMode
 			? (active || !inDungeon || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null)
 			: ((active | inDungeon) || _bridgeLeaveDutyContext != null || _bridgeDeleteSaveContext != null || _bridgeDeleteSaveFlow != null || palantirBlock != null);
-        if(showStart)
+        bool partyChoice=!busy && !resumeLocked && allowed && f.TeamEnabled &&
+            farmingMode==FarmingMode.DeepProgression && (showStart || inDungeon);
+        bool pairControls=partyChoice || showStart && active && (inDungeon || ManualInterventionActive);
+        if (pairControls) w=(ImGui.GetContentRegionAvail().X-spacing)/2;
+        if (partyChoice)
         {
-		ImGui.BeginDisabled(startDisabled);
+            DrawPartyStart(inDungeon,ImGui.GetContentRegionAvail().X,palantirBlock);
+            ImGui.Spacing();
+        }
+        else if(showStart)
+        {
+        if (pairControls)
+        {
+            DrawControlState();
+            DrawManualControl(w);
+        }
+        else
+        {
+        ImGui.BeginDisabled(startDisabled);
 		string primaryButtonLabel = ProgressionPauseLocked ? L10n.Text("继续探索", "Resume") : (emergencyTakeoverMode ? L10n.Text("紧急接手", "Take Over") : L10n.Text("开始探索", "Start"));
 		if (Bevel("##fsf_start_top", primaryButtonLabel, w, true))
 		{
@@ -423,6 +443,7 @@ internal partial class FsdEngine
 		}
 		ImGui.EndDisabled();
 		DrawClimbReminder(farmingMode,travelStart ? TravelTooltip() : null);
+        }
 		ImGui.SameLine();
 		ImGui.BeginDisabled(!active);
 		if (Bevel("##fsf_stop_top", L10n.Text("停止探索", "Stop"), w))
@@ -431,7 +452,7 @@ internal partial class FsdEngine
 		}
 		ImGui.EndDisabled();
 		DrawStopWarning();
-		if (!stackActions) ImGui.SameLine();
+		if (!stackActions && !pairControls) ImGui.SameLine();
         }
         else
         {
@@ -453,7 +474,7 @@ internal partial class FsdEngine
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(L10n.Text("打包近 3 天最新 2 份运行日志和 5 份异常快照。道具决策说明在 ZIP 的 Items 目录。","Last 2 runs and 5 incident snapshots in 3 days. Item explanations are in Items/ when available."));
 		ImGui.SameLine();
-		bool openFolder=stackActions ? Bevel("##fsf_open_incidents",folderLabel,w) : ImGui.SmallButton(folderLabel + "##fsf_open_incidents");
+		bool openFolder=stackActions || pairControls ? Bevel("##fsf_open_incidents",folderLabel,w) : ImGui.SmallButton(folderLabel + "##fsf_open_incidents");
 		if (openFolder)
 		{
 			OpenIncidentSnapshotDirectory();
@@ -718,7 +739,7 @@ internal partial class FsdEngine
 			try
 			{
 				ImGui.TextColored(Rgb(0xff9773), L10n.Text("警告！停止探索会立即结束自动化", "Warning! Stop ends automation immediately"));
-				ImGui.TextColored(Rgb(0xfff6ef), L10n.Text("停止后，插件将无法从当前位置继续自动探索。", "The plugin cannot resume this run from your current position."));
+				ImGui.TextColored(Rgb(0xfff6ef), L10n.Text("临时操作请用「临时手动接管」。停止会结束本次任务，已有组队登顶存档可由原队重新接手。", "Take control to keep this run. Stop ends it. The original party can take over a climb save."));
 				if (HoardPausePending || _ddHost?.ActiveFarming?.Session.PersistPause != null)
 					ImGui.TextColored(Rgb(0xffdc73), L10n.Text("已申请出本后暂停。现在停止会取消暂停申请。", "Pause already requested. Stopping now will cancel it."));
 				else if (CanRequestProgressionPause)

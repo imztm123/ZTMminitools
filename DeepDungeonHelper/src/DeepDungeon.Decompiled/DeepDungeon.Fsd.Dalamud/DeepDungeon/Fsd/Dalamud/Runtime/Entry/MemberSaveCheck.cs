@@ -6,7 +6,7 @@ using DeepDungeon.Fsd.Runtime;
 
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Entry;
 
-internal enum MemberRead { Prepare, Bind, Pause, Delete, Handoff }
+internal enum MemberRead { Prepare, Bind, Pause, Delete, Handoff, Climb }
 internal enum MemberLayer { None, Menu, List, Talk, EventTalk, Other }
 internal enum MemberAction { Wait, Interact, Advance, OpenList, Read, Close, Done, Stop }
 
@@ -62,6 +62,11 @@ internal sealed class MemberSaveCheck
         receipt.Next == receipt.Entry + 10 && receipt.Next == session.NextFloor &&
         receipt.Npc != 0 && receipt.Menu != 0 && receipt.List != 0 &&
         now >= receipt.At && now - receipt.At <= 15000;
+
+    internal static bool SameInspector(FarmingPlan plan, TeamRoster roster,MemberRead purpose) =>
+        SameTeam(plan,roster) || (purpose==MemberRead.Climb && plan.ValidSavedClimb() && plan.IsTeam &&
+            plan.FixedParty.Role==FixedPartyRole.Leader && roster.PartySize is >=2 and <=4 &&
+            roster.Index==-1 && roster.Key==plan.TeamRoster && roster.Count==plan.MemberCount);
 
     internal static bool SameTeam(FarmingPlan plan, TeamRoster roster) =>
         plan.TeamMember && roster.PartySize is >= 2 and <= 4 && roster.Index >= 0 &&

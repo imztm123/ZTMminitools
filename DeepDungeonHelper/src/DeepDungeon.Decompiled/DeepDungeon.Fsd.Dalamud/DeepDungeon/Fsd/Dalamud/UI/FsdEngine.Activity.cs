@@ -23,14 +23,17 @@ internal partial class FsdEngine
             "Only during automatic runs in a duty. No key binding required. Take over if warned. Removal for inactivity always stops the run and preserves the save."));
     }
 
-    private string NotifyDutyActivity(string message)
+    private string NotifyDutyActivity(string message) =>
+        SendDutyAlert(L10n.Text("深宫无操作提醒","Duty inactivity"),message);
+
+    private string SendDutyAlert(string title,string message)
     {
         if (!Remote.Enabled || !Remote.ErrorStop) return "disabled";
         try
         {
             if (!_remoteCredentials.Exists(Remote.Channel)) return "no-credentials";
             _remoteSender ??= new RemoteNotificationService(Remote.Channel, _remoteCredentials.Read);
-            return _remoteSender.Enqueue(new RemoteMessage(L10n.Text("深宫无操作提醒","Duty inactivity"),message))
+            return _remoteSender.Enqueue(new RemoteMessage(title,message))
                 ? "queued" : "queue-full";
         }
         catch { return "unavailable"; }

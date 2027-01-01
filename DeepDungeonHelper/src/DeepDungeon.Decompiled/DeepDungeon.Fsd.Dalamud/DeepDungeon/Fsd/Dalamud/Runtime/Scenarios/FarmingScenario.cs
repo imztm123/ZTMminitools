@@ -292,7 +292,17 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		}
 		else
 		{
-			if (session.Plan.EmergencyTakeover && !_entered)
+			if (BorrowedParty && !_entered)
+            {
+                if (!CheckPartyOwner(context)) return;
+                if (session.AttachFloor!=0 && !AgreeInside(context)) return;
+                if (session.NeedsPartyScan && _manualSaveOpener.InspectingClimb)
+                {
+                    InspectClimb(context);
+                    return;
+                }
+            }
+            if (session.Plan.EmergencyTakeover && !_entered)
 			{
 				if (!context.Duty.StateReadFailed && !context.Duty.IsTransitioning && context.Duty.IsInDuty && context.Duty.DungeonId == _dungeon.DutyDungeonId && context.Duty.Floor > 0)
 				{
@@ -344,11 +354,13 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
                 if (session.Plan.IsTeam) _entry?.PauseForRegroup();
                 // Never reuse a READY received before a party member left the entrance.
                 if (_team!=null) { _team.Dispose(); _team=null; _memberPrepared=false; }
+                if (session.NeedsPartyScan) ResetClimbCheck();
                 if (_entranceReady) _leaderHandshake?.BeginRound();
                 _entranceReady=false;
                 return;
             }
             if (!_entered && !context.Duty.IsInDuty) _entranceReady=true;
+            if (BorrowedParty && !_entered && session.NeedsPartyScan && !AgreeOutside(context)) return;
             if (session.Plan.IsTeam && !_entered)
                 _team ??= new TeamLobby(session.Plan,session.NextFloor,context,TeamLobbyStatus.Source(session),
                     Directed ? new TargetHoardParty(session,false) : null);
@@ -364,6 +376,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 			if (_team != null && !_entered)
 			{
 				if (session.Plan.TeamMember && !_memberPrepared && !PrepareMember(context)) return;
+                if (BorrowedParty && _memberPrepared) _team.MemberVerified();
 				if (!_team.Update(context))
 				{
 					_entry?.PauseForRegroup();
@@ -496,7 +509,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
                 return;
             }
             IReadOnlyList<SaveSlotSnapshot>? justBound = null;
-			if (session.Plan.TeamMember && session.OwnedSlot < 0 && decision.Error.Length == 0
+			if (!BorrowedParty && session.Plan.TeamMember && session.OwnedSlot < 0 && decision.Error.Length == 0
 				&& (decision.DeleteOwnedSave || !decision.CountCycle) && !BindMember(context, decision.NextFloor, decision.DeleteOwnedSave, out justBound))
 				return;
 			if (Directed && !decision.CountCycle && session.PauseHoard!=null &&
@@ -672,7 +685,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		if (session.Plan.TeamMember)
 		{
 			if (slots == null && !_manualSaveOpener.InspectMember(ctx, _dungeon, session, MemberRead.Pause, _entryFloor, nextFloor, out slots)) return;
-			session.Source.ConfigureForEntry(false, nextFloor, session.OwnedSlot, session.Plan.MaxFloor);
+			session.Source.ConfigureForEntry(false,nextFloor,session.OwnedSlot>=0 ? session.OwnedSlot : null,session.Plan.MaxFloor);
 			if (!session.Source.Observe(slots, out var current, out var error))
 			{
 				FinishPause(ctx, error, true);
@@ -733,9 +746,13 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		if (ctx.Duty.IsInDuty) return RejectEntry(ctx, "未核对队员存档，已停止。");
 		if (!_manualSaveOpener.InspectMember(ctx, _dungeon, session, MemberRead.Prepare, session.NextFloor, session.NextFloor, out var slots))
 			return false;
-		if (session.OwnedSlot >= 0)
-		{
-			if (!session.PrepareSource().Observe(slots, out _, out var reason)) return RejectEntry(ctx, reason);
+		if (BorrowedParty)
+        {
+            if (!session.SelectPartySave(session.NextFloor,slots,out var failure)) return RejectEntry(ctx,failure);
+        }
+        else if (session.OwnedSlot >= 0)
+        {
+            if (!session.PrepareSource().Observe(slots, out _, out var reason)) return RejectEntry(ctx, reason);
             if (Directed && !ContinueMember(ctx,slots)) return false;
 		}
 		else
@@ -778,7 +795,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 				ctx.StatusLine = L10n.Text("等待角色与楼层载入。", "Waiting for character and floor data.");
 				return false;
 			}
-			if (!ctx.Duty.IsInDuty && Service.PartyList.Length > 1)
+			if (!session.Plan.IsTeam && !ctx.Duty.IsInDuty && Service.PartyList.Length > 1)
 				return RejectEntry(ctx, L10n.Text("当前已组队，单人接手登顶已停止，保留原档。", "A party was formed. Solo climb stopped. Save preserved."));
 		}
 		ulong? resumeCharacter = session.ResumeCharacter;
@@ -815,12 +832,9 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
             }
             if (ctx.Duty.DungeonId != _dungeon.DutyDungeonId || ctx.Duty.Floor != session.NextFloor)
 				return RejectEntry(ctx, "队员入场地宫或层段不符，已停止。");
-			if (session.ConfirmResume != null)
-			{
-				if (session.ConfirmResume() is string failure) return RejectEntry(ctx, failure);
-				session.MarkResumed();
-			}
-			BeginDuty(ctx, session.NextFloor);
+			if (session.ConfirmResume != null && session.ConfirmResume() is string failure) return RejectEntry(ctx, failure);
+            if (session.ConfirmResume!=null || BorrowedParty) session.MarkResumed();
+            BeginDuty(ctx, session.NextFloor);
 			return true;
 		}
 		if (_entry == null)
@@ -1047,6 +1061,7 @@ internal sealed partial class FarmingScenario(FarmingSession session) : IScenari
 		_exit?.Dispose();
 		_delete?.Dispose();
 		_receipts?.Dispose();
+        ResetClimbCheck();
 		_memberConfirm?.Dispose();
 		_manualSaveOpener.Dispose();
 		_team?.Dispose();
