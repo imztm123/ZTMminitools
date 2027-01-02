@@ -53,6 +53,7 @@ internal static class TwTrace
         // must not erase a vendor transaction or the last orbit diagnostics.
         internal readonly Queue<Sample> Exchange=new();
         internal readonly Queue<Sample> Orbit=new();
+        internal readonly Queue<Sample> Hits=new();
         internal readonly Dictionary<string,Gate> Gates=new();
         internal readonly Dictionary<string,Sample> Sticky=new();
         internal Sample? LatestDuty;
@@ -90,6 +91,11 @@ internal static class TwTrace
             {
                 if (Orbit.Count == 48) Orbit.Dequeue();
                 Orbit.Enqueue(sample);
+            }
+            if (sample.eventType == "tw-incoming")
+            {
+                if (Hits.Count == 64) Hits.Dequeue();
+                Hits.Enqueue(sample);
             }
             if (sample.eventType == "tw-save-cleanup")
             {
@@ -158,6 +164,28 @@ internal static class TwTrace
         }
         catch(Exception ex) { Report(ex); }
     }
+    internal static void Incoming(uint source,uint nameId,byte type,uint action,uint sequence,int amount,long now)
+    {
+        // The normal action-effect reader already identified the hostile source
+        // and the local target. Never log display names, chat, or raw packets.
+        try
+        {
+            lock (Sync)
+            {
+                if (_current is not {Recorder:not null} j || j.LastDuty is not { } scope ||
+                    !scope.Duty || scope.Loading || scope.Invalid || scope.Area is not (1 or 2) ||
+                    scope.Floor<=0 || source==0 || amount<=0) return;
+                var history=Movement.TwOrbit.History;
+                var recent=history.Read(source,now,300);
+                var second=history.Read(source,now,1000);
+                j.Enqueue(new Sample(DateTime.UtcNow,"tw-incoming",new {
+                    area=scope.Area, floor=scope.Floor, tick=now, source,nameId,type,action,sequence,amount,recent,second
+                }));
+            }
+        }
+        catch(Exception ex) { Report(ex); }
+    }
+
     internal static void ObserveDuty(uint area,int floor,bool duty,bool loading,bool invalid,int mode)
     {
         try
@@ -229,6 +257,7 @@ internal static class TwTrace
                 if(_current is not { } j || !string.Equals(j.Folder,Path.GetFullPath(folder),StringComparison.OrdinalIgnoreCase))return null;
                 samples=j.Header(j.Recent).Concat(j.Cleanup.Where(s=>!j.Recent.Contains(s)))
                     .Concat(j.Exchange.Where(s=>!j.Recent.Contains(s)))
+                    .Concat(j.Hits.Where(s=>!j.Recent.Contains(s)))
                     .Concat(j.Orbit.Where(s=>!j.Recent.Contains(s)))
                     .Concat(j.Recent).Append(j.Summary()).OrderBy(s=>s.timestampUtc).ToArray();
             }

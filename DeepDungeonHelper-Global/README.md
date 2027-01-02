@@ -1,8 +1,15 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.6.2 · Dalamud API 15 · English game client**
+**Global build 1.0.6.3 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.6.3
+
+- Fixed map and item icon jitter at certain window sizes by reserving scrollbar space on the Map page.
+- After a revival, DDH waits for Weakness to clear only when combat has ended and the boss reset is confirmed. It then follows your existing item strategy before pulling again. An active fight takes priority and the duty clock keeps running.
+- Setup review, guided setup and preflight now remind you to allow movement while casting in your rotation plugin. DDH does not change that setting or prevent you from starting.
+- Boss orbit direction, radius and speed are unchanged.
 
 ## Changes in 1.0.6.2
 
@@ -206,7 +213,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.6.2-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.6.3-global.zip).
 
 ## Install
 

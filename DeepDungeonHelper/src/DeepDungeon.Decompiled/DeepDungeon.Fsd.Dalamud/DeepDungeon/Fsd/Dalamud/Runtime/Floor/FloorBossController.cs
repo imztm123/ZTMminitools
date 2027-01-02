@@ -70,6 +70,74 @@ internal sealed class FloorBossController : IDisposable
 
 	internal string? MovementFailure => _movementFailure;
 
+    internal readonly BossReviveWindow Reentry=new();
+    private long _nextBossObservation;
+
+    private static BossLife Life(IBattleChara boss) =>
+        new(boss.GameObjectId,boss.BaseId,boss.MaxHp,boss.CurrentHp,
+            CombatTargetingHelpers.IsFighting(boss) || boss.IsCasting);
+
+    private void RememberBoss(long now)
+    {
+        if (now<_nextBossObservation || Reentry.Holding) return;
+        _nextBossObservation=now+250;
+        if (_ctx.FarmingPlan is not {ReusesSave:false} || !Service.Condition[ConditionFlag.InCombat]) return;
+        if (Service.TargetManager.Target is IBattleChara { SubKind:5, IsDead:false, IsTargetable:true } selected &&
+            selected.GameObjectId==_ctx.CombatAssist.SelectedId)
+            Reentry.Remember(Life(selected));
+    }
+
+    private void TraceReturn(BossLife boss,bool weakened)
+    {
+        _recordReplayEvent("boss-revival",new {floor=_floor,stage=Reentry.Stage.ToString(),reason=Reentry.Reason,
+            boss=boss.Id,baseId=boss.Base,hp=boss.Hp,maxHp=boss.Max,engaged=boss.Fighting,weakened});
+    }
+
+    internal void OnPlayerDeath()
+    {
+        if (_ctx.FarmingPlan is not {ReusesSave:false} || !Reentry.Arm()) return;
+        _ctx.CombatAssist.Suspend();
+        _ctx.ForgetPreparation();
+        TraceReturn(default,false);
+    }
+
+    private bool WaitForBossReset(long now, IPlayerCharacter local)
+    {
+        if (!Reentry.Holding) return false;
+        bool fighting=CombatTargetingHelpers.CombatActive();
+        var before=Reentry.Stage;
+        BossLife candidate=default;
+        // Locate the replacement once. Recheck the live actor by ID on each
+        // later frame so a long Weakness timer never requires a full table scan.
+        if (!fighting && Reentry.ConfirmedId!=0 &&
+            Service.GameObjects.SearchById(Reentry.ConfirmedId) is IBattleChara
+                {SubKind:5,IsDead:false,IsTargetable:true,CurrentHp:>0} current)
+            candidate=Life(current);
+        else if (!fighting)
+        {
+            foreach(var obj in Service.GameObjects)
+            {
+                if (obj is not IBattleChara {SubKind:5,IsDead:false,IsTargetable:true,CurrentHp:>0} enemy ||
+                    enemy.BaseId!=Reentry.ExpectedBase) continue;
+                if (candidate.Known) { Reentry.Release("ambiguous"); TraceReturn(default,false); return false; }
+                candidate=Life(enemy);
+            }
+        }
+        bool weak=false;
+        foreach (var status in local.StatusList)
+            if (RevivalWindow.Weakness(status.StatusId)) { weak=true; break; }
+        bool wait=Reentry.Wait(now,candidate,fighting,weak,
+            _ctx.DutyCompletionObserved || _ctx.DutyFailureObserved || _ctx.Duty.PassageOpen);
+        if (before!=Reentry.Stage) TraceReturn(candidate,weak);
+        if (!wait) return false;
+        if (_movementStarted || _preparing) SuspendMovement();
+        _ctx.CombatAssist.Suspend();
+        Status=Reentry.WaitingForWeakness
+            ? L10n.Text("首领已重置，等待衰弱消失后重新准备。","Boss reset. Waiting for Weakness to end before preparing.")
+            : L10n.Text("正在确认首领是否已重置。","Checking whether the boss has reset.");
+        return true;
+    }
+
 	internal bool UsesSpinStrategy { get; }
 
 	internal string MovementStrategyName => _movementStrategy?.Name ?? "spin";
@@ -80,6 +148,7 @@ internal sealed class FloorBossController : IDisposable
 	{
 		get
 		{
+            if (Reentry.Holding) return false;
 			if (_movementFailure == null)
 			{
 				if (!UsesSpinStrategy)
@@ -238,11 +307,22 @@ internal sealed class FloorBossController : IDisposable
 			SuspendMovement();
 			return;
 		}
-		if (TryPrepareApproach(dd))
+        long now=Environment.TickCount64;
+        RememberBoss(now);
+        bool checking=Reentry.Holding;
+        if (WaitForBossReset(now,localPlayer)) return;
+        bool interrupted=checking && Reentry.CombatResumed;
+        if (interrupted && _preparing) SuspendMovement();
+        if (!interrupted && TryPrepareApproach(dd))
 		{
 			StopMovement();
 			return;
 		}
+        if (Reentry.Holding)
+        {
+            Reentry.Release("prepared");
+            TraceReturn(default,false);
+        }
 		try
 		{
 			if (!_movementStarted)

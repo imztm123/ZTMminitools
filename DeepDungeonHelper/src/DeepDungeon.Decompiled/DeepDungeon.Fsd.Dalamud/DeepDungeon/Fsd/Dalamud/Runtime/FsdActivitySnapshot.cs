@@ -188,7 +188,7 @@ internal static class FsdActivityProjector
 			}
 			if (input.FloorActivity is { Available: true } floor)
 			{
-                if (floor.WaitingForRecovery && !floor.BossFloor && !floor.BossEncounterActive)
+                if (floor.WaitingForRecovery && (!floor.BossFloor && !floor.BossEncounterActive || floor.BossFloor && !floor.InCombat))
                     return Result(FsdActivityKind.WaitingForRecovery);
 				if (floor.InCombat || floor.BossEncounterActive || floor.CurrentObjective == FloorObjectiveKind.DefeatBoss)
 				{

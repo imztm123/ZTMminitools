@@ -128,6 +128,7 @@ internal partial class FsdEngine
                 ImGui.TextWrapped(L10n.Text("未使用偏移时可能踩到陷阱。请在「辅助 > 高度偏移」检查，U 宫建议同时开启两项。","Without an offset you may trigger traps. Check Assist > Height offset. Enable both options for Orthos."));
             if (proactive != true)
                 ImGui.TextWrapped(L10n.Text("请在 ACR 中确认已开启非战斗时主动攻击，否则可能选中怪物却不出手。","Enable out-of-combat pulls in your rotation plugin or you may target enemies without attacking."));
+            ImGui.TextWrapped(FsdStartupPolicy.CastMovementCheck);
             Section(L10n.Text("移动建议","Movement tips"));
             ImGui.TextWrapped(L10n.Text("可按需开启强制移动和防击退。担心超时可适当提高移速，建议单开一个存档，逐步测试当前环境能稳定使用的最高移速。","Use forced movement and knockback prevention as needed. If time is tight, test speed increases gradually on a separate save to find your highest stable speed."));
             Section(L10n.Text("推荐搭配","Recommended plugins"));

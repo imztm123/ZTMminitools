@@ -403,6 +403,46 @@ public sealed class TwDiagnosticTests : IDisposable
     }
 
     [Fact]
+    public async Task Incoming_evidence_is_scoped_and_exported_with_or_without_orbit()
+    {
+        const uint source=1073801895;
+        var history=DeepDungeon.Fsd.Dalamud.Movement.TwOrbit.History;
+        history.Clear();
+        try
+        {
+            using (var recorder=new DeepDungeonRunRecorder("DeepDungeon-ddrun","1.0.5.4",LogFolder))
+            {
+                TwTrace.Attach(recorder);
+                TwTrace.ObserveDuty(1,190,true,false,false,3);
+                history.Add(new(100,source,1.52f,0,0,1,1.52f,false,false,true));
+                history.Add(new(200,source,1.53f,.42f,.42f,1,1.52f,false,false,true));
+                TwTrace.Incoming(source,21,1,7,100,2400,205);
+                TwTrace.ObserveDuty(2,58,true,false,false,3);
+                TwTrace.Incoming(22,23,1,8,101,850,1000);
+                TwTrace.ObserveDuty(2,58,true,true,false,3);
+                TwTrace.Incoming(22,23,1,8,102,777,1050);
+                TwTrace.ObserveDuty(3,59,true,false,false,3);
+                TwTrace.Incoming(22,23,1,8,103,999,1100);
+                TwTrace.Drain(recorder,true);
+                TwTrace.ObserveDuty(1,190,true,false,false,3);
+                TwTrace.Incoming(22,23,1,8,104,999,1200);
+            }
+            for(int i=0;i<210;i++) TwTrace.Emit("tw-force-state",new {i});
+            using var zip=ZipFile.OpenRead(await Export());
+            var events=Rows(Text(zip.GetEntry("TW/session-ddrun.jsonl")!))
+                .Where(x=>x.GetProperty("eventType").GetString()=="tw-incoming")
+                .Select(x=>x.GetProperty("data")).ToArray();
+            Assert.Equal(2,events.Length);
+            Assert.Equal(2400,events[0].GetProperty("amount").GetInt32());
+            Assert.Equal(190,events[0].GetProperty("floor").GetInt32());
+            Assert.Equal(1.52f,events[0].GetProperty("recent").GetProperty("Low").GetSingle());
+            Assert.Equal(58,events[1].GetProperty("floor").GetInt32());
+            Assert.Equal(JsonValueKind.Null,events[1].GetProperty("recent").ValueKind);
+        }
+        finally { history.Clear(); }
+    }
+
+    [Fact]
     public async Task Sprint_diagnostics_distinguish_confirmation_timeout_and_a_later_independent_status()
     {
         var settings=new FsdSettings{AutoSprint=false,SeparateMovement=true};

@@ -48,7 +48,7 @@ internal partial class FsdEngine
         new(Page.Settings,Pane.Remote,"远程消息提醒","Remote notifications","微信 推送 密钥 discord webhook PushPlus Server酱 指定楼层 重生 测试消息 通知 push"),
         new(Page.Help,Pane.About,"深宫引路人","Deep Dungeon Helper","说明 反馈 社区 Discord"),
         new(Page.Help,Pane.About,"特别鸣谢","Special thanks","Shinyu Rin chiy 狐狸 赞助 支持者 太阳 月亮 星星 transparent-duck supporters"),
-        new(Page.Help,Pane.Audit,"探索配套","Companion plugins","自动输出 导航 Navex vnavmesh Palantir ACR AEAssist4 RSR"),
+        new(Page.Help,Pane.Audit,"探索配套","Companion plugins","自动输出 导航 Navex vnavmesh Palantir ACR AEAssist4 RSR 读条禁止位移 讀條禁止位移 读条禁止移动 防走断 移動限制 詠唱 cast movement"),
         new(Page.Help,Pane.Issues,"常见问题","Troubleshooting","不打怪 不出手 不进本 卡住 等待队友 选不到 视野 入口没反应 没生效 stuck npc not attacking"),
         new(Page.Help,Pane.Logs,"反馈与日志","Feedback and logs","导出日志 zip 异常 日志 历史 log export report"),
         new(Page.Explore,Pane.None,"接手与续跑","Takeover and resume","紧急接手 组队接手登顶 組隊接手登頂 临时手动接管 臨時手動接管 继续自动探索 复活 救援 续跑 指定层 存档 resume continue save manual control party takeover"),

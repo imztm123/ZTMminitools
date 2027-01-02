@@ -3734,6 +3734,12 @@ internal partial class FsdEngine : IDisposable
             recovery.Death(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor);
         bool pauseForRevival=recoveryScope && recovery?.Applies(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor)==true
             && recovery.PauseOutput;
+        // The post-host pass pauses our rotation on the death edge. The
+        // pre-host pass must not re-enable it before a reset has been checked.
+        if (isRunActive && currentDeepDungeonState.FloorKind==DeepDungeonFloorKind.Boss &&
+            _ddHost?.FloorController.BlockingBossReengage(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor)==true &&
+            (!flag || Service.LocalPlayer is { IsDead:true }))
+            pauseForRevival=true;
 		bool suppressOutput = flag2 || pauseForRevival;
         if (currentDeepDungeonState.FloorKind == DeepDungeonFloorKind.Boss && _ddHost?.Context is { } boss)
             suppressOutput |= boss.DutyCompletionObserved || boss.Duty.PassageOpen ||

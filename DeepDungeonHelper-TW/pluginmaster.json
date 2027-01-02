@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宮引路人台服版）",
     "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.5.4",
+    "AssemblyVersion": "1.0.5.5",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 13,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "台服專用。使用 /ddh 開啟主介面、/ddh mini 切換迷你狀態列、/ddh start 開始探索、/ddh stop 停止探索、/ddh status 查看進度、/ddh help 查看說明。自動探索需要 Palantir 和支援的輸出外掛。前往入口可選常規移動或快速傳送（智能潛水TP，僅野外有效，失敗會回退常規導航）。請勿混裝其他區服版本。",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.4-tw.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.4-tw.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.4-tw.zip",
-    "LastUpdate": "1798876599",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.5-tw.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.5-tw.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.5-tw.zip",
+    "LastUpdate": "1798887513",
     "Tags": [
       "深宮",
       "深層迷宮",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "新增大廳錯誤保護及指定角色自動登入，支援排隊斷線重試。兩項預設關閉，可在輔助 → 防掛機設定。改善隊友復活確認、衰弱期保護、正統優雷卡選怪及尋路。修正組隊開箱、入口 NPC 互動，支援手動接管快捷鍵及高度切換。"
+    "Changelog": "修正地圖與道具圖示抖動。首領已重置且脫戰時，等衰弱消失再依原策略準備。出發檢查新增「讀條禁止位移」提醒。死宮及天宮新增受擊與繞圈診斷，繞圈速度與方向維持不變。"
   }
 ]

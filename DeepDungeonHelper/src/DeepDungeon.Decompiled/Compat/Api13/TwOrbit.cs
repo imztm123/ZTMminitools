@@ -8,6 +8,7 @@ namespace DeepDungeon.Fsd.Dalamud.Movement;
 // strategy and boss instance, including transient loss of movement control.
 internal sealed class TwOrbit
 {
+    internal static readonly OrbitHistory History=new();
     private ulong _bound;
     private float _sign;
     internal float Bind(ulong target,float candidate)
@@ -18,6 +19,7 @@ internal sealed class TwOrbit
             _sign=candidate<0 ? -1 : 1;
         }
         Reset();
+        History.Clear();
         _frames=_stableFrames=_unavailable=0;
         _longest=_max=0;
         _min=float.MaxValue;
@@ -86,6 +88,7 @@ internal sealed class TwOrbit
     internal void Pause(ulong target, string reason)
     {
         Reset();
+        History.Clear();
         long now=Environment.TickCount64;
         if (now<_nextPause) return;
         _nextPause=now+2000;
@@ -110,6 +113,8 @@ internal sealed class TwOrbit
         if (distance<=2.5f) { _min=Math.Min(_min,distance); _max=Math.Max(_max,distance); }
         _longest=Math.Max(_longest,gap);
         long now=Environment.TickCount64;
+        History.Add(new OrbitPoint(now,target,distance,MathF.Atan2(radial.X,radial.Y),
+            rotation,sign,applied,locked,moving,controls));
         string? reason=action!=_cast ? action!=0 ? "cast-start" : "cast-end" :
             gap>=125 && now>=_nextGap ? "update-gap" :
             locked!=_lastLock && now>=_nextLockReport ? "rotation-lock-change" :

@@ -859,7 +859,11 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 
 	internal readonly Runtime.DeathEvidence DamageEvidence = new();
 
+#if DDH_TW
+    private void ObserveDamage(uint source, byte type, uint action, uint player, ulong[] effects, uint sequence)
+#else
     private void ObserveDamage(uint source, byte type, uint action, uint player, ulong[] effects)
+#endif
     {
         try
         {
@@ -870,6 +874,10 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
             bool hostile = source != player && type == (byte)GameActionType.Action &&
                 caster is { Type: ActorType.Enemy, IsAlly:false };
             DamageEvidence.Hit(player, hostile, caster?.NameID ?? 0, action, amount, Environment.TickCount64);
+#if DDH_TW
+            if (source!=player && caster is { Type:ActorType.Enemy, IsAlly:false })
+                TwTrace.Incoming(source,caster.NameID,type,action,sequence,amount,Environment.TickCount64);
+#endif
         }
         catch { DamageEvidence.Reset(); } // Optional attribution must not fault the mechanic host.
     }
@@ -936,7 +944,11 @@ public sealed class EncounterMechanicHost : IEncounterSource, IDisposable
 					continue;
 				}
 				ulong[] rawEffects = mechanicActionEffectTarget.RawEffects;
+#if DDH_TW
+                if (num2 != 0) ObserveDamage(actorId, (byte)header->ActionType, header->ActionId, num2, rawEffects,header->GlobalSequence);
+#else
                 if (num2 != 0) ObserveDamage(actorId, (byte)header->ActionType, header->ActionId, num2, rawEffects);
+#endif
 				for (int l = 0; l < rawEffects.Length; l++)
 				{
 					if ((byte)rawEffects[l] == 31)

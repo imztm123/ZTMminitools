@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.1.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.1.zip",
-        "LastUpdate": "1798876599",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.2.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.2.zip",
+        "LastUpdate": "1798887513",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.6.1",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.1.zip",
-        "Changelog": "新增可选大厅错误保护和指定角色自动登录，支持排队断线重试。完善固定队复活确认、衰弱期保护、U 宫高危怪筛选和寻路。修复组队开箱和入口交互。临时接管可绑定快捷键，快捷偏移支持归零。两项重连设置默认关闭，位于辅助 → 防挂机。",
+        "AssemblyVersion": "1.0.6.2",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.2.zip",
+        "Changelog": "修复地图与道具图标抖动。首领战重生后，已脱战并确认首领重置时等待衰弱消失，按原策略准备后再开怪。出发检查新增「读条禁止位移」提醒。国服绕圈参数不变。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

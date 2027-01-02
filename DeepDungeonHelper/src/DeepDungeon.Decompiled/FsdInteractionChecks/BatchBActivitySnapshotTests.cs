@@ -322,4 +322,13 @@ public sealed class BatchBActivitySnapshotTests
             Inputs(floor:waiting with { WaitingForRecovery=false })).Kind);
     }
 
+
+    [Fact]
+    public void A_reset_boss_can_show_weakness_wait_but_real_combat_always_wins()
+    {
+        var f=Floor(phase:FloorPhase.BossFloor,bossFloor:true) with {WaitingForRecovery=true};
+        Assert.Equal(FsdActivityKind.WaitingForRecovery,FsdActivityProjector.Project(Inputs(floor:f)).Kind);
+        Assert.Equal(FsdActivityKind.BossCombat,FsdActivityProjector.Project(Inputs(floor:f with {InCombat=true})).Kind);
+    }
+
 }

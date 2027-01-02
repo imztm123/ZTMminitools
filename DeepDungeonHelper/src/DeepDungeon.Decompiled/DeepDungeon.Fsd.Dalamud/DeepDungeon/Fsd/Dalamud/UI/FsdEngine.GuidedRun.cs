@@ -355,6 +355,7 @@ internal partial class FsdEngine
             WrapColor(MutedText,$"Palantir · {pal}    /    {rotation}    /    {nav}");
         }
         LobbyLinks();
+        WrapColor(MutedText,FsdStartupPolicy.CastMovementCheck);
         if(!string.IsNullOrWhiteSpace(_rotationPreflightError))WrapColor(ErrorText,_rotationPreflightError);
         if(!emergency&&!_vnavReady)WrapColor(WarningText,FsdStartupPolicy.VNavReminder);
         if(party.Enabled && !_currentInDeepDungeon)WrapColor(MutedText,L10n.Text("全员同模式、同层段，到入口后等队员就绪。","Match the mode and set. Wait for all members at the entrance."));

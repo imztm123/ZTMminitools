@@ -2680,8 +2680,8 @@ internal sealed partial class FloorExplorationController : IDisposable
 			WaitingForLamp: _coordPipeline?.PassageOperation?.WaitingForLamp == true || _siteDriver?.PartyLampWaitReason != null,
 			WaitingForParty: _coordPipeline?.PassageOperation?.WaitingForParty == true,
 			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true,
-            WaitingForRecovery: _ctx.Revival.Applies(DungeonId,Floor) && _ctx.Revival.Weak &&
-                _ctx.Revival.PauseOutput && activeChest==null);
+            WaitingForRecovery: Boss?.Reentry.WaitingForWeakness==true ||
+                _ctx.Revival.Applies(DungeonId,Floor) && _ctx.Revival.Weak && _ctx.Revival.PauseOutput && activeChest==null);
 	}
 
 	internal FloorWorkDebugSnapshot GetDebugSnapshot()

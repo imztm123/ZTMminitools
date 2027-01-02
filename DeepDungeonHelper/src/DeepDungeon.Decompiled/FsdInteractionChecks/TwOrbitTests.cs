@@ -163,5 +163,46 @@ public sealed class TwOrbitTests
             Assert.True(Vector2.Dot(velocity,new Vector2(pos.Y,-pos.X))>0f);
         }
     }
+
+    [Theory,InlineData(-1f),InlineData(1f)]
+    public void Hit_history_uses_only_same_boss_and_pre_hit_motion(float sign)
+    {
+        var history=new OrbitHistory();
+        const ulong boss=1073801895;
+        for(int i=0;i<=200;i++)
+        {
+            float angle=sign*4*MathF.PI/3*i*.01f;
+            float distance=i==170?.77f:1.52f;
+            var p=new OrbitPoint(i*10,boss,distance,MathF.IEEERemainder(angle,MathF.Tau),
+                angle-sign*225*MathF.PI/180,sign,1.52f,false,false,i!=170);
+            history.Add(p);
+        }
+        var band=history.Read(boss,1600,1000);
+        Assert.True(band.HasValue);
+        Assert.InRange(band.Value.TurnPerSecond,239.9f,240.1f);
+        Assert.InRange(band.Value.LastPhase,224.9f,225.1f);
+        Assert.Equal(1.52f,band.Value.Low);
+        Assert.Equal(0,band.Value.Misses);
+        Assert.Equal(.77f,history.Read(boss,1800,300)!.Value.Low);
+        Assert.Equal(1,history.Read(boss,1800,300)!.Value.Misses);
+        Assert.Null(history.Read(123,1800,1000));
+        Assert.Null(history.Read(boss,3000,1000));
+        history.Clear();
+        Assert.Null(history.Read(boss,1800,1000));
+    }
+
+    [Fact]
+    public void A_pause_target_change_or_gap_cannot_leak_old_motion_into_a_new_hit()
+    {
+        var history=new OrbitHistory();
+        var p=new OrbitPoint(1000,10,1.5f,0,0,1,1.5f,false,false,true);
+        history.Add(p);
+        history.Add(p with {At=1060});
+        Assert.NotNull(history.Read(10,1060,300));
+        history.Add(p with {At=1250});
+        Assert.Null(history.Read(10,1250,300));
+        history.Add(p with {At=1320,Target=20});
+        Assert.Null(history.Read(20,1320,300));
+    }
 }
 #endif

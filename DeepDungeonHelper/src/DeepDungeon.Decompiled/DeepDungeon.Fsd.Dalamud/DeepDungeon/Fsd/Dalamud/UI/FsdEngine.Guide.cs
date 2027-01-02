@@ -22,6 +22,9 @@ internal partial class FsdEngine
 	private const string DiscordInvite = "https://discord.gg/9p9yw6bqPb";
 	private DateTime _discordCopiedUntilUtc;
 
+    internal static ImGuiWindowFlags BodyScrollFlags(bool map) =>
+        map ? ImGuiWindowFlags.AlwaysVerticalScrollbar : ImGuiWindowFlags.None;
+
 	internal void DrawGuide(Action<Action<uint>> drawHeight, Action drawPrivacy = null)
 	{
 		bool applySavedTheme = false;
@@ -46,7 +49,10 @@ internal partial class FsdEngine
 		}
 
         float height = Math.Max(Em * 3, ImGui.GetContentRegionAvail().Y);
-		bool visible = ImGui.BeginChild("##guideBody" + (int)_guidePage, new Vector2(0, height));
+        // Map and item size depend on available width. Auto-hiding the bar
+        // can otherwise add enough height to bring it back on every other frame.
+        var scroll = BodyScrollFlags(_guidePage==Page.Map);
+        bool visible = ImGui.BeginChild("##guideBody" + (int)_guidePage, new Vector2(0, height),false,scroll);
 		try
 		{
 			if (visible)
@@ -195,8 +201,9 @@ internal partial class FsdEngine
 	private void DrawGuideChecks()
     {
 		Section(L10n.Text("出发前请确认", "Before you start"));
-		ImGui.PushTextWrapPos(ImGui.GetWindowWidth() - Em * 1.6f);
+		ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + MathF.Max(1,ImGui.GetContentRegionAvail().X - Em * .8f));
 		ImGui.BulletText(L10n.Text("请在自动输出插件中开启非战斗时主动攻击。", "Allow your rotation plugin to initiate attacks out of combat."));
+        ImGui.BulletText(FsdStartupPolicy.CastMovementCheck);
 		ImGui.BulletText(L10n.Text("请关闭其他插件的自动选取目标功能。", "Disable automatic targeting in other plugins."));
 		ImGui.BulletText(L10n.Text("请关闭其他插件的移动速度修正。", "Disable movement speed changes in other plugins."));
 		ImGui.BulletText(L10n.Text("请关闭 BossMod 插件，防止抢控制权。", "Disable BossMod to avoid conflicting controls."));

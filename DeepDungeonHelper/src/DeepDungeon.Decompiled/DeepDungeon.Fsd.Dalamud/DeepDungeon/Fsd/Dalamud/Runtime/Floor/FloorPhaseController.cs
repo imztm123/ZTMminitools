@@ -223,6 +223,10 @@ public sealed class FloorPhaseController
 		}
 	}
 
+    internal bool BlockingBossReengage(uint dungeon,int floor) =>
+        _floorRuntime is { IsDisposed:false,Kind:FloorRuntimeKind.Boss,Boss.Reentry.Holding:true } current &&
+        current.DungeonId==dungeon && current.Floor==floor;
+
 	internal bool UsesOrbitOn(uint dungeon, int floor) =>
         _floorRuntime is { IsDisposed: false, Kind: FloorRuntimeKind.Boss, Boss.UsesSpinStrategy: true } active
         && active.DungeonId == dungeon && active.Floor == floor;
@@ -1672,6 +1676,9 @@ public sealed class FloorPhaseController
 			if (!_waitingForRevival)
 			{
 				_waitingForRevival = true;
+                if (_ctx.Duty.IsBossFloor && _floorRuntime is { IsDisposed:false,Kind:FloorRuntimeKind.Boss } boss &&
+                    boss.DungeonId==dd->DeepDungeonId && boss.Floor==dd->Floor)
+                    boss.Boss?.OnPlayerDeath();
                 if (!_ctx.FarmingPlan.ReusesSave && !_ctx.Duty.IsBossFloor)
                 {
                     _ctx.Revival.Death(dd->DeepDungeonId,dd->Floor);
