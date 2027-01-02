@@ -159,7 +159,7 @@ internal sealed partial class FloorExplorationController
             bool near=device!=null && NearbyThreat(mob,
                 ReturnDistanceSq(player,pos)<=36 ? player : pos,pos);
             unsafeToRise|=near;
-            if ((!near && charged) || !mob.IsTargetable || _ctx.IsPullExcluded(mob) ||
+            if (_ctx.PartyRecovery || (!near && charged) || !mob.IsTargetable || _ctx.IsPullExcluded(mob) ||
                 !MobPullPolicy.QuotaEligible(DungeonId,mob.NameId) || _ctx.IsCombatTargetSuppressed(mob.GameObjectId) ||
                 _ctx.CoolingNewPull(mob) || _coordRecoveryController?.IsPullTargetUnavailable(mob.GameObjectId,mob.Position,DateTime.UtcNow)==true)
                 continue;
@@ -168,6 +168,9 @@ internal sealed partial class FloorExplorationController
                 mob.GameObjectId==rescue.Target);
             if (score<cost) { best=mob; cost=score; }
         }
+        if (PartyReturnPolicy.WaitForRecovery(_ctx.PartyRecovery,charged,unsafeToRise))
+            return ReturnWait("weakness", L10n.Text("衰弱保护中，暂不主动清怪。等待安全救援。",
+                "Weakened. Waiting for a safe rescue without pulling."),now);
         if (best!=null)
         {
             if (rescue.HasLease)

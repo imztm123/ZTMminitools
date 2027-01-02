@@ -92,8 +92,10 @@ internal partial class FsdEngine
         if (!ManualAvailable || Service.LocalPlayer is not { IsDead:false }) return;
         ulong target=ctx.CombatAssist.SelectedId;
         var mob=target==0 ? null : Service.GameObjects.SearchById(target) as IBattleChara;
-        if (watch.Due(Environment.TickCount64,ctx.Duty.Floor,rescue.Down,ctx.Duty.ReturnProgress,
-                _ddHost.FloorController.RescueRoom,mob?.GameObjectId??0,mob?.CurrentHp??0) &&
+        long now=Environment.TickCount64;
+        bool weakWait=rescue.RecoveryWait(ctx.Duty.ReturnProgress>=11,ctx.PartyRecovery && ctx.Revival.Weak,now);
+        if (watch.Due(now,ctx.Duty.Floor,rescue.Down,ctx.Duty.ReturnProgress,
+                _ddHost.FloorController.RescueRoom,mob?.GameObjectId??0,mob?.CurrentHp??0,weakWait) &&
             !Service.Condition[ConditionFlag.InCombat] && !Service.Condition[ConditionFlag.Casting] &&
             !Service.Condition[ConditionFlag.OccupiedInEvent] && !Service.Condition[ConditionFlag.OccupiedInQuestEvent] &&
             !_ddHost.FloorController.IsRescueUnsafe)
@@ -233,7 +235,11 @@ internal partial class FsdEngine
                 if (!ctx.EntryReadyForDuty && !string.IsNullOrWhiteSpace(ctx.StatusLine))
                     WrapColor(MutedText,ctx.StatusLine);
             }
-            if (ctx.Revival is {Weak:true,PauseOutput:true} && ctx.Revival.Applies(ctx.Duty.DungeonId,ctx.Duty.Floor))
+            if (ctx.Duty.IsBossFloor && ctx.PartyBoss.Holding && ctx.PartyBoss.Applies(ctx.Duty.DungeonId,ctx.Duty.Floor))
+                WrapColor(MutedText,ctx.PartyBoss.Status);
+            else if (ctx.PartyRecovery && ctx.Revival.Weak)
+                WrapColor(MutedText,ctx.Revival.PartyStatus());
+            else if (ctx.Revival is {Weak:true,PauseOutput:true} && ctx.Revival.Applies(ctx.Duty.DungeonId,ctx.Duty.Floor))
                 WrapColor(MutedText,L10n.Text("衰弱期间只收取可开的宝箱。没有宝箱时原地等待，恢复后自动继续。",
                     "While weakened, loot eligible chests or wait in place. Combat resumes after recovery."));
             else if (ManualAvailable)

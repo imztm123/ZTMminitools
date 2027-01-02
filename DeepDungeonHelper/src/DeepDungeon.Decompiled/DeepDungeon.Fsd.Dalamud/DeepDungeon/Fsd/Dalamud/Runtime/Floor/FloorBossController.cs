@@ -148,7 +148,7 @@ internal sealed class FloorBossController : IDisposable
 	{
 		get
 		{
-            if (Reentry.Holding) return false;
+            if (Reentry.Holding || _ctx.PartyBoss.Holding && _ctx.PartyBoss.Applies(_ctx.Duty.DungeonId,_floor)) return false;
 			if (_movementFailure == null)
 			{
 				if (!UsesSpinStrategy)
@@ -302,6 +302,15 @@ internal sealed class FloorBossController : IDisposable
 			SuspendMovement();
 			return;
 		}
+        if (_ctx.PartyBoss.Update(_ctx,dd->DeepDungeonId,_floor,
+            Service.Condition[ConditionFlag.InCombat],_ctx.DutyCompletionObserved || _ctx.DutyFailureObserved))
+        {
+            if (_movementStarted || _preparing) SuspendMovement();
+            _ctx.CombatAssist.Suspend();
+            _ctx.ForgetPreparation();
+            Status=_ctx.PartyBoss.Status;
+            return;
+        }
 		if (!_requireMovementPermission("boss objective", FloorObjectiveKind.DefeatBoss))
 		{
 			SuspendMovement();
@@ -309,9 +318,11 @@ internal sealed class FloorBossController : IDisposable
 		}
         long now=Environment.TickCount64;
         RememberBoss(now);
+        bool allyFighting=_ctx.PartyBoss.Fighting && _ctx.PartyBoss.Applies(dd->DeepDungeonId,_floor);
+        if (allyFighting && Reentry.Holding) Reentry.Release("party-fighting");
         bool checking=Reentry.Holding;
         if (WaitForBossReset(now,localPlayer)) return;
-        bool interrupted=checking && Reentry.CombatResumed;
+        bool interrupted=allyFighting || checking && Reentry.CombatResumed;
         if (interrupted && _preparing) SuspendMovement();
         if (!interrupted && TryPrepareApproach(dd))
 		{

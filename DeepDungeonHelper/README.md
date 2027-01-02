@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.6.3**。 [国服安装包](DeepDungeonHelper-v1.0.6.3.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.6.4**。 [国服安装包](DeepDungeonHelper-v1.0.6.4.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,12 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.6.4 更新
+
+- 四宫固定队练级、登顶、快速登顶、挖宝和定向挖宝均支持衰弱期间继续探索。起身后先恢复血量、检查周围危险，再按原有分工开箱、探房、集合转层。下一层仍有衰弱时继续保护。
+- 衰弱玩家不主动拉怪，被攻击时仍会还击和避险。没有安全任务时可以原地等待，恢复后正常计时。原有队伍集合、再生装置和复活确认规则保留。
+- Boss 层开战前会检查队伍衰弱状态。已进战则优先战斗和躲避机制。界面显示衰弱保护与剩余时间。单人重生策略不变。
 
 ## 1.0.6.3 更新
 

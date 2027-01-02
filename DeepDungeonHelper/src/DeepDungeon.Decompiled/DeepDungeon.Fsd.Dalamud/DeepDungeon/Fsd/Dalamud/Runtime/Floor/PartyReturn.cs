@@ -9,7 +9,10 @@ using ServerClock=FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 namespace DeepDungeon.Fsd.Dalamud.Runtime.Floor;
 
 internal readonly record struct RescueMember(ulong Key,bool Alive,bool PendingRaise);
-internal readonly record struct ReturnTurn(int Dead,ulong Operator,bool CanUse,bool Valid);
+internal readonly record struct ReturnTurn(int Dead,ulong Operator,bool CanUse,bool Valid)
+{
+    internal bool OperatorWeak { get; init; }
+}
 
 // All clients compare stable member IDs, never local list indices or who happens
 // to have a feather. Non-overlapping service windows let another survivor take
@@ -48,6 +51,11 @@ internal static class PartyReturnPolicy
         return new(dead,living[rank],serverSecond%60 is >=3 and <50,true);
     }
 
+    // The elected survivor keeps the device. Weakness never grants a second
+    // operator or lets the current one start a fight to charge the device.
+    internal static bool WaitForRecovery(bool recovering,bool charged,bool unsafeToRise) =>
+        recovering && (!charged || unsafeToRise);
+
     internal static bool NeedsClearing(float distanceSq,bool mimic) =>
         distanceSq <= (mimic ? 25*25 : 12*12);
 
@@ -83,6 +91,13 @@ internal sealed class PartyReturn
     internal ulong Target { get; set; }
     internal bool Waiting(long now) => now<_sentUntil;
     internal bool CanUse(long now) => Mine && _turn.CanUse && !Waiting(now) && _sent<2;
+    // Do not change the election. Every client can see a weakened operator
+    // waiting for charge. Only that operator knows whether surfacing is safe.
+    internal bool RecoveryWait(bool charged,bool localWeak,long now) =>
+        Active && _turn is { Valid:true, Operator:not 0 } && !Waiting(now) &&
+        (_turn.OperatorWeak && !charged ||
+         Mine && localWeak && Operating && _stage=="weakness" && !HasLease);
+
     internal bool HasLease => _zero;
 
     internal void Reset()
@@ -227,6 +242,22 @@ internal sealed class PartyReturn
         if(!found) return default;
         var selected=PartyReturnPolicy.Elect(members[..n],
             fallen>0 && n-fallen>1 ? ServerClock.GetServerTime() : 0);
-        return unknown ? new(selected.Dead,0,false,false) : selected;
+        if (unknown) return new(selected.Dead,0,false,false);
+        if (!selected.Valid || selected.Operator==0) return selected;
+        // Read the winner only after all clients have selected the same
+        // operator. An incomplete status observation cannot authorize a click.
+        for (int i=0;i<n;i++)
+        {
+            var member=Service.PartyList[i];
+            if (member==null || (ulong)member.ContentId!=selected.Operator) continue;
+            var player=selected.Operator==self ? local : member.GameObject as IPlayerCharacter;
+            if (player!=null)
+                return selected with { OperatorWeak=RevivalWindow.ReadWeakness(player,out _)!=0 };
+            foreach (var status in member.Statuses)
+                if (RevivalWindow.Weakness(status.StatusId))
+                    return selected with { OperatorWeak=true };
+            break;
+        }
+        return selected;
     }
 }

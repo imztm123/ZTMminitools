@@ -3732,13 +3732,24 @@ internal partial class FsdEngine : IDisposable
             {IsValid:true,IsInDuty:true,IsInDeepDungeonTerritory:true,IsTransitioning:false,FloorKind:DeepDungeonFloorKind.Mob};
         if (recovery!=null && recoveryScope && Service.LocalPlayer is {IsDead:true})
             recovery.Death(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor);
+        if (recoveryScope && !afterHost && _ddHost?.Context is { } group)
+            group.Revival.BindParty(group.FarmingPlan,currentDeepDungeonState.DungeonId,
+                currentDeepDungeonState.Floor,Service.LocalPlayer);
         bool pauseForRevival=recoveryScope && recovery?.Applies(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor)==true
-            && recovery.PauseOutput;
+            && (recovery.PauseOutput || recovery.InParty &&
+                recovery.BlockRotation(CombatTargetingHelpers.CombatActive(),EnemyChaseHelper.CountAggroedHostiles()));
         // The post-host pass pauses our rotation on the death edge. The
         // pre-host pass must not re-enable it before a reset has been checked.
         if (isRunActive && currentDeepDungeonState.FloorKind==DeepDungeonFloorKind.Boss &&
             _ddHost?.FloorController.BlockingBossReengage(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor)==true &&
             (!flag || Service.LocalPlayer is { IsDead:true }))
+            pauseForRevival=true;
+        if (isRunActive && currentDeepDungeonState is { IsValid:true,IsInDuty:true,
+                IsInDeepDungeonTerritory:true,IsTransitioning:false,FloorKind:DeepDungeonFloorKind.Boss } &&
+            _ddHost?.Context is { EntryReadyForDuty:true } party &&
+            party.PartyBoss.Update(party,currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor,
+                flag,party.DutyCompletionObserved || party.DutyFailureObserved ||
+                party.Duty.Floor==currentDeepDungeonState.Floor && party.Duty.PassageOpen))
             pauseForRevival=true;
 		bool suppressOutput = flag2 || pauseForRevival;
         if (currentDeepDungeonState.FloorKind == DeepDungeonFloorKind.Boss && _ddHost?.Context is { } boss)

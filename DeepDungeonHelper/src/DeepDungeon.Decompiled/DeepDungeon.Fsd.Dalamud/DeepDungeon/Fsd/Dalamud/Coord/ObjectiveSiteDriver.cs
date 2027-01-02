@@ -11,6 +11,8 @@ using DeepDungeon.Fsd.Dalamud.GameState;
 using DeepDungeon.Fsd.Dalamud.Map;
 using DeepDungeon.Fsd.Dalamud.Runtime;
 using DeepDungeon.Fsd.Dalamud.Runtime.Floor;
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
+using Dalamud.Game.ClientState.Objects.Types;
 using DeepDungeon.Fsd.Dalamud.Runtime.Navigation;
 using DeepDungeon.Fsd.Dalamud.Runtime.Search;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
@@ -125,6 +127,68 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 	private int _failureOriginRoom = -1;
 
 	private string? _hoardObservationResult;
+
+    private bool _partyRecovery;
+
+    private readonly List<(Vector3 Position,float Radius)> _partyThreats=new();
+    internal static bool RiskOnApproach(Vector3 player,Vector3 goal,Vector3 enemy,float radius)
+    {
+        var delta=new Vector2(goal.X-player.X,goal.Z-player.Z);
+        var relative=new Vector2(enemy.X-player.X,enemy.Z-player.Z);
+        float d=delta.LengthSquared();
+        if (!float.IsFinite(d+relative.LengthSquared())) return true;
+        // Stepping away from an already close mob must remain possible.
+        float projection=Vector2.Dot(relative,delta);
+        if (projection<=0 && d>0 && (relative-delta).LengthSquared()>radius*radius) return false;
+        float t=d>0 ? Math.Clamp(projection/d,0,1) : 0;
+        return (relative-delta*t).LengthSquared()<=radius*radius;
+    }
+
+    private void ReadPartyThreats(FloorKnowledge floor)
+    {
+        _partyThreats.Clear();
+        if (Service.GameObjects==null) return;
+        foreach(var obj in Service.GameObjects)
+        {
+            if (obj is not IBattleNpc { SubKind:5, IsDead:false, CurrentHp:>0 } enemy) continue;
+            bool mimic=PriorityAggroTargeting.IsMimic(enemy.NameId);
+            if (!mimic && enemy.NameId!=0 && PriorityAggroTargeting.PullRisk(floor.DungeonId,
+                floor.Floor,enemy.NameId)==AggroThreat.Normal) continue;
+            _partyThreats.Add((enemy.Position,mimic ? FlexibleDynamicOffsetPolicy.MimicSafetyRadiusMeters :
+                FlexibleDynamicOffsetPolicy.ChestSafeHostileRadiusMeters));
+        }
+    }
+
+    private bool RiskyWork(Vector3 player,ObjectiveSite site)
+    {
+        if (site.Kind is ObjectiveSiteKind.Passage or ObjectiveSiteKind.PassageSearch ||
+            CommitProtected && SiteKey(site)==_committedKey) return false;
+        foreach (var threat in _partyThreats)
+            if (RiskOnApproach(player,site.Position,threat.Position,threat.Radius)) return true;
+        return false;
+    }
+
+    internal void SetPartyRecovery(bool active)
+    {
+        if (_partyRecovery==active) return;
+        _partyRecovery=active;
+        _routeDirty=true;
+        if (active && Head is { Kind:ObjectiveSiteKind.Quota })
+        {
+            CommitProtected=false;
+            ClearCommit();
+        }
+    }
+
+    internal static bool ClearBeforeLoot(FloorWorkPolicy work,bool partyRecovery,bool passageOpen,bool failedQuota) =>
+        !partyRecovery && work.ClearFirst(passageOpen,failedQuota);
+
+    internal static bool CanHunt(bool partyRecovery,bool inCombat,bool hunts,bool leaderCanClear) =>
+        inCombat || !partyRecovery && (hunts || leaderCanClear);
+
+    internal static bool CanScoutWhileWeak(bool partyRecovery,FloorWorkPolicy work,bool passageOpen,bool inCombat) =>
+        partyRecovery && !passageOpen && !inCombat && !work.HarvestChests && !work.SearchHoard &&
+        !work.DiscoveryOnly && !work.TreasureLeader;
 
     private bool _recoveryChests;
     internal void SetRecoveryChests(bool active)
@@ -649,7 +713,8 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	private void CommitHead(ObjectiveSite? head)
 	{
-        if (head is { } next && _knowledge?.Floor is { } fk && SkipForFloor(fk,next))
+        if (head is { } next && (_partyRecovery && !_activity.InCombat && next.Kind==ObjectiveSiteKind.Quota ||
+            _knowledge?.Floor is { } fk && SkipForFloor(fk,next)))
         {
             _routeDirty=true;
             CommitProtected=false;
@@ -809,6 +874,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		bool missingMarkers = requestedPalantir && list.Count == 0 && _palantir.SourceCount == 0;
 		_missingMarkersSince = missingMarkers ? _missingMarkersSince ?? Environment.TickCount64 : null;
 		bool awaitingMarkers = _missingMarkersSince is long since && Environment.TickCount64 - since < 6000;
+        bool extraScout=CanScoutWhileWeak(_partyRecovery,floorWorkPolicy,_activity.PassageOpen,_activity.InCombat);
 		List<(int Room, Vector3 Pos, string Purpose)> intel = new List<(int, Vector3, string)>();
 		if (!fk.HoardAcquired && !fk.HoardChestRetry.HasResolvedOrExhausted && (hoardEvidenceState == HoardEvidenceState.IntuitionWaitingForIndicator || hoardEvidenceState == HoardEvidenceState.IntuitionActiveUnconfirmed))
 		{
@@ -825,6 +891,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			AddIntel(RoomIntelPurpose.Discovery, excludeSpawn: true);
 		}
+        // A climber with no kill quota can still survey safe, unvisited rooms.
+        // These optional probes disappear as soon as the passage opens.
+        if (extraScout && _navigationMap!=null)
+            AddIntel(RoomIntelPurpose.Discovery,excludeSpawn:true);
 		bool flag2 = fk.HoardAcquired;
 		if (!flag2)
 		{
@@ -886,7 +956,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		list2.RemoveAll(candidate=>SkipForFloor(fk,candidate));
 		bool flag5 = hoardEvidenceState == HoardEvidenceState.BlindSearch &&
 			(skippedProbes > 0 || list.Any(candidate => _failedWorkKeys.ContainsKey(candidate.Key) && !fk.IsProbeCompleted(candidate.Key)));
-		if (floorWorkPolicy.ClearFirst(_activity.PassageOpen, _failedWorkKeys.ContainsKey("quota")))
+		if (ClearBeforeLoot(floorWorkPolicy,_partyRecovery,_activity.PassageOpen,_failedWorkKeys.ContainsKey("quota")))
 		{
 			// Reserve this member's rooms while they open the passage. The
 			// knowledge store keeps discovered chests for the later sweep.
@@ -1165,7 +1235,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			}
 		}
 		list13.AddRange(roomlessRequired);
-		bool canHunt = _filter.HuntMobs || inCombat || floorWorkPolicy.LeaderCanClear(fk.HoardAcquired, passageOpen);
+		bool canHunt = CanHunt(_partyRecovery,inCombat,_filter.HuntMobs,floorWorkPolicy.LeaderCanClear(fk.HoardAcquired,passageOpen));
 		_keptOptionalChest = _committedToken.FloorGeneration == fk.Generation &&
 			list3.Count == 0 && list6.Count == 0 &&
 			!floorWorkPolicy.HarvestChests && !_failedWorkKeys.ContainsKey("quota") &&
@@ -1409,6 +1479,13 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			ObjectiveSite valueOrDefault2 = objectiveSite.GetValueOrDefault();
 			_routeWork.Add(new RoomSitePlanner.RouteWorkItem(valueOrDefault2, 0f, 0.0));
 		}
+        // Temporary veto only. Keep assignment, availability and mandatory
+        // treasure work, without logging a failed route or a completed chest.
+        if (_partyRecovery && !inCombat && _routeWork.Count>0)
+        {
+            ReadPartyThreats(fk);
+            if (_partyThreats.Count>0) _routeWork.RemoveAll(work=>RiskyWork(playerPos,work.Site));
+        }
         if (!CommitProtected && _committedToken.FloorGeneration==fk.Generation)
             ChestRouteGuard.Retain(_routeWork,Head,floorWorkPolicy.HarvestChests ||
                 (!passageOpen && list3.Count == 0 && list6.Count == 0),inCombat);
@@ -1447,7 +1524,10 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			{
 				if ((!excludeSpawn || num17 != spawnRoom) && !fk.IsIntelCompleted(num17, purpose2))
 				{
-					intel.Add((num17, item3, item2));
+                    if (extraScout && purpose2==RoomIntelPurpose.Discovery &&
+                        (_navigationMap==null || !_navigationMap.CanStand(item3) ||
+                        !_navigationMap.CanTraverse(playerPos,item3) || !HoardAccess.TrapFree(evidence,playerPos,item3))) continue;
+                    intel.Add((num17, item3, item2));
 				}
 			}
 		}

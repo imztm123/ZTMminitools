@@ -408,4 +408,34 @@ public sealed class PartyPassageTests : IDisposable
 		Assert.Equal(.1f, walk.Radius);
 		Assert.Contains("ph=Approach", _exit.Describe());
 	}
+
+    [Theory,InlineData(2),InlineData(3),InlineData(4)]
+    public void Weak_party_member_may_enter_a_lit_lamp_but_still_waits_for_other_players(int size)
+    {
+        FixedPartyRuntimeBridge.TeamSize=size;
+        var w=new RevivalWindow();
+        w.ObserveParty(1,1,43,100);
+        Assert.True(w.Hold(0,90,100,false,false,false,false,true));
+        Assert.True(w.Hold(2000,100,100,false,false,false,false,true));
+        Assert.True(w.AllowPartyRoute(false,false,false,false,false,true));
+        Tick(23);
+        Assert.IsType<GoToVerb>(_exit.Claim.Verb);
+        Tick(0,70);
+        Assert.True(_exit.WaitingForParty);
+        Assert.Null(_exit.PartyProblem);
+        Assert.True(w.PauseOutput);
+        _waiting=false;
+        Tick(0,5);
+        Assert.False(_exit.WaitingForParty);
+        Assert.Null(_exit.PartyProblem);
+        Assert.Equal(OpStatus.Succeeded,_exit.Tick(Facts(Vector3.Zero) with {Floor=2},_native,T0,OpAuthority.None));
+        w.EnterFloor(1,2,true);
+        Assert.True(w.PauseOutput);
+        Assert.False(w.Traveling);
+        w.ObserveParty(1,2,43,18);
+        Assert.True(w.Hold(80000,100,100,false,false,false,false,true));
+        Assert.True(w.Hold(82000,100,100,false,false,false,false,true));
+        Assert.True(w.Traveling && w.PauseOutput);
+    }
+
 }

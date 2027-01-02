@@ -632,11 +632,13 @@ public sealed class FloorPhaseController
 				{
 					floorRuntime.IngestKnowledge(instanceContentDeepDungeon);
 				}
-				if (floorRuntime.UsesSiteCoordination && _phase == FloorPhase.FloorActive)
+                if (floorRuntime.Kind==FloorRuntimeKind.Normal)
+                    _ctx.Revival.BindParty(_ctx.FarmingPlan,floorRuntime.DungeonId,floorRuntime.Floor,Service.LocalPlayer);
+                if (floorRuntime.UsesSiteCoordination && _phase == FloorPhase.FloorActive)
 				{
-                if (floorRuntime.RecoverAfterRevival(instanceContentDeepDungeon)) return;
-					if (floorRuntime.TryPartyReturn(instanceContentDeepDungeon)) return;
-                floorRuntime.PrepareNormalDecision(instanceContentDeepDungeon);
+                    if (floorRuntime.RecoverAfterRevival(instanceContentDeepDungeon)) return;
+                    if (floorRuntime.TryPartyReturn(instanceContentDeepDungeon)) return;
+                    floorRuntime.PrepareNormalDecision(instanceContentDeepDungeon);
 				}
 				if (_ctx.StatusIsError || floorRuntime.TryFinishHarvest(instanceContentDeepDungeon))
 				{
@@ -772,6 +774,13 @@ public sealed class FloorPhaseController
 		status = string.Empty;
 		RunContext ctx = _ctx;
 		FloorExplorationController floorRuntime = _floorRuntime;
+        if (ctx is { } party && party.Duty.IsBossFloor && party.PartyBoss.Holding &&
+            party.PartyBoss.Applies(party.Duty.DungeonId,party.Duty.Floor))
+        {
+            party.CombatAssist.Suspend();
+            status="party-boss-weakness";
+            return false;
+        }
         if (ctx is { } guarded && guarded.Revival.Applies(guarded.Duty.DungeonId,guarded.Duty.Floor)
             && guarded.Revival.PauseOutput)
         {
@@ -783,6 +792,20 @@ public sealed class FloorPhaseController
         {
             // Preserve the engaged target and the ground AoE path. Do not issue a fresh attack.
             status = "dungeon-gaze";
+            return false;
+        }
+        if (ctx is { PartyRecovery:true })
+        {
+            // Ignore preventive/party-support requests while defending. Recheck
+            // the live hate list; a party-wide combat flag is not a pull permit.
+            if (ctx.Revival.Defending && !ctx.Duty.IsTransitioning && !ctx.Duty.IsBossFloor &&
+                !ctx.Manual.Active && !ctx.StatusIsError && CombatTargetingHelpers.CombatActive())
+            {
+                ctx.CombatAssist.Tick(ctx,false,ctx.Duty.PassageOpen,out status,evadeOnly:true);
+                return true;
+            }
+            ctx.CombatAssist.Suspend();
+            status="party-recovery";
             return false;
         }
         if (floorRuntime?.EvadingZaghnal == true)

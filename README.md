@@ -24,12 +24,13 @@
 - 详细说明：[DeepDungeonHelper/README.md](DeepDungeonHelper/README.md)
 - 源码目录：[DeepDungeonHelper/src/](DeepDungeonHelper/src/)
 - 协议：[DeepDungeonHelper/LICENSE](DeepDungeonHelper/LICENSE)（GNU GPLv3）
-- 国服当前版本为 v1.0.6.3
-- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.6.3.zip)
-- [国际服英文客户端版 v1.0.6.4](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
-- [台服版 v1.0.5.6](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
+- 国服当前版本为 v1.0.6.4
+- [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国服安装包](DeepDungeonHelper/DeepDungeonHelper-v1.0.6.4.zip)
+- [国际服英文客户端版 v1.0.6.5](DeepDungeonHelper-Global/README.md) · [国际服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/pluginmaster.json)
+- [台服版 v1.0.5.7](DeepDungeonHelper-TW/README.md) · [台服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/pluginmaster.json)
 - 三版共用插件内部标识。每个卫月环境只添加对应区服的安装源。
 - 最近修改日期：2027-01-02
+- **1.0.6.4 国服更新** 四宫组队衰弱期间可按分工开箱、探房和转层，暂停主动拉怪。首领战前检查队伍恢复状态，单人保持原样。 [更新说明](DeepDungeonHelper/README.md#1064-更新)
 - **1.0.6.3 国服更新** 优化四宫单人、组队和定向挖宝的开箱站位与单怪处理。暂时无法安全取宝时，同层最多回访一次。 [更新说明](DeepDungeonHelper/README.md#1063-更新)
 - **1.0.6.2 国服更新** 修复地图与图标抖动。确认首领重置后，等待衰弱消失并按原策略准备。新增输出插件读条移动检查提醒。 [更新说明](DeepDungeonHelper/README.md#1062-更新)
 - **1.0.6.1 国服更新** 新增可选掉线重连，完善固定队复活确认与衰弱保护。修复选怪、开箱和入口交互。 [更新说明](DeepDungeonHelper/README.md#1061-更新)

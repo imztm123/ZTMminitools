@@ -234,7 +234,9 @@ public sealed class RunContext : IDisposable
         ClearingTargetId=null;
         LastResortTargetId=0;
     }
+    internal readonly PartyBossWait PartyBoss=new();
     internal readonly RevivalWindow Revival = new();
+    internal bool PartyRecovery => Revival.InParty && Revival.Applies(Duty.DungeonId,Duty.Floor);
     internal readonly PullFailureHistory FailedPulls=new();
     internal readonly PullResetGuard PullResets = new();
     internal bool CoolingNewPull(IBattleChara actor)
@@ -305,6 +307,7 @@ public sealed class RunContext : IDisposable
         PullResets.Reset();
         FailedPulls.Reset();
         Revival.Reset();
+        PartyBoss.Reset();
         Grips.BeginAttempt();
 		Manual.Reset();
         PendingSummit = null;

@@ -244,7 +244,7 @@ internal sealed class CombatAssistPolicy
 
     private CombatTargetChoice SelectEscapeTarget(in CombatTargetRequest request, Vector3 position)
     {
-        const string source = "orthos-escape-aggro";
+        string source = request.Context?.PartyRecovery==true ? "party-recovery-aggro" : "orthos-escape-aggro";
         var hints = request.Snapshot?.Hints;
         if (!request.InCombat || request.BossFloor || MechanicExecutionState.ActionsBlocked ||
             hints?.HoldFire == true || hints?.ForceCancelCast == true ||

@@ -181,7 +181,7 @@ internal sealed partial class FloorExplorationController : IDisposable
 
     internal IBattleNpc? PreventiveTarget()
     {
-        if (!ZaghnalEscape.ScansFloor(DungeonId, Floor) || _ctx == null || _navigation == null ||
+        if (!ZaghnalEscape.ScansFloor(DungeonId, Floor) || _ctx == null || _ctx.PartyRecovery || _navigation == null ||
             !ZaghnalEscape.MayPull(_normalActivity.InCombat, _normalActivity.PassageOpen,
                 ForceMovementInteractionProtected || _navigation.NeedsSafetyPlan ||
                 FixedPartyRuntimeBridge.BlocksFloorExploration || MechanicExecutionState.ActionsBlocked,
@@ -398,7 +398,7 @@ internal sealed partial class FloorExplorationController : IDisposable
 		_chatWatchers = watchers;
 		context.ClearingTargetId = null;
 		context.LastResortTargetId = 0;
-        if (!context.Revival.Applies(dungeonId,floor)) context.Revival.Reset();
+        context.Revival.EnterFloor(dungeonId,floor,RevivalWindow.Party(context.FarmingPlan));
         context.FailedPulls.Reset(context.Metrics?.ConfirmedKills??0);
         context.PullResets.Reset();
         chase.IsTargetBlocked = id =>
@@ -828,6 +828,11 @@ internal sealed partial class FloorExplorationController : IDisposable
 				IBattleChara battleCharaByGameObjectId = CombatTargetingHelpers.GetBattleCharaByGameObjectId(goal.TargetId);
 				if (battleCharaByGameObjectId != null && !battleCharaByGameObjectId.IsDead && battleCharaByGameObjectId.CurrentHp != 0)
 				{
+                    if (_ctx.PartyRecovery && !CombatTargetingHelpers.IsEngaged(battleCharaByGameObjectId))
+                    {
+                        _navigation.Cancel();
+                        return NavOutcome.Pending;
+                    }
 					if (goal.IsHoardBlocker && (CombatTargetingHelpers.CombatActive() || !_ctx.ArmHoardBlocker(battleCharaByGameObjectId)))
                     {
                         _navigation.Cancel();
@@ -985,9 +990,8 @@ internal sealed partial class FloorExplorationController : IDisposable
         bool nearby=policy.Threat.NearbyCount>0;
         bool busy=ItemUse.Pending!=null || ItemUse.DispatchedThisUpdate ||
             Service.Condition[ConditionFlag.Casting] || pc.IsCasting;
-        uint debuff=0;
-        foreach(IStatus status in pc.StatusList)
-            if(RevivalWindow.Weakness(status.StatusId)) { debuff=status.StatusId; break; }
+        uint debuff=RevivalWindow.ReadWeakness(pc,out int remaining);
+        if (window.InParty) window.ObserveParty(DungeonId,Floor,debuff,remaining);
 
         long elapsed=window.Elapsed(now);
         bool pending=window.Hold(now,pc.CurrentHp,pc.MaxHp,defending,danger,busy,nearby,debuff!=0);
@@ -995,7 +999,11 @@ internal sealed partial class FloorExplorationController : IDisposable
         // when the character spent the entire status duration with no objective.
         _floorNoProgressWatchdog.Reset();
         _lastFloorNoProgressAction=FloorNoProgressAction.None;
-        _siteDriver.SetRecoveryChests(pending && !defending);
+        bool travel=pending && window.AllowPartyRoute(inCombat,_ctx.Duty.IsTransitioning,
+            _ctx.Duty.StateReadFailed,_ctx.DutyCompletionObserved,_ctx.DutyFailureObserved,
+            ObjectEvidence.Current is { Available:true });
+        _siteDriver.SetPartyRecovery(pending && window.InParty);
+        _siteDriver.SetRecoveryChests(pending && !defending && !travel);
         if (!pending)
         {
             _ctx.ForgetPreparation();
@@ -1005,15 +1013,16 @@ internal sealed partial class FloorExplorationController : IDisposable
         bool opening=false;
         if (pending && !defending)
         {
-            StopReturnMotion();
+            if (!travel || !_ctx.Rescue.Active) StopReturnMotion();
             _ctx.ClearingTargetId=null;
             _ctx.LastResortTargetId=0;
             _ctx.CombatAssist.Suspend();
-            if (!inCombat && !busy && !danger && elapsed>=550 && elapsed<9000 &&
+            if ((!window.InParty || (!_ctx.Rescue.Active && !FixedPartyRuntimeBridge.BlocksFloorExploration)) &&
+                !inCombat && !busy && !danger && elapsed>=550 && elapsed<9000 &&
                 _ctx.FarmingPlan is {TeamMember:false,ReusesSave:false} &&
                 CurrentInteractionAttempt==null && ShouldRunGeneralTick() && Items.CanAttemptPomanderUse())
                 Items.TryRecovery(dd,Survey);
-            if (window.CanLoot && !inCombat && ItemUse.Pending==null && !ItemUse.DispatchedThisUpdate &&
+            if (!window.InParty && window.CanLoot && !inCombat && ItemUse.Pending==null && !ItemUse.DispatchedThisUpdate &&
                 !FixedPartyRuntimeBridge.BlocksFloorExploration && !_ctx.Rescue.Active &&
                 ObjectEvidence.Current is {Available:true} && !_ctx.Duty.IsTransitioning &&
                 !_ctx.Duty.StateReadFailed && !_ctx.DutyCompletionObserved && !_ctx.DutyFailureObserved)
@@ -1036,26 +1045,30 @@ internal sealed partial class FloorExplorationController : IDisposable
                     Objectives.ClearObjectiveDecision();
                 }
             }
-            if (!opening)
+            if (!travel && !opening && !(window.InParty && FixedPartyRuntimeBridge.BlocksFloorExploration))
                 _coordPipeline.ExecuteFloorMovement(_coordReal,null,_navigation.NeedsSafetyPlan,pc.Position);
-            if (!_ctx.StatusIsError)
+            if (!travel && !_ctx.StatusIsError)
             {
                 _status=opening ? L10n.Text("衰弱中，仅收取可用宝箱","Weakened · collecting available chests only") :
+                    window.InParty && window.Weak ? window.PartyStatus() :
                     window.Weak ? L10n.Text("等待衰弱消失，暂停主动开怪","Waiting for Weakness to end · no new pulls") :
                     L10n.Text("重生后检查血量、保命道具和附近威胁","Checking HP, supplies and threats after revival");
             }
         }
-        string stage=!pending?"ready":defending?"defend":opening?"chest":window.Weak?"weakness":"recover";
+        string stage=!pending?"ready":defending?"defend":travel?"party-travel":opening?"chest":window.Weak?"weakness":"recover";
         if (_recoveryTraceAfter<=now || stage!=_lastRecoveryStage)
         {
             _recoveryTraceAfter=now+10000;
             _lastRecoveryStage=stage;
             RecordReplayEvent("revival-recovery",new { area=DungeonId,floor=Floor,elapsed,stage,debuff,
                 hp=pc.CurrentHp,maxHp=pc.MaxHp,nearby=policy.Threat.NearbyCount,defending,danger,busy,
-                raising=dd->Items[14].IsActive,stock=dd->Items[14].Count,waiting=pending,
+                raising=dd->Items[14].IsActive,stock=dd->Items[14].Count,waiting=pending && !travel,
+                party=window.InParty,remaining=window.Seconds,travel,passage=_ctx.Duty.PassageOpen,
                 chest=opening?_siteSearch.HeadToken.Key:null });
         }
-        return pending && !defending;
+        // Let the existing return-device owner, chest/room allocation,
+        // navigation and party passage confirmations execute in that order.
+        return pending && !defending && !travel;
     }
 
 	internal unsafe void PrepareNormalDecision(InstanceContentDeepDungeon* dd)
@@ -1069,7 +1082,11 @@ internal sealed partial class FloorExplorationController : IDisposable
 		SyncLiveRunOptions(dd);
         if (_ctx?.FarmingPlan?.TeamMember != true)
         {
-            if (ShouldRunGeneralTick()) TryUseGeneralAutoPomander(dd);
+            if (_ctx?.PartyRecovery==true && !CombatTargetingHelpers.CombatActive())
+            {
+                if (CurrentInteractionAttempt==null && ShouldRunGeneralTick()) TryUseImmediateIntuition(dd);
+            }
+            else if (ShouldRunGeneralTick()) TryUseGeneralAutoPomander(dd);
             else if (!Service.Condition[ConditionFlag.InCombat] && CurrentInteractionAttempt == null) TryUseImmediateIntuition(dd);
 		}
 		_normalActivity = new FloorActivity(_ctx?.Duty.PassageOpen ?? false, Service.Condition[ConditionFlag.InCombat]);
@@ -1603,7 +1620,7 @@ internal sealed partial class FloorExplorationController : IDisposable
         {
             if (TryUsePomander(13,dd,"entry intuition")) return;
         }
-		if (_ctx.FarmingPlan?.TeamMember != true && !(Items.Smart && _ctx.FarmingPlan?.Mode == FarmingMode.DeepProgression) && EntryIncenseWindowOpen() && !_ctx.Duty.PassageOpen && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0))
+		if (!_ctx.PartyRecovery && _ctx.FarmingPlan?.TeamMember != true && !(Items.Smart && _ctx.FarmingPlan?.Mode == FarmingMode.DeepProgression) && EntryIncenseWindowOpen() && !_ctx.Duty.PassageOpen && !Survey.NaturalPoisonfruitAttempted && !Survey.NaturalMazerootAttemptedOrAdopted && DeepDungeonFloorItemUsePolicy.CanUsePtIncense(dd->DeepDungeonBanId) && (GetStoneCountAvailableForFloorUse(1) > 0 || GetStoneCountAvailableForFloorUse(2) > 0))
 		{
 			if (ItemUse.Pending != null || !CanAttemptPomanderUse())
 			{
@@ -1617,7 +1634,8 @@ internal sealed partial class FloorExplorationController : IDisposable
 		}
 		if (_ctx.FarmingPlan?.TeamMember != true)
 		{
-            if (!Items.TrySmartNormal(dd,Survey,emergencyOnly:false))
+            if (_ctx.PartyRecovery) TryUseImmediateIntuition(dd);
+            else if (!Items.TrySmartNormal(dd,Survey,emergencyOnly:false))
             {
                 TryUseImmediateIntuition(dd);
                 TryUseFloorInitPomander(dd);
@@ -2691,7 +2709,10 @@ internal sealed partial class FloorExplorationController : IDisposable
 			WaitingForParty: _coordPipeline?.PassageOperation?.WaitingForParty == true,
 			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true,
             WaitingForRecovery: Boss?.Reentry.WaitingForWeakness==true ||
-                _ctx.Revival.Applies(DungeonId,Floor) && _ctx.Revival.Weak && _ctx.Revival.PauseOutput && activeChest==null);
+                Kind==FloorRuntimeKind.Boss && _ctx.PartyBoss.Holding && _ctx.PartyBoss.ObservedWeak &&
+                _ctx.PartyBoss.Applies(DungeonId,Floor) ||
+                _ctx.Revival.Applies(DungeonId,Floor) && _ctx.Revival.Weak && _ctx.Revival.PauseOutput && activeChest==null &&
+                (!_ctx.Revival.Traveling || (head==null && _coordPipeline?.HasObjectiveOperation!=true && !_ctx.Rescue.Active)));
 	}
 
 	internal FloorWorkDebugSnapshot GetDebugSnapshot()
@@ -2931,7 +2952,7 @@ internal sealed partial class FloorExplorationController : IDisposable
 		{
 			return true;
 		}
-		if (Items.Smart || _ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery ||
+		if (_ctx?.PartyRecovery==true || Items.Smart || _ctx?.FarmingPlan?.Mode == FarmingMode.HoardDiscovery ||
             _ctx?.Duty.PassageOpen == true || DeepDungeonHelper.IsPassageOpen(dd))
 		{
 			return false;

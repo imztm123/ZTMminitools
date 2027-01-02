@@ -84,7 +84,7 @@ internal sealed class ManualIntervention
 
 internal sealed class RescueWatch
 {
-    private long? _progress;
+    private long? _progress, _weakWait;
     private int _floor,_fewest,_charge;
     private uint _rooms;
     private ulong _device,_enemy;
@@ -97,7 +97,7 @@ internal sealed class RescueWatch
     {
         _floor=_charge=0; _fewest=int.MaxValue; _rooms=0;
         _device=_enemy=0; _nearest=float.PositiveInfinity; _health=0;
-        _progress=null; _sent=false;
+        _progress=_weakWait=null; _sent=false;
     }
 
     internal void Approach(long now,ulong device,float distance)
@@ -118,13 +118,18 @@ internal sealed class RescueWatch
 
     // Never reset the clock for issuing another command, changing operators,
     // another sample from the same room, or selecting an unchanged monster.
-    internal bool Due(long now,int floor,int down,int charge,int room,ulong target,uint hp)
+    internal bool Due(long now,int floor,int down,int charge,int room,ulong target,uint hp,bool waitingForRecovery=false)
     {
         if (down<=0 || floor<=0) { Reset(); return false; }
         if (_floor!=floor || !_progress.HasValue || now<_progress)
         {
             Reset(); _floor=floor; _progress=now;
         }
+        // Exclude only the interval actually spent waiting. A role change
+        // must not erase any earlier stall time or delay a real timeout.
+        if (_weakWait is long since && now>=since)
+            _progress+=now-Math.Max(_progress.Value,since);
+        _weakWait=waitingForRecovery ? now : null;
         uint bit=room is >=0 and <25 ? 1u<<room : 0;
         if (down<_fewest || charge>_charge || (_rooms&bit)==0 && bit!=0) _progress=now;
         _rooms|=bit;
@@ -136,6 +141,6 @@ internal sealed class RescueWatch
             _health=target==_enemy ? Math.Min(_health,hp) : hp;
             _enemy=target;
         }
-        return now-_progress.Value>=LimitMs;
+        return !waitingForRecovery && now-_progress.Value>=LimitMs;
     }
 }

@@ -1,6 +1,12 @@
 # 深宮引路人 DDH 台服版
 
-**台服 1.0.5.6 · Dalamud API 13 · .NET 9**
+**台服 1.0.5.7 · Dalamud API 13 · .NET 9**
+
+## 1.0.5.7 更新
+
+- 四宮固定隊練級、登頂、快速登頂、挖寶及定向挖寶均支援在衰弱期間繼續探索。復活後先恢復血量並檢查周圍威脅，再按原有分工開箱、探房及集合轉層。下一層仍有衰弱時會繼續保護。
+- 衰弱成員不主動引怪，遭到攻擊時仍會還擊並避開危險。沒有安全目標時可原地等待，恢復後重新計時。保留隊伍集合、再生裝置及復活確認規則。
+- 首領戰前會確認隊伍的衰弱狀態。若已進入戰鬥，會優先處理戰鬥及機制。介面顯示衰弱保護及剩餘時間。單人復活策略維持不變。
 
 ## 1.0.5.6 更新
 
@@ -141,7 +147,7 @@ https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-T
 
 國服、國際服及台服共用同一個外掛識別名稱。每個啟動器設定檔只啟用對應的安裝源。若先前透過開發者模式載入測試版，請先停用該副本，保留設定檔。
 
-[下載台服安裝包](DeepDungeonHelper-v1.0.5.6-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
+[下載台服安裝包](DeepDungeonHelper-v1.0.5.7-tw.zip) · [共用原始碼](../DeepDungeonHelper/src) · [GPLv3 授權](../DeepDungeonHelper/LICENSE)
 
 ## 使用
 
