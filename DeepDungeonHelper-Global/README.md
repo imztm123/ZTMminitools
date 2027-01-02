@@ -1,8 +1,14 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.6.3 · Dalamud API 15 · English game client**
+**Global build 1.0.6.4 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.6.4
+
+- In all four Deep Dungeons, solo and party Hoard runs now check nearby, reachable positions with clear sight at the current height before trying to open a revealed coffer. Targeted runs use this only during the collection stage.
+- With flexible dynamic offset enabled, the designated looter first looks for a shot at the current height. A ranged job may briefly move up from a safe firing position to engage one isolated blocker. Nearby mimics, high-risk enemies and unsafe groups veto the attempt. Only the leader initiates this in a party.
+- If access is unsafe, DDH can do other work on the same floor and revisit the coffer at most once. It checks the area again on arrival. Skipped coffers do not count as loot. Exported logs include the chosen stand, stop reason and revisit decision.
 
 ## Changes in 1.0.6.3
 
@@ -213,7 +219,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.6.3-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.6.4-global.zip).
 
 ## Install
 

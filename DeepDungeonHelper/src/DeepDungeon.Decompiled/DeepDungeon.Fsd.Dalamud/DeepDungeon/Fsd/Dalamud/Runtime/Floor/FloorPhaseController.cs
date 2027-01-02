@@ -497,8 +497,16 @@ public sealed class FloorPhaseController
         TwTrace.Drain(_runRecorder);
 	}
 
-	public unsafe void Update(IFramework _)
-	{
+    public void Update(IFramework framework)
+    {
+        var source=_floorRuntime;
+        source?.BeginHoardFrame();
+        try { UpdateFloor(framework); }
+        finally { source?.EndHoardFrame(); }
+    }
+
+    private unsafe void UpdateFloor(IFramework _)
+    {
 		_floorRuntime?.ItemUse.BeginUpdate();
 		if (_ctx == null || _terminalRooms == null)
 		{
@@ -814,6 +822,19 @@ public sealed class FloorPhaseController
                 }
                 ctx.CombatAssist.Suspend();
                 status=ctx.StatusLine;
+                return false;
+            }
+            if (floorRuntime is { IsolatingHoardMob:true } && !CombatTargetingHelpers.CombatActive())
+            {
+                // A passage becoming available never authorizes a second target.
+                if (floorRuntime.ActiveHoardBlocker && !ctx.Manual.Active && !ctx.Revival.Active &&
+                    !ctx.Duty.IsTransitioning && !ctx.StatusIsError && !floorRuntime.IsRescueUnsafe)
+                {
+                    ctx.CombatAssist.Tick(ctx,false,false,out status,floor:floorRuntime);
+                    return true;
+                }
+                ctx.CombatAssist.Suspend();
+                status="hoard-stand-check";
                 return false;
             }
             bool helpClear = ctx.ProtectHoardRoute && CanHelpTreasureClear(farmingPlan, ctx.Duty.PassageOpen, ctx.Duty.IsBossFloor)

@@ -32,6 +32,7 @@ internal sealed class RealNativeBoundary : INativeBoundary
 	private readonly Action? _endTemporaryZeroOffset;
 
 	private readonly Func<AttackTargetVerb, NavOutcome> _attack;
+    public IHoardField HoardField { get; init; }
     private readonly Func<Vector3,Vector3,ulong,EnemyChaseTarget?> _hoardBlocker;
     public EnemyChaseTarget? HoardBlocker(Vector3 player, Vector3 chest, ulong previous) =>
         _hoardBlocker(player, chest, previous);

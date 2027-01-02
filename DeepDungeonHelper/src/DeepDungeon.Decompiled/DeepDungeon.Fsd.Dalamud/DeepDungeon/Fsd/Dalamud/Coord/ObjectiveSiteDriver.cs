@@ -159,6 +159,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
         return best;
     }
 
+    internal Func<HoardChestRetryEntry,FloorObjectEvidenceSnapshot,Vector3,HoardOpportunity> ProbeDeferred;
 	private readonly HoardAbandonPolicy _hoardAbandonPolicy = new HoardAbandonPolicy();
 
 	private bool _hoardAbandonMode;
@@ -876,7 +877,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				return false;
 			});
 		}
-		if (exactHoardPosition.HasValue && !fk.HoardAcquired && !fk.HoardChestRetry.HasResolvedOrExhausted && floorWorkPolicy.SearchHoard && !BandedNear(exactHoardPosition.Value))
+		if (exactHoardPosition.HasValue && !fk.HoardAcquired && !fk.HoardChestRetry.HasResolvedOrExhausted &&
+            !fk.HoardChestRetry.ShouldSuppressSite(exactHoardPosition.Value) &&
+            floorWorkPolicy.SearchHoard && !BandedNear(exactHoardPosition.Value))
 		{
 			list2.Add(new ObjectiveSite(-2, ObjectiveSiteKind.Hoard, num ?? (-1), exactHoardPosition.Value, 1f, 3f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, $"hoard:{exactHoardPosition.Value.X:0.###}:{exactHoardPosition.Value.Y:0.###}:{exactHoardPosition.Value.Z:0.###}", 0uL));
 		}
@@ -1214,7 +1217,27 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		bool hoardWorkAbandoned = fk.HoardDisposition == HoardWorkDisposition.AbandonedUnreachable;
 		HoardChestRetryEntry? abandonTarget = null;
 		Vector3? effectiveHoardTarget = ResolveEffectiveHoardTarget(exactHoardPosition, fk.ObservedBandedPositions);
-		bool targetExhaustedWithoutOtherChests = effectiveHoardTarget.HasValue
+        bool reserved=false;
+        if (!fk.HoardAcquired && !hoardWorkAbandoned && fk.HoardChestRetry.ParkedChest is { } parked)
+        {
+            // Never race the passage decision, a pending interaction, or a
+            // teammate's loot receipt. A closed gate can still do quota work.
+            reserved=true;
+            flag9=false;
+            bool idle=num16==0 && list13.Count==0 && !CommitProtected && _hoardAbandonNoActiveChestOperation;
+            bool ready=_hoardAbandonMode && _hoardAbandonNormalMonsterFloor &&
+                _hoardAbandonPlayerAlive && !inCombat && !_hoardAbandonInCombat &&
+                !_hoardAbandonTransitioning && _hoardAbandonEvidenceValid && evidence.Available;
+            var opportunity=idle && ready && ProbeDeferred!=null ? ProbeDeferred(parked,evidence,playerPos) : default;
+            if (parked.Recheck(DateTime.UtcNow,idle,ready,opportunity))
+            {
+                _record?.Invoke("hoard-recheck",new { floor=fk.Floor, chest=parked.EntityId,
+                    returned=parked.Returned, reason=parked.LastFailureReason,opportunity });
+                _routeDirty=true;
+                _hoardAbandonPolicy.Reset();
+            }
+        }
+		bool targetExhaustedWithoutOtherChests = !reserved && effectiveHoardTarget.HasValue
 			&& (fk.HoardChestRetry.IsExhaustedTargetWithNoOtherTryableChests(effectiveHoardTarget.Value, out abandonTarget)
 				|| (num16 == 0 && !fk.HoardAcquired && !fk.HasPendingHoardChest && _failedWorkKeys.Count > 0));
 		bool hoardDiscoveryConfirmed = effectiveHoardTarget.HasValue
@@ -2047,7 +2070,14 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				bool navigationFailure = failure == FailureKind.Unreachable || exhaustion != null || !TryFindBandedChest(evidence, site.Position, out var _);
 				HoardInterruptionFlags flags = interruptionFlags;
 				bool interrupted = flags != HoardInterruptionFlags.None;
-				entry.RecordFailure(navigationFailure, interrupted, failure?.ToString() ?? "unknown", utcNow, flags);
+				if (entry.Parked)
+                {
+                    _attempts.Remove(token.Key);
+                    _hoardAbandonPolicy.Reset();
+                }
+                else if (entry.Returned && navigationFailure && !interrupted && (chest?.NativeDispatchCount??0)==0)
+                    entry.MarkExhausted("return-route-failed",utcNow);
+                else entry.RecordFailure(navigationFailure, interrupted, failure?.ToString() ?? "unknown", utcNow, flags);
 			}
 			else
 			{
@@ -2068,6 +2098,9 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 		if (outcome == SiteWorkOutcome.Completed)
 		{
+            if (site.Kind!=ObjectiveSiteKind.Passage && site.Kind!=ObjectiveSiteKind.PassageSearch &&
+                !(site.Kind==ObjectiveSiteKind.ConfirmedChest && site.Chest==FloorChestKind.Banded))
+                floorKnowledge.HoardChestRetry.ParkedChest?.OtherWorkCompleted();
 			RoomIntelPurpose purpose;
 			int room;
 			ulong entity;

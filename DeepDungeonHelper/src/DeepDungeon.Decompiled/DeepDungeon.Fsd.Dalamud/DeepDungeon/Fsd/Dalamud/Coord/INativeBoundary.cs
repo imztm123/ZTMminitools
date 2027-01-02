@@ -73,6 +73,8 @@ internal interface INativeBoundary
 
 	EnemyChaseTarget? ChaseTarget(Vector3 playerPos, bool allowNewTargets);
 
+    IHoardField HoardField => null;
+
     // Never fall back to a floor-wide chase for a revealed hoard.
     EnemyChaseTarget? HoardBlocker(Vector3 player, Vector3 chest, ulong previous) => null;
 

@@ -30,6 +30,9 @@ internal enum HoardInterruptionFlags
 	MaskedDt = 16
 }
 
+internal readonly record struct HoardOpportunity(bool Direct=false,bool Clear=false,int Blockers=0,
+    bool Isolated=false,bool Distant=false);
+
 internal sealed class HoardChestRetryEntry
 {
 	internal const uint BandedChestBaseId = 2007543u;
@@ -38,6 +41,62 @@ internal sealed class HoardChestRetryEntry
 
 	private const int MaxObservationRetries = 3;
 
+    // A blocked reveal is parked once, not retried every route rebuild.
+    // Keep the original floor entry, active-time budget and loot attribution.
+    private DateTime _parked,_betterSince,_idleSince;
+    private int _blockers;
+    private bool _otherWork;
+    internal bool Parked => _parked!=default && IsRetryPending;
+    internal bool Returned { get; private set; }
+
+    internal bool Park(DateTime now,int blockers)
+    {
+        if (!IsPending || Parked || InteractionFailures!=0 || ActiveSeconds>=MaxActiveSeconds) return false;
+        if (Returned || ObservationFailures>=MaxObservationRetries)
+        {
+            MarkExhausted("bounded-return-failed",now);
+            return false;
+        }
+        ++ObservationFailures;
+        _blockers=blockers;
+        _parked=now;
+        _idleSince=_betterSince=default;
+        _otherWork=false;
+        State=HoardChestLifecycleState.RetryPending;
+        NextRetryAtUtc=now.AddSeconds(5);
+        LastFailureReason="waiting-for-clearance";
+        return true;
+    }
+
+    internal void OtherWorkCompleted() { if(Parked) _otherWork=true; }
+
+    internal bool Recheck(DateTime now,bool idle,bool allowed,HoardOpportunity opportunity)
+    {
+        if(!Parked) return false;
+        if(now<_parked || (now-_parked).TotalSeconds>=150)
+        {
+            MarkExhausted("clearance-window-expired",now);
+            return true;
+        }
+        if (!allowed || !idle) { _betterSince=_idleSince=default; return false; }
+        if (_idleSince==default) _idleSince=now;
+        bool better=opportunity.Direct || opportunity.Clear ||
+            (opportunity.Blockers>0 && opportunity.Blockers<_blockers && opportunity.Isolated) ||
+            (opportunity.Distant && _otherWork);
+        if (!better) _betterSince=default;
+        else if (_betterSince==default) _betterSince=now;
+        if (better && now>=NextRetryAtUtc && (now-_betterSince).TotalMilliseconds>=600)
+        {
+            Returned=true;
+            _parked=NextRetryAtUtc=default;
+            State=HoardChestLifecycleState.RevealedUnopened;
+            LastFailureReason="clearance-recheck";
+            return true;
+        }
+        if ((now-_idleSince).TotalSeconds<8) return false;
+        MarkExhausted("no-clearance-change",now);
+        return true;
+    }
 	private const double MaxActiveSeconds = 45.0;
 
 	private readonly byte _floor;
@@ -107,6 +166,9 @@ internal sealed class HoardChestRetryEntry
 
 	internal bool Observe(FloorChestEvidence chest, DateTime now, int hoardCount)
 	{
+        // A neighbouring actor cannot inherit a delayed return or its reward.
+        if ((Parked || Returned) && (EntityId!=0 && EntityId!=chest.Object.EntityId ||
+            Vector3.DistanceSquared(Position,chest.Object.Position)>.25f)) return false;
 		EntityId = chest.Object.EntityId;
 		Position = chest.Object.Position;
 		LastHoardCount = hoardCount;
@@ -138,7 +200,7 @@ internal sealed class HoardChestRetryEntry
 
 	internal void BeginAttemptIfReady(DateTime now)
 	{
-		if (State == HoardChestLifecycleState.RetryPending && now >= NextRetryAtUtc)
+		if (!Parked && State == HoardChestLifecycleState.RetryPending && now >= NextRetryAtUtc)
 		{
 			State = HoardChestLifecycleState.RevealedUnopened;
 			NextRetryAtUtc = DateTime.MinValue;
@@ -179,7 +241,7 @@ internal sealed class HoardChestRetryEntry
 
 	internal void RecordFailure(bool navigationFailure, bool interrupted, string reason, DateTime now, HoardInterruptionFlags interruptionFlags = HoardInterruptionFlags.None)
 	{
-		if (State == HoardChestLifecycleState.ConfirmedCompleted || State == HoardChestLifecycleState.ExternallyCompleted || State == HoardChestLifecycleState.ExhaustedUnconfirmed || State == HoardChestLifecycleState.Cancelled)
+		if (Parked || State == HoardChestLifecycleState.ConfirmedCompleted || State == HoardChestLifecycleState.ExternallyCompleted || State == HoardChestLifecycleState.ExhaustedUnconfirmed || State == HoardChestLifecycleState.Cancelled)
 		{
 			return;
 		}
@@ -343,6 +405,15 @@ internal sealed class HoardChestRetryTracker
 			return false;
 		}
 	}
+
+    internal HoardChestRetryEntry ParkedChest
+    {
+        get
+        {
+            foreach(var entry in _entries) if(entry.Parked) return entry;
+            return null;
+        }
+    }
 
 	internal bool HasBlockingPending
 	{
@@ -565,6 +636,6 @@ internal sealed class HoardChestRetryTracker
 		{
 			return false;
 		}
-		return hoardChestRetryEntry.IsResolvedOrExhausted || hoardChestRetryEntry.IsHistoricalCancelled;
+		return hoardChestRetryEntry.Parked || hoardChestRetryEntry.IsResolvedOrExhausted || hoardChestRetryEntry.IsHistoricalCancelled;
 	}
 }

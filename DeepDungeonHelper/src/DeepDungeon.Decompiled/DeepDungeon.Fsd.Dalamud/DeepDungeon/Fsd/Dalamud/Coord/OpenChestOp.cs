@@ -66,7 +66,16 @@ internal sealed class OpenChestOp : FloorOperation
 	private bool _clearingBlockingHostile;
     private ulong _hoardBlockerId;
     private int _hoardStandAttempts;
-    private Vector3? _lastHoardStand;
+    private HoardPull _isolatedPull;
+    private ulong _pullChest;
+    private int _pullStarts, _blockedCount;
+    private bool _attackAnnounced;
+    private HoardStep? _lastStep;
+    internal bool HoldsHoardLift => _isolatedPull?.Raised==true;
+    internal bool Isolating => _isolatedPull!=null;
+    internal void RevokeHoardPull() => _isolatedPull?.Dispose();
+
+    private Vector3? _lastHoardStand, _firstHoardStand;
 
     private bool IsRevealedHoard => _waypoint.Kind == FloorChestKind.Banded &&
         (_hoardChest != null || _hoardMode?.Invoke() == true) && _hoardTarget?.Invoke() == true;
@@ -176,7 +185,7 @@ internal sealed class OpenChestOp : FloorOperation
 
 	internal ChestSprintStage SprintStage(DateTime now)
 	{
-		if (_temporaryZeroOffsetRequested || _chestRaiseLeaseRequested)
+        if (_temporaryZeroOffsetRequested || _chestRaiseLeaseRequested || HoldsHoardLift)
 			return ChestSprintStage.Adjusting;
 		if (_attempt.NeedsGoldRetry || _attempt.AwaitingReopen || _attempt.SilverReliefIssued ||
 			(_attempt.EntityId != 0 && (_attempt.NeedsCapacityRetry || _attempt.PendingGoldOvercapSlotIndex.HasValue)))
@@ -315,7 +324,7 @@ internal sealed class OpenChestOp : FloorOperation
 		_lastFallbackStateKey = string.Empty;
 		_lastObservedChestPosition = null;
         _hoardStandAttempts = 0;
-        _lastHoardStand = null;
+        _lastHoardStand = _firstHoardStand = null;
         _hoardBlockerId = 0;
         _clearingBlockingHostile = false;
 		_clearingBlockingHostileStartedAtUtc = default(DateTime);
@@ -625,6 +634,7 @@ internal sealed class OpenChestOp : FloorOperation
 
 	private void EndTemporaryZeroOffset()
 	{
+        EndIsolatedPull();
 		if (!_temporaryZeroOffsetRequested)
 		{
 			return;
@@ -699,6 +709,7 @@ internal sealed class OpenChestOp : FloorOperation
 
 	internal override void OnNavFailed(DateTime now)
 	{
+        if (_isolatedPull!=null) { _isolatedPull.Dispose(); return; }
 		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify || _recoveryPhase == RecoveryPhase.DirectInteract)
 		{
 			return;
@@ -892,7 +903,9 @@ internal sealed class OpenChestOp : FloorOperation
 			&& Vector3.DistanceSquared(facts.PlayerPosition, _waypoint.Position) <= 18f * 18f
 			&& EvaluateChestOffsetGate(facts.PlayerPosition, _waypoint.Position) == ChestOffsetRaiseGateResult.OnlyExcludedHostiles)
 		{
-			return ExhaustRecovery("chest-only-excluded-hostiles", facts.PlayerPosition, now);
+            if (IsRevealedHoard && native.HoardField!=null && _hoardChest!=null && _attempt.NativeDispatchCount==0)
+                return ParkBlocked("excluded-hostiles",facts.PlayerPosition,now);
+            return ExhaustRecovery("chest-only-excluded-hostiles", facts.PlayerPosition, now);
 		}
 		if (ChestProgressExpired(facts.PlayerPosition, now))
 		{
@@ -976,6 +989,8 @@ internal sealed class OpenChestOp : FloorOperation
 		Vector3 target = chestPositionObservation.Available ? chestPositionObservation.Position : (_lastObservedChestPosition ?? _waypoint.Position);
 		ChestOffsetRaiseGateResult? verifyGate = _recoveryPhase == RecoveryPhase.PostFallbackVerify && !_temporaryZeroOffsetRequested
 			? EvaluateChestOffsetGate(facts.PlayerPosition, target) : null;
+        if (_isolatedPull!=null)
+            return RunIsolatedPull(in facts,native,chestPositionObservation,verifyGate,now);
 		if (_recoveryPhase == RecoveryPhase.PostFallbackVerify &&
 			(_combatDuringVerify || (_clearingBlockingHostile && verifyGate == ChestOffsetRaiseGateResult.Allowed)))
 		{
@@ -1336,10 +1351,12 @@ internal sealed class OpenChestOp : FloorOperation
 		if (!_temporaryZeroOffsetRequested && !_clearingBlockingHostile && inRange &&
             observation is { HasYOffset: true, WaitingForReply: false, OffsetSight: CombatSight.Blocked } &&
             gate is ChestOffsetRaiseGateResult.BlockedByHostile or ChestOffsetRaiseGateResult.Allowed &&
-            IsRevealedHoard && _hoardStandAttempts < 2)
+            IsRevealedHoard && _hoardStandAttempts < 3)
         {
-            if (native.TryHoardStand(facts.PlayerPosition,chestPosition,observation.Range.Radius,_lastHoardStand,out var point))
+            if (native.TryHoardStand(facts.PlayerPosition,chestPosition,observation.Range.Radius,_lastHoardStand,out var point) &&
+                (!_firstHoardStand.HasValue || HoardAccess.Distance2(point,_firstHoardStand.Value)>.36f*.36f))
             {
+                _firstHoardStand ??= point;
                 _hoardStandAttempts++;
                 _lastHoardStand = point;
                 _postVerifyMicroStepNav = new NavigateOp(point, OpPriority, 1, 0.1f);
@@ -1348,7 +1365,7 @@ internal sealed class OpenChestOp : FloorOperation
                 RecordFallbackState("hoard-offset-stand-" + _hoardStandAttempts,facts.PlayerPosition,chestPosition);
                 return OpStatus.Running;
             }
-            _hoardStandAttempts = 2;
+            _hoardStandAttempts = 3;
         }
         if (!_temporaryZeroOffsetRequested && !_postFallbackTemporaryZeroAttempted
 			&& TryBeginTemporaryZeroOffset(native, facts.InCombat, facts.PlayerDead, knownGate: gate))
@@ -1371,6 +1388,30 @@ internal sealed class OpenChestOp : FloorOperation
 		double elapsed = (now - _postFallbackVerifyStartedAtUtc).TotalSeconds;
 		if (sightBlocked && !_temporaryZeroOffsetRequested && gate != ChestOffsetRaiseGateResult.Allowed)
 		{
+            if (gate==ChestOffsetRaiseGateResult.BlockedByHostile && IsRevealedHoard &&
+                native.HoardField is { } field && _hoardChest!=null)
+            {
+                if (_attempt.NativeDispatchCount!=0 || observation.WaitingForReply)
+                    return ExhaustRecovery("hoard-await-receipt",facts.PlayerPosition,now);
+                if (!inRange || !observation.HasYOffset || observation.NormalSight!=CombatSight.Clear ||
+                    observation.OffsetSight!=CombatSight.Blocked || observation.GameObjectId==0 ||
+                    Vector3.DistanceSquared(_waypoint.Position,chestPosition)>.25f ||
+                    !MatchesRevealedChest(facts.Evidence,observation) ||
+                    _pullStarts>=2 || !field.Observe(facts.PlayerPosition,chestPosition,0))
+                    return ParkBlocked("no-safe-start",facts.PlayerPosition,now);
+                _blockedCount=0;
+                foreach(var enemy in field.Enemies) if(enemy.Blocks) ++_blockedCount;
+                if (HoardAccess.Plan(field,facts.PlayerPosition,chestPosition) is not { } plan)
+                    return ParkBlocked("no-isolated-stand",facts.PlayerPosition,now);
+                _pullChest=observation.GameObjectId;
+                _isolatedPull=new HoardPull(field,chestPosition,plan,now);
+                _clearingBlockingHostile=true;
+                ++_pullStarts;
+                _record?.Invoke("hoard-clear-plan",new { chestId=_pullChest, targetId=plan.Target,
+                    blockers=_blockedCount, lift=plan.Lift, height=plan.Height,
+                    x=plan.Point.X,y=plan.Point.Y,z=plan.Point.Z,attempt=_pullStarts });
+                return RunIsolatedPull(in facts,native,observation,gate,now);
+            }
 			if (gate == ChestOffsetRaiseGateResult.BlockedByHostile && TryClearHostileBlockingChestRaise(in facts, native, chestPosition, now))
 			{
 				return OpStatus.Running;
@@ -1401,6 +1442,98 @@ internal sealed class OpenChestOp : FloorOperation
 		RecordFallbackState("post-fallback-wait", facts.PlayerPosition, chestPosition);
 		return OpStatus.Running;
 	}
+
+    private void EndIsolatedPull()
+    {
+        var job=_isolatedPull;
+        if (job==null) return;
+        _isolatedPull=null;
+        _lastStep=null;
+        _clearingBlockingHostile=false;
+        _attackAnnounced=false;
+        job.Dispose();
+    }
+
+    private OpStatus ParkBlocked(string reason,Vector3 player,DateTime now)
+    {
+        EndTemporaryZeroOffset();
+        Claim=MoveClaim.None;
+        Failure=FailureKind.Unreachable;
+        _recoveryPhase=RecoveryPhase.Exhausted;
+        bool parked=_hoardChest!=null && _attempt.NativeDispatchCount==0 && _hoardChest.Park(now,_blockedCount);
+        RecordFallbackState(parked?"hoard-deferred":"hoard-final-stop",player,_waypoint.Position);
+        _record?.Invoke("hoard-clear-stop",new {chestId=_hoardChest?.EntityId,reason,parked,
+            blockers=_blockedCount,dispatches=_attempt.NativeDispatchCount,returnPass=_hoardChest?.Returned});
+        return OpStatus.Failed;
+    }
+
+    // Observation uses the 64-bit object id; the floor tracker stores the entity id.
+    // Resolve both through one snapshot, never by truncation or proximity alone.
+    private bool MatchesRevealedChest(FloorObjectEvidenceSnapshot evidence,ChestPositionObservation observation)
+    {
+        if (_hoardChest==null || _hoardChest.EntityId==0 || evidence is not { Available:true }) return false;
+        foreach (var chest in evidence.Chests)
+        {
+            var obj=chest.Object;
+            if (obj.GameObjectId!=observation.GameObjectId || obj.EntityId!=_hoardChest.EntityId) continue;
+            return chest.Kind==FloorChestKind.Banded && obj.IsTargetable &&
+                Vector3.DistanceSquared(obj.Position,observation.Position)<=.25f;
+        }
+        return false;
+    }
+
+    private OpStatus RunIsolatedPull(in FloorFacts facts,INativeBoundary native,
+        ChestPositionObservation sight,ChestOffsetRaiseGateResult? gate,DateTime now)
+    {
+        var job=_isolatedPull!;
+        try
+        {
+            if (!sight.Available || sight.WaitingForReply || !IsRevealedHoard || sight.GameObjectId!=_pullChest ||
+                !MatchesRevealedChest(facts.Evidence,sight) ||
+                Vector3.DistanceSquared(sight.Position,_waypoint.Position)>.25f ||
+                gate is null or ChestOffsetRaiseGateResult.Disabled or ChestOffsetRaiseGateResult.OnlyExcludedHostiles)
+                return ParkBlocked("stale-chest-or-disabled",facts.PlayerPosition,now);
+            var step=job.Step(facts.PlayerPosition,now,gate==ChestOffsetRaiseGateResult.Allowed ||
+                !job.Raised && sight.InRange && IsDirectInteractionSightSafe(sight));
+            if (_lastStep!=step)
+            {
+                _lastStep=step;
+                _record?.Invoke("hoard-clear-step",new {chestId=_pullChest,target=job.Target,
+                    step=step.ToString(),reason=job.Reason,height=job.Requested,lift=job.Raised});
+            }
+            switch(step)
+            {
+                case HoardStep.Move:
+                    Claim=new MoveClaim(OpPriority,new GoToVerb(job.Destination,.2f),-1L);
+                    break;
+                case HoardStep.Fire:
+                    if (!_attackAnnounced)
+                    {
+                        _attackAnnounced=true;
+                        _record?.Invoke("hoard-clear-blocker",new {chestId=_pullChest,targetId=job.Target,
+                            facts.PassageOpen,distance=Vector3.Distance(sight.Position,job.TargetPosition)});
+                    }
+                    Claim=new MoveClaim(OpPriority,new AttackTargetVerb(job.Target,job.TargetPosition)
+                        { IsHoardBlocker=true },-1L);
+                    break;
+                case HoardStep.Return:
+                    EndIsolatedPull();
+                    if (!sight.InRange)
+                    {
+                        if (_recoveryReturns>=MaxRecoveryReturns)
+                            return ParkBlocked("return-limit",facts.PlayerPosition,now);
+                        ++_recoveryReturns;
+                        ResetForReturn(native,facts.PlayerPosition,sight.Position);
+                    }
+                    else _postFallbackVerifyStartedAtUtc=now;
+                    break;
+                case HoardStep.Defer:
+                    return ParkBlocked(job.Reason,facts.PlayerPosition,now);
+            }
+            return OpStatus.Running;
+        }
+        catch { EndIsolatedPull(); throw; }
+    }
 
 	private bool TryClearHostileBlockingChestRaise(in FloorFacts facts, INativeBoundary native, Vector3 chestPosition, DateTime now)
 	{

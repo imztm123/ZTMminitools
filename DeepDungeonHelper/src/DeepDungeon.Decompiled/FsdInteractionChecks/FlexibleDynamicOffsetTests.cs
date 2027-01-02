@@ -17,7 +17,7 @@ using Xunit;
 namespace FsdInteractionChecks;
 
 [Collection("FixedPartyOffsetBridge")]
-public sealed class FlexibleDynamicOffsetTests
+public sealed partial class FlexibleDynamicOffsetTests
 {
 	[Fact]
 	public void Flexible_dynamic_offset_defaults_off_and_settings_validate_cleanly()
@@ -489,6 +489,7 @@ public sealed class FlexibleDynamicOffsetTests
 
     private sealed class FakeBoundary : INativeBoundary
 	{
+        public IHoardField? HoardField { get; set; }
 		public ChestPositionObservation Obs;
 		public int BeginTempZeroCalls;
 		public int EndTempZeroCalls;

@@ -446,6 +446,7 @@ internal sealed partial class FloorExplorationController : IDisposable
 			ObjectEvidence.Dispose();
 			_floorNoProgressWatchdog.Reset();
 			_coordPipeline?.Reset();
+            _hoardField?.Release();
 			_navigation?.Cancel();
 			_navigation?.Dispose();
 			_siteDriver?.Dispose();
@@ -585,7 +586,10 @@ internal sealed partial class FloorExplorationController : IDisposable
 		IL_02e5:
 		if (_coordReal == null)
 		{
-			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, SelectHoardBlocker, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke(), pulls: Pulls);
+			_coordReal = new RealNativeBoundary(() => _navigation, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => _ctx?.ChestInteraction, () => _siteSearch, SelectClearingTarget, NavigateToAttack, SelectHoardBlocker, ResolveCoordChestOvercap, (EncounterPlanningSnapshot snapshot) => _ctx?.CombatAssist.SelectForNavigation(_ctx, snapshot), () => _ctx?.BeginTemporaryZeroOffset?.Invoke(), () => _ctx?.EndTemporaryZeroOffset?.Invoke(), pulls: Pulls)
+            {
+                HoardField = OwnsHoard(_ctx.FarmingPlan) ? _hoardField ??= new HoardField(this) : null
+            };
 		}
 		return;
 		IL_00c2:
@@ -623,6 +627,7 @@ internal sealed partial class FloorExplorationController : IDisposable
 		_siteDriver.SetNavigationMap(_navBitmap);
 		if (UsesSiteCoordination && _ctx != null)
 		{
+            _siteDriver.ProbeDeferred=ProbeDeferred;
 			_siteDriver.ConfigureWork(_ctx.DetailedMap, _ctx.Knowledge, () => FloorWorkPolicyBuilder.Build(_ctx.FarmingPlan, SnapshotRunOptions(), _ctx.Configuration.Farming.FinishSelectedHoardCoffers)
                 .WithIntuition(_ctx.FarmingPlan,_ctx.Configuration.SearchHoardWithIntuitionOnly,_ctx.Knowledge.Floor),
                 RecordReplayEvent, CanClearChestOvercap);
@@ -827,6 +832,11 @@ internal sealed partial class FloorExplorationController : IDisposable
                     {
                         _navigation.Cancel();
                         return NavOutcome.Pending;
+                    }
+                    if (goal.IsHoardBlocker && IsolatingHoardMob)
+                    {
+                        _navigation.Cancel();
+                        return NavOutcome.Arrived;
                     }
                     if (_coordRecoveryController == null)
                     {

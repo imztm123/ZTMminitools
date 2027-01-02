@@ -2,7 +2,7 @@
 
 一个面向《最终幻想 XIV》深层迷宫（死者宫殿、天之御柱、正统优雷卡、朝圣交错路）的 Dalamud 插件，提供探索规划、楼层地图、移动辅助、自动恢复药、通关退本与宝箱交互辅助等功能。游戏内使用 `/ddh` 打开面板。
 
-国服当前版本为 **1.0.6.2**。 [国服安装包](DeepDungeonHelper-v1.0.6.2.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
+国服当前版本为 **1.0.6.3**。 [国服安装包](DeepDungeonHelper-v1.0.6.3.zip) · [国服安装源](https://raw.githubusercontent.com/imztm123/ZTMminitools/main/pluginmaster.json) · [国际服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global)
 
 [台服版与独立安装源](https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW) · 各区服只启用对应安装源。
 
@@ -18,6 +18,12 @@
   - 优化通关退本时序与等待重试；
   - 修复宝箱区域不可达时的单次普通寻路兜底与区域缓存重置；
   - 修正界面配套插件名称与开源协议声明。
+
+## 1.0.6.3 更新
+
+- 四宫单人挖宝、组队挖宝及定向挖宝的采集阶段，发现埋藏宝藏后，会优先在当前高度寻找可达、视线畅通的开箱点。定向挖宝赶路阶段沿用原策略。
+- 开启「灵活动态偏移」后，如果地下无法开箱，优先寻找能在原高度攻击挡路怪的站位。确需上浮时，远程职业会先拉开距离，确认只有目标适合开怪，再临时调整高度。附近有拟态怪、危险怪或无法隔开其他敌人时放弃这次尝试。组队由队长处理。
+- 暂时无法安全取宝时，先做同层其他任务。条件改善，或完成其他任务后离开原房间较远时，最多再回访一次。再次到场重新检查，未确认取得的宝藏不计入收获。导出日志补充站位、停止原因和回访记录。
 
 ## 1.0.6.2 更新
 

@@ -237,27 +237,38 @@ internal sealed partial class NavigationSurface : INavSurface, IDisposable
 
 	internal NavBitmap? CurrentBitmap => _mapProvider();
 
-	// Bounded local search after region navigation failed. Both sight rays must
-    // clear at the current offset. Arrival is verified again before interacting.
+    private readonly List<Vector3> _standThreats=new(12);
+
     internal bool TryHoardStand(Vector3 player, Vector3 chest, float radius, Vector3? previous, out Vector3 stand)
     {
-        stand = default;
-        var map = _mapProvider();
-        if (map == null || !float.IsFinite(radius) || radius < 0.6f) return false;
-        var range = new NavigationRange(Math.Min(radius, 2f));
-        for (int i = 0; i < 24; ++i)
+        stand=default;
+        var map=_mapProvider();
+        var frame=SightEvidence?.Invoke();
+        if (map==null || !float.IsFinite(radius) || radius<.6f || NeedsSafetyPlan ||
+            frame is not { Available:true } || Service.GameObjects==null) return false;
+        _standThreats.Clear();
+        foreach(var obj in Service.GameObjects)
         {
-            float r = range.StandingRadius * (i < 12 ? 0.48f : 0.92f);
-            float angle = (i % 12 + (i < 12 ? 0f : 0.5f)) * (MathF.PI / 6f);
-            var seed = chest + new Vector3(MathF.Cos(angle)*r,0,MathF.Sin(angle)*r);
-            if (CombatPositionNavigation.BitmapGroundPoint(map,seed) is not { } candidate ||
-                !range.CanStandAt(candidate,chest) || range.DistanceSquared(candidate,player) < 0.09f ||
-                (previous is Vector3 last && range.DistanceSquared(candidate,last) < 0.36f) ||
-                !map.CanTraverse(player,candidate) || !CombatPositionNavigation.SampleSight(candidate,chest).Clear) continue;
-            stand = candidate;
-            return true;
+            if(obj is global::Dalamud.Game.ClientState.Objects.Types.IBattleNpc {SubKind:5,IsDead:false,CurrentHp:>0} enemy &&
+                HoardAccess.Distance2(enemy.Position,chest)<121) _standThreats.Add(enemy.Position);
         }
-        return false;
+        var range=new NavigationRange(Math.Min(radius,2f));
+        float best=float.PositiveInfinity;
+        for(int i=0;i<HoardAccess.ChestSeeds;++i)
+        {
+            var seed=HoardAccess.Seed(chest,range.StandingRadius,i);
+            if (CombatPositionNavigation.BitmapGroundPoint(map,seed) is not { } candidate ||
+                !range.CanStandAt(candidate,chest) || range.DistanceSquared(candidate,player)<.09f ||
+                previous is Vector3 last && range.DistanceSquared(candidate,last)<.36f ||
+                !map.CanTraverse(player,candidate) || !HoardAccess.TrapFree(frame,player,candidate) ||
+                !CombatPositionNavigation.SampleSight(candidate,chest).Clear) continue;
+            float score=HoardAccess.StandCost(player,candidate,chest,
+                CombatPositionNavigation.SampleSight(candidate,chest,.1f).Clear,_standThreats);
+            if (score>=best)continue;
+            best=score;
+            stand=candidate;
+        }
+        return float.IsFinite(best);
     }
 
     internal bool TryFindNearbyFallbackPoint(Vector3 playerPosition, Vector3 chestPosition, float minDistance, float maxDistance, out Vector3 point)
