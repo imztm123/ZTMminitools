@@ -26,6 +26,7 @@ internal sealed class ExpeditionMetrics
     private readonly HashSet<ulong> _seen = new(), _opened = new(), _alive = new(), _dead = new();
     private readonly HashSet<int> _segments = new(), _fatal = new();
     private readonly List<ClimbAttempt> _attempts = new();
+    internal int ConfirmedKills => _kills;
     private int _floor, _best, _first, _target, _mode, _max, _floors, _kills, _chests, _items, _potions, _traps;
     private uint _job;
     private long _start, _nextScan, _lastTrap;

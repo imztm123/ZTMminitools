@@ -189,4 +189,27 @@ public sealed class EntryHandoffTests
         Assert.Equal(EntranceContact.Interact,r.Next(25,430,2.5f,true,2,false));
     }
 
+
+    [Theory, InlineData(1u), InlineData(2u), InlineData(3u), InlineData(4u)]
+    public void Offscreen_reset_after_turn_does_not_restart_camera_budget(uint dungeon)
+    {
+        Assert.True(EntranceRoute.TryGet(dungeon,out var route));
+        var view=new NpcViewTarget();
+        const ulong actor=4302364366;
+        // TW HoH 09:57:38.933, 39.974, 41.007. Each camera lease has ended before the next tick.
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor,route.Npc,route.Zone,"reset",0,false,.0024f,true));
+        Assert.False(view.CameraActive(901));
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor,route.Npc,route.Zone,"reset",1041,true,179.998f,true));
+        Assert.False(view.CameraActive(1942));
+        Assert.Equal(EntranceContact.Interact,view.AlignForInteraction(actor,route.Npc,route.Zone,"reset",2074,true,0,false));
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor,route.Npc,route.Zone,"reset",3094,true,0,false));
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor+1,route.Npc,route.Zone,"reset",4150,true,0,false));
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor+1,route.Npc,route.Zone,"exchange",5250,true,0,false));
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor+1,route.Npc,route.Zone,"exchange",6350,false,0,false));
+        Assert.Equal(EntranceContact.Wait,view.AlignForInteraction(actor+1,route.Npc,route.Zone,"exchange",6410,true,0,true));
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor+1,route.Npc,route.Zone,"exchange",7560,true,170,false));
+        view.Clear();
+        Assert.Equal(EntranceContact.Align,view.AlignForInteraction(actor+1,route.Npc,route.Zone,"exchange",8600,true,0,false));
+    }
+
 }

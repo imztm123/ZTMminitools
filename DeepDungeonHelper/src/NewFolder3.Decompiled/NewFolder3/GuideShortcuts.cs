@@ -5,7 +5,7 @@ using DeepDungeon.Fsd.Dalamud;
 
 namespace NewFolder3;
 
-internal enum GuideShortcut { None, Height, Screenshot }
+internal enum GuideShortcut { None, Height, Screenshot, Manual }
 
 internal sealed partial class GuideShortcuts(Configuration config)
 {
@@ -17,8 +17,35 @@ internal sealed partial class GuideShortcuts(Configuration config)
         key is >= ImGuiKey.LeftArrow and <= ImGuiKey.Delete or >= ImGuiKey.Key0 and <= ImGuiKey.GraveAccent
             or >= ImGuiKey.Keypad0 and <= ImGuiKey.KeypadEqual;
 
-    internal bool Conflicting => Bindable((ImGuiKey)config.HeightKey) && config.HeightKey == config.ScreenshotKey &&
-        config.HeightModifiers == config.ScreenshotModifiers;
+    private (int Key,int Mods) Binding(GuideShortcut slot) => slot switch
+    {
+        GuideShortcut.Height => (config.HeightKey,config.HeightModifiers),
+        GuideShortcut.Screenshot => (config.ScreenshotKey,config.ScreenshotModifiers),
+        GuideShortcut.Manual => (config.ManualKey,config.ManualModifiers),
+        _ => default
+    };
+
+    private void Bind(GuideShortcut slot,int key,int mods)
+    {
+        if (slot==GuideShortcut.Height) (config.HeightKey,config.HeightModifiers)=(key,mods);
+        if (slot==GuideShortcut.Screenshot) (config.ScreenshotKey,config.ScreenshotModifiers)=(key,mods);
+        if (slot==GuideShortcut.Manual) (config.ManualKey,config.ManualModifiers)=(key,mods);
+    }
+
+    private GuideShortcut Match(ImGuiKey key,int mods)
+    {
+        if(!Bindable(key) || (uint)mods>7) return GuideShortcut.None;
+        if(Binding(GuideShortcut.Height)==((int)key,mods)) return GuideShortcut.Height;
+        if(Binding(GuideShortcut.Screenshot)==((int)key,mods)) return GuideShortcut.Screenshot;
+        return Binding(GuideShortcut.Manual)==((int)key,mods) ? GuideShortcut.Manual : GuideShortcut.None;
+    }
+
+    private bool Duplicate(GuideShortcut slot)
+    {
+        var (key,mods)=Binding(slot);
+        return Bindable((ImGuiKey)key) && Match((ImGuiKey)key,mods)!=slot;
+    }
+    internal bool Conflicting => Duplicate(GuideShortcut.Screenshot) || Duplicate(GuideShortcut.Manual);
 
     private static int Modifiers()
     {
@@ -37,13 +64,13 @@ internal sealed partial class GuideShortcuts(Configuration config)
 
     internal bool Assign(GuideShortcut slot, ImGuiKey key, int mods)
     {
-        if (slot == GuideShortcut.None || (uint)mods > 7 || key != ImGuiKey.None && !Bindable(key)) return false;
-        bool height = slot == GuideShortcut.Height;
-        if (key == ImGuiKey.None) mods = 0;
-        else if ((int)key == (height ? config.ScreenshotKey : config.HeightKey) &&
-            mods == (height ? config.ScreenshotModifiers : config.HeightModifiers)) return false;
-        if (height) (config.HeightKey,config.HeightModifiers) = ((int)key,mods);
-        else (config.ScreenshotKey,config.ScreenshotModifiers) = ((int)key,mods);
+        if(slot is not (GuideShortcut.Height or GuideShortcut.Screenshot or GuideShortcut.Manual) ||
+            (uint)mods>7 || key!=ImGuiKey.None && !Bindable(key))return false;
+        if (key==ImGuiKey.None) mods=0;
+        else if (slot!=GuideShortcut.Height && Binding(GuideShortcut.Height)==((int)key,mods) ||
+                 slot!=GuideShortcut.Screenshot && Binding(GuideShortcut.Screenshot)==((int)key,mods) ||
+                 slot!=GuideShortcut.Manual && Binding(GuideShortcut.Manual)==((int)key,mods)) return false;
+        Bind(slot,(int)key,mods);
         return true;
     }
 
@@ -59,14 +86,13 @@ internal sealed partial class GuideShortcuts(Configuration config)
     {
         int frame = ImGui.GetFrameCount();
         if (frame - _seen > 1) _capture = GuideShortcut.None;
-        bool height = slot == GuideShortcut.Height;
-        string label = _capture == slot ? L10n.Text("请按键…", "Press a key…") :
-            height ? KeyLabel((ImGuiKey)config.HeightKey, config.HeightModifiers)
-                : KeyLabel((ImGuiKey)config.ScreenshotKey, config.ScreenshotModifiers);
+        var binding=Binding(slot);
+        string label = _capture==slot ? L10n.Text("请按键…","Press a key…") :
+            KeyLabel((ImGuiKey)binding.Key,binding.Mods);
         float em = ImGui.GetFontSize();
         float width = Math.Max(em * 6, ImGui.CalcTextSize(label).X + em * 1.6f);
         if (ImGui.GetContentRegionAvail().X < width) ImGui.NewLine();
-        bool clicked = GuideTheme.Bevel(height ? "##heightBind" : "##shotBind", label, width, _capture == slot);
+        bool clicked = GuideTheme.Bevel(slot==GuideShortcut.Manual ? "##manualBind" : slot==GuideShortcut.Height ? "##heightBind" : "##shotBind", label, width, _capture == slot);
         bool clear = ImGui.IsItemClicked(ImGuiMouseButton.Right);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(L10n.Text("支持字母、数字、F1–F12 等，可搭配 Ctrl、Shift、Alt。Esc 取消，右键清除。也可点「选键」。",
@@ -109,11 +135,11 @@ internal sealed partial class GuideShortcuts(Configuration config)
         DrawPicker(slot,frame);
         if(_saveError==slot && Environment.TickCount64<_errorUntil)
             ImGui.TextWrapped(L10n.Text("保存快捷键失败，已恢复原设置。","Could not save the shortcut. Previous binding restored."));
-        if ((_conflict == slot && Environment.TickCount64 < _conflictUntil) || (!height && Conflicting))
+        if ((_conflict == slot && Environment.TickCount64 < _conflictUntil) || Duplicate(slot))
         {
             ImGui.PushStyleColor(ImGuiCol.Text, GuideTheme.Gold);
-            ImGui.TextWrapped(Conflicting
-                ? L10n.Text("快捷键重复，已优先保留快捷偏移。请重新绑定截图模式。", "Key conflict. Quick offset takes priority. Rebind screenshot mode.")
+            ImGui.TextWrapped(Duplicate(slot)
+                ? L10n.Text("快捷键重复，请为此功能选择其他按键。", "This shortcut conflicts with another action. Choose a different key.")
                 : L10n.Text("此组合键已被另一项占用，请换一个。", "This combination is already in use. Choose another."));
             ImGui.PopStyleColor();
         }
@@ -122,8 +148,7 @@ internal sealed partial class GuideShortcuts(Configuration config)
     private void Save(GuideShortcut slot, ImGuiKey key, int mods, int frame)
     {
         Capture(GuideShortcut.None,frame);
-        int oldKey=slot==GuideShortcut.Height ? config.HeightKey : config.ScreenshotKey;
-        int oldMods=slot==GuideShortcut.Height ? config.HeightModifiers : config.ScreenshotModifiers;
+        var (oldKey,oldMods)=Binding(slot);
         if (!Assign(slot,key,mods))
         {
             _conflict = slot;
@@ -134,8 +159,7 @@ internal sealed partial class GuideShortcuts(Configuration config)
         try { config.Save(config.Fsd); _saveError=GuideShortcut.None; }
         catch (Exception)
         {
-            if(slot==GuideShortcut.Height) (config.HeightKey,config.HeightModifiers)=(oldKey,oldMods);
-            else (config.ScreenshotKey,config.ScreenshotModifiers)=(oldKey,oldMods);
+            Bind(slot,oldKey,oldMods);
             _saveError=slot;
             _errorUntil=Environment.TickCount64+4000;
         }
@@ -146,8 +170,7 @@ internal sealed partial class GuideShortcuts(Configuration config)
     {
         if (!pressed || !gameAllows || textInput || editing || (uint)mods > 7 || !Bindable(key) ||
             _quietUntil >= frame || _dispatched == frame) return GuideShortcut.None;
-        var action = (int)key == config.HeightKey && mods == config.HeightModifiers ? GuideShortcut.Height :
-            (int)key == config.ScreenshotKey && mods == config.ScreenshotModifiers ? GuideShortcut.Screenshot : GuideShortcut.None;
+        var action=Match(key,mods);
         if (action != GuideShortcut.None) _dispatched = frame;
         return action;
     }
@@ -155,14 +178,14 @@ internal sealed partial class GuideShortcuts(Configuration config)
     private bool _ctrl,_shift,_alt;
     private void DrawPicker(GuideShortcut slot,int frame)
     {
-        string id=slot==GuideShortcut.Height ? "##heightList" : "##screenshotList";
+        string id=slot==GuideShortcut.Manual ? "##manualList" : slot==GuideShortcut.Height ? "##heightList" : "##screenshotList";
         string label=L10n.Text("选键","Pick key");
         if(GuideTheme.NextItemFits(ImGui.CalcTextSize(label).X+2*ImGui.GetStyle().FramePadding.X))
             ImGui.SameLine();
         if(ImGui.SmallButton(label+id))
         {
             Capture(GuideShortcut.None,frame);
-            int mods=slot==GuideShortcut.Height ? config.HeightModifiers : config.ScreenshotModifiers;
+            int mods=Binding(slot).Mods;
             _ctrl=(mods&1)!=0;_shift=(mods&2)!=0;_alt=(mods&4)!=0;
             ImGui.OpenPopup(id);
         }
@@ -195,8 +218,9 @@ internal sealed partial class GuideShortcuts(Configuration config)
         finally { ImGui.EndPopup(); }
     }
 
-    internal GuideShortcut Poll()
+    internal GuideShortcut Poll(bool allowManual=false,bool allowHeight=true)
     {
+        SetScopes(allowManual,allowHeight);
         int frame=ImGui.GetFrameCount();
         if(_capture!=GuideShortcut.None && _seen!=frame)Capture(GuideShortcut.None,frame);
         int mods=Modifiers();
@@ -204,22 +228,43 @@ internal sealed partial class GuideShortcuts(Configuration config)
         Listen(Environment.TickCount64,mods,text || (_capture==GuideShortcut.None && editing));
         var edge=TakeEdge(GuideShortcut.None,out int nativeMods);
         if(_quietUntil>=frame || text || editing || _capture!=GuideShortcut.None)return GuideShortcut.None;
-        var key=(ImGuiKey)config.HeightKey;
-        if(!Bindable(key) || mods!=config.HeightModifiers || !ImGui.IsKeyPressed(key,false))
+        var key=edge;
+        if (edge!=ImGuiKey.None) mods=nativeMods;
+        else
         {
-            key=(ImGuiKey)config.ScreenshotKey;
-            if(!Bindable(key))return GuideShortcut.None;
-            if(edge==key)mods=nativeMods;
-            else if(!ImGui.IsKeyPressed(key,false))return GuideShortcut.None;
+            if (BoundKeyPressed(GuideShortcut.Height,mods)) key=(ImGuiKey)config.HeightKey;
+            else if (BoundKeyPressed(GuideShortcut.Screenshot,mods)) key=(ImGuiKey)config.ScreenshotKey;
+            else if (BoundKeyPressed(GuideShortcut.Manual,mods)) key=(ImGuiKey)config.ManualKey;
         }
+        if (!Enabled(Match(key,mods)))return GuideShortcut.None;
         var result=Resolve(frame,key,mods,true,ScreenshotMode.CanUseKeys(),text,editing);
-        if(result==GuideShortcut.Screenshot)
+        if(result!=GuideShortcut.None)
         {
             Consume(key);
-            // ImGui and the game can report the same key one frame apart.
             _quietUntil=frame+1;
         }
         return result;
+    }
+
+
+    internal void SetScopes(bool allowManual,bool allowHeight)
+    {
+        _allowManual=allowManual;
+        _allowHeight=allowHeight;
+    }
+
+    private bool _allowManual, _allowHeight=true;
+    private bool Enabled(GuideShortcut slot) => slot switch
+    {
+        GuideShortcut.Height=>_allowHeight,
+        GuideShortcut.Manual=>_allowManual,
+        GuideShortcut.Screenshot=>true,
+        _=>false
+    };
+    private bool BoundKeyPressed(GuideShortcut slot,int mods)
+    {
+        var b=Binding(slot);
+        return Enabled(slot) && b.Mods==mods && Bindable((ImGuiKey)b.Key) && ImGui.IsKeyPressed((ImGuiKey)b.Key,false);
     }
 
 }

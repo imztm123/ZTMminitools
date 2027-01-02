@@ -89,6 +89,16 @@ internal partial class FsdEngine
 
 	private void DrawQuickCommands()
 	{
+        if (DrawManualBinding!=null)
+        {
+            Section(L10n.Text("临时手动接管","Manual control"));
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(L10n.Text("接管 / 继续","Pause / resume"));
+            InlineIfFits(Em*12);
+            DrawManualBinding();
+            WrapColor(MutedText,L10n.Text("仅自动探索入本后生效。按一次接管，再按一次继续。组队只暂停本机，倒计时仍在继续。",
+                "During an automatic run, press once to take control and again to resume. Only this client pauses. The duty timer keeps running."));
+        }
 		Section(L10n.Text("快捷指令", "Commands"));
 		DrawQuickCommandTable("##fsdQuickCommandsCommon", FsdCommandCatalog.Common);
 		if (ImGui.CollapsingHeader(L10n.Text("高级与维护命令##fsdQuickCommandsAdvanced", "Advanced and maintenance##fsdQuickCommandsAdvanced")))
@@ -192,6 +202,7 @@ internal partial class FsdEngine
 		ImGui.BulletText(L10n.Text("请关闭 BossMod 插件，防止抢控制权。", "Disable BossMod to avoid conflicting controls."));
 		ImGui.BulletText(L10n.Text("挑战「死灵术士」对电脑性能要求较高，请勿限制在低帧率。", "For solo climbs, avoid low frame rate caps. Good performance is essential."));
 		ImGui.PopTextWrapPos();
+        LobbyLinks();
 		Section(L10n.Text("探索配套", "Companion plugins"));
 		DrawCompanions(false);
 		if (Bevel("##reviewStartup", L10n.Text("查看审查报告", "Review setup"), ImGui.GetContentRegionAvail().X))

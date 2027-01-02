@@ -141,8 +141,13 @@ internal partial class FsdEngine
 				: L10n.Text("单人挖宝会巡查可达房间，只开勾选的箱型。满仓无法处理、不可达或重试耗尽的箱子会跳过。",
 					"Solo hoard runs check reachable rooms for selected coffers. Full, unreachable or repeatedly failed coffers are skipped."));
 		}
+        }
+        ImGui.EndDisabled();
+        if (all || pane==Pane.Chests)
+        {
 		Section(L10n.Text("开箱交互", "Interaction"));
-		ImGui.BeginDisabled(farmingMode == FarmingMode.HoardDiscovery);
+        // Team assignment controls the targets, never this client's interaction preference.
+		ImGui.BeginDisabled(ProgressionPauseLocked || num || farmingMode == FarmingMode.HoardDiscovery);
 		bool v5 = _configuration.AggressiveChestInteraction;
 		if (ImGui.Checkbox(L10n.Text("加强开箱交互##aggressiveChestInteraction", "Enhanced coffer interaction##aggressiveChestInteraction"), ref v5))
 		{
@@ -160,9 +165,8 @@ internal partial class FsdEngine
 			ImGui.EndTooltip();
 		}
 		ImGui.EndDisabled();
-		ImGui.TextWrapped(L10n.Text("仅在开箱经常卡住或失败时开启。若未遇到此问题，请保持关闭。", "Leave off unless coffer interactions often stall or fail."));
+		ImGui.TextWrapped(L10n.Text("仅在开箱经常失败时开启。组队时各自设置，开始探索前可改。", "Set this per player before starting. Leave it off unless coffer interactions often fail."));
         }
-        ImGui.EndDisabled();
         if (!all) return;
         DrawSummarySettings();
         DrawTeamSetup();

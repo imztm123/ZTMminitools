@@ -223,6 +223,7 @@ internal partial class FsdEngine
                     Jump(Page.Help,Pane.Audit,L10n.Text("检查自动输出和导航","Check rotation and navigation"));
                     if(CanShow(Pane.Presets)) Jump(Page.Assist,Pane.Presets,L10n.Text("导入并应用预设","Import and apply a preset"));
                     else Jump(Page.Assist,Pane.Strategy,L10n.Text("切换道具策略","Choose item strategy"));
+                    LobbyLinks();
                     Jump(Page.Assist,Pane.Boss,L10n.Text("普通层手打，仅首领自动走位","Manual floors, assisted bosses"));
                     break;
                 case Pane.Audit: DrawGuideChecks(); break;

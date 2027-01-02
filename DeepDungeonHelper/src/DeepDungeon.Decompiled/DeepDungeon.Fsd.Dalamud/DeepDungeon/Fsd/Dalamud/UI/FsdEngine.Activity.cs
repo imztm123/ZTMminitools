@@ -21,6 +21,7 @@ internal partial class FsdEngine
         WrapColor(MutedText,L10n.Text(
             "自动探索入本后生效，无需绑定快捷键。收到无操作预警请手动接管。确认因无操作被强退时始终停机保档。",
             "Only during automatic runs in a duty. No key binding required. Take over if warned. Removal for inactivity always stops the run and preserves the save."));
+        DrawLobbySettings();
     }
 
     private string NotifyDutyActivity(string message) =>

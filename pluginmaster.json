@@ -83,9 +83,9 @@
     },
     {
         "LoadRequiredState": 0,
-        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip",
-        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip",
-        "LastUpdate": "1798817134",
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.1.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.1.zip",
+        "LastUpdate": "1798876599",
         "Tags": [
             "深宫",
             "深层迷宫",
@@ -96,9 +96,9 @@
         "Author": "LeftEarbud",
         "Punchline": "探索深层迷宫，寻找埋藏的宝藏。",
         "LoadSync": false,
-        "AssemblyVersion": "1.0.5.10",
-        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.5.10.zip",
-        "Changelog": "修复妖宫 99 层一侧锁血后换色过晚，持续停手并取消手选目标的问题。沿用原有棘刺、禁动和以太吸取避让。妖宫 90 层战斗中临时开启防击退，脱战后恢复原设置。 四宫组队登顶、组队快速登顶可选「指定次数」或「无限循环」。队长和队员在出发前选相同模式与次数。全员核验本轮奖励后，仅在还有下一轮时重置各自的本轮新档，固定次数的末轮保档。 单人或原队接手登顶默认一次，可在接手窗口单独设总轮数。接手计入第 1 轮，原档始终保留。后续从普通入口或速刷最高入口用空槽新建，任一人无空槽就停止。紧急接手仍只打本组。 「设置 → 悬浮窗」新增游戏内图标大小调节，范围 60%–200%。可分别重置位置和恢复大小。定向挖宝队员可查看队长同步的停止条件。特别鸣谢新增月亮档 Shinyu。",
+        "AssemblyVersion": "1.0.6.1",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/DeepDungeonHelper-v1.0.6.1.zip",
+        "Changelog": "新增可选大厅错误保护和指定角色自动登录，支持排队断线重试。完善固定队复活确认、衰弱期保护、U 宫高危怪筛选和寻路。修复组队开箱和入口交互。临时接管可绑定快捷键，快捷偏移支持归零。两项重连设置默认关闭，位于辅助 → 防挂机。",
         "LoadPriority": 0,
         "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
         "CategoryTags": [

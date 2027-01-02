@@ -956,4 +956,97 @@ public sealed class Batch4HoardChestTests
 			return Remaining;
 		}
 	}
+
+    [Theory,InlineData(false),InlineData(true)]
+    public void Terminal_skip_retires_only_one_site_for_this_floor_even_when_evidence_refreshes(bool external)
+    {
+        var knowledge=new RunKnowledge();
+        var floor=knowledge.BeginFloor(11,2,21,1,0);
+        using var driver=new ObjectiveSiteDriver();
+        int retired=0;
+        driver.ConfigureWork(null!,knowledge,()=>default,(kind,_)=>{if(kind=="chest-work-skipped")retired++;},_=>false);
+        var site=new ObjectiveSite(1,ObjectiveSiteKind.ConfirmedChest,0,Vector3.Zero,0,0,
+            ObjectiveSiteStatus.Open,null,external?FloorChestKind.Banded:FloorChestKind.Gold,"chest:777");
+        var other=site with {Key="chest:778",Position=new(7,0,0)};
+        var commit=typeof(ObjectiveSiteDriver).GetMethod("CommitHead",BindingFlags.Instance|BindingFlags.NonPublic)!;
+        void Bind(ObjectiveSite s) => commit.Invoke(driver,new object[]{s});
+        Bind(site);
+        var token=driver.HeadToken;
+        Assert.Equal(site,driver.Head);
+        driver.CommitProtected=true;
+        if(external)
+        {
+            floor.HoardChestRetry.Observe(MakeChest(Vector3.Zero,777,Treasure.TreasureState.Unopened,Treasure.TreasureFlags.None),T0,0);
+            floor.ObserveHoardCount(1);
+            Assert.Equal(HoardChestLifecycleState.ExternallyCompleted,floor.HoardChestRetry.Find(Vector3.Zero)!.State);
+        }
+        driver.ReportWorkOutcome(token,site,SiteWorkOutcome.PolicySkipped,null,null,null,null);
+        Assert.Null(driver.Head);
+        Assert.False(driver.CommitProtected);
+        Assert.False(floor.IsChestCompleted(777));
+        for(int i=0;i<40;i++) Bind(site with { Position=new Vector3(1.5f,0,0),Id=-3 });
+        Assert.Null(driver.Head);
+        Bind(other);
+        driver.ReportWorkOutcome(token,site,SiteWorkOutcome.PolicySkipped,null,null,null,null);
+        Assert.Equal(other,driver.Head);
+        Assert.Equal(1,retired);
+        var next=knowledge.BeginFloor(12,2,22,1,0);
+        Assert.False(ObjectiveSiteDriver.SkipForFloor(next,site));
+        Bind(site);
+        Assert.Equal(site,driver.Head);
+    }
+
+    [Fact]
+    public void Inventory_deferral_remains_recoverable_and_cancellation_is_not_a_skip()
+    {
+        var knowledge=new RunKnowledge();
+        var floor=knowledge.BeginFloor(8,2,21,1,0);
+        using var driver=new ObjectiveSiteDriver();
+        driver.ConfigureWork(null!,knowledge,()=>default,(_,_)=>{},_=>false);
+        var site=new ObjectiveSite(1,ObjectiveSiteKind.ConfirmedChest,0,Vector3.Zero,0,0,
+            ObjectiveSiteStatus.Open,null,FloorChestKind.Silver,"chest:852");
+        var commit=typeof(ObjectiveSiteDriver).GetMethod("CommitHead",BindingFlags.Instance|BindingFlags.NonPublic)!;
+        commit.Invoke(driver,new object[]{site});
+        driver.ReportWorkOutcome(driver.HeadToken,site,SiteWorkOutcome.Cancelled,null,null,null,null);
+        Assert.False(ObjectiveSiteDriver.SkipForFloor(floor,site));
+        commit.Invoke(driver,new object[]{site});
+        var attempt=new ChestInteractionAttempt(new ChestInteractionTarget(site.Position,site.Chest))
+            { PendingSilverOvercapStoneRowId=4,EntityId=852 };
+        driver.ReportWorkOutcome(driver.HeadToken,site,SiteWorkOutcome.PolicySkipped,null,null,attempt,null);
+        Assert.False(floor.IsChestCompleted(852));
+        Assert.False(ObjectiveSiteDriver.SkipForFloor(floor,site));
+        Assert.True(ObjectiveSiteDriver.CapacityRetry(attempt));
+        Assert.Null(driver.TakeChestOvercapObservation(site.Key));
+    }
+
+
+    [Fact]
+    public void Revival_parks_chest_without_recording_loot_or_spending_another_attempt()
+    {
+        var entry=new HoardChestRetryTracker(1).GetOrCreate(Vector3.One);
+        var op=CreateOp(Vector3.One,entry);
+        var pipeline=new CoordPipeline((_,_)=>{});
+        var token=new SiteWorkToken(1,"chest:21",2);
+        var operations=(Dictionary<SiteWorkToken,FloorOperation>)typeof(CoordPipeline)
+            .GetField("_workOperations",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(pipeline)!;
+        operations.Add(token,op);
+        SetPrivateField(pipeline,"_objectiveOp",op);
+        SetPrivateField(pipeline,"_boundToken",token);
+        SetPrivateField(pipeline,"_selectedObjective",op.Objective);
+        SetPrivateField(pipeline,"_lastWinner",op);
+        Assert.Same(op,pipeline.ActiveChestOp);
+        var state=entry.State;
+        var tries=op.Attempts;
+        pipeline.ParkForRevival();
+        pipeline.ParkForRevival();
+        Assert.False(pipeline.HasObjectiveOperation);
+        Assert.Null(pipeline.ActiveChestAttempt);
+        Assert.Equal(FloorObjectiveKind.None,pipeline.SelectedObjective);
+        Assert.Equal("none",pipeline.MovementOwner);
+        Assert.Same(op,operations[token]);
+        Assert.Equal(tries,op.Attempts);
+        Assert.Equal(state,entry.State);
+        pipeline.Reset();
+    }
+
 }

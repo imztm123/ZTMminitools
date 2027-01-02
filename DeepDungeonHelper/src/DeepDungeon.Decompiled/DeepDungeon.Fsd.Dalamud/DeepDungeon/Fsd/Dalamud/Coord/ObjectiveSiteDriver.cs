@@ -126,6 +126,39 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 
 	private string? _hoardObservationResult;
 
+    private bool _recoveryChests;
+    internal void SetRecoveryChests(bool active)
+    {
+        if (_recoveryChests==active) return;
+        _recoveryChests=active;
+        _routeDirty=true;
+        _hoardAbandonPolicy.Reset();
+        if (active && Head?.Kind!=ObjectiveSiteKind.ConfirmedChest)
+        {
+            CommitProtected=false;
+            ClearCommit();
+        }
+    }
+
+    // Only sites that passed the usual loot settings, team assignment, capacity,
+    // failure, and completion filters can be considered. Never add a room probe.
+    internal static ObjectiveSite? RecoveryChest(List<ObjectiveSite> candidates, Vector3 player, string retained)
+    {
+        ObjectiveSite? best=null;
+        float distance=float.PositiveInfinity;
+        foreach (var site in candidates)
+        {
+            if (site.Kind!=ObjectiveSiteKind.ConfirmedChest || site.Status!=ObjectiveSiteStatus.Open) continue;
+            float d=Vector3.DistanceSquared(site.Position,player);
+            if (!float.IsFinite(d)) continue;
+            if (retained.Length!=0 && SiteKey(site)==retained) return site;
+            if (d>=distance) continue;
+            distance=d;
+            best=site;
+        }
+        return best;
+    }
+
 	private readonly HoardAbandonPolicy _hoardAbandonPolicy = new HoardAbandonPolicy();
 
 	private bool _hoardAbandonMode;
@@ -432,7 +465,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		if (Lanterns != null)
 		{
 			_routeDirty |= Lanterns.Observe(evidence, _navigationMap, tickCount);
-			if (_activity.PassageOpen && !_activity.InCombat) Lanterns.Step(playerPos, tickCount);
+			if (!_recoveryChests && _activity.PassageOpen && !_activity.InCombat) Lanterns.Step(playerPos, tickCount);
 		}
 		int num = ((_chestCapacity.Count == 0) ? (-1) : SiteSearchBoundary.ReadStoneCount(dd));
 		foreach (var (key, tuple2) in _chestCapacity)
@@ -492,6 +525,12 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			_lastRebuildMs = tickCount;
 			RebuildWorkRoute(dd, evidence, floor, playerPos, localPlayerRoomIndex);
 		}
+        if (_recoveryChests)
+        {
+            CommitHead(_routeWork.Count==0 ? null : _routeWork[0].Site);
+            Status=Head.HasValue?"revival-chest":"revival-wait";
+            return;
+        }
 		if (_routeWork.Count == 0)
 		{
 			ObjectiveSite? head = null;
@@ -598,8 +637,24 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		}
 	}
 
+    internal static bool SkipForFloor(FloorKnowledge floor,in ObjectiveSite candidate) =>
+        candidate.Kind==ObjectiveSiteKind.ConfirmedChest &&
+        (TryChestEntity(SiteKey(candidate),out ulong id) && floor.SkipScheduledChest(id) ||
+         candidate.Chest==FloorChestKind.Banded && floor.HoardChestRetry.ShouldSuppressSite(candidate.Position));
+
+    internal static bool CapacityRetry(ChestInteractionAttempt attempt) => attempt!=null &&
+        (attempt.PendingGoldOvercapSlotIndex.HasValue || attempt.PendingSilverOvercapStoneRowId.HasValue ||
+         attempt.SilverCapacityDeferred || attempt.GoldCapacityDeferred);
+
 	private void CommitHead(ObjectiveSite? head)
 	{
+        if (head is { } next && _knowledge?.Floor is { } fk && SkipForFloor(fk,next))
+        {
+            _routeDirty=true;
+            CommitProtected=false;
+            ClearCommit();
+            return;
+        }
 		Head = head;
 		if (head.HasValue)
 		{
@@ -787,7 +842,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			foreach (FloorKnowledge.ObservedChest c in fk.ObservedChests)
 			{
-				if (!fk.IsChestCompleted(c.EntityId))
+				if (!fk.IsChestCompleted(c.EntityId) && !fk.SkipScheduledChest(c.EntityId))
 				{
 					FloorChestKind kind = (FloorChestKind)c.Kind;
 					if (kind switch
@@ -825,7 +880,7 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			list2.Add(new ObjectiveSite(-2, ObjectiveSiteKind.Hoard, num ?? (-1), exactHoardPosition.Value, 1f, 3f, ObjectiveSiteStatus.Open, null, FloorChestKind.Bronze, $"hoard:{exactHoardPosition.Value.X:0.###}:{exactHoardPosition.Value.Y:0.###}:{exactHoardPosition.Value.Z:0.###}", 0uL));
 		}
-		list2.RemoveAll((ObjectiveSite objectiveSite2) => objectiveSite2.Kind == ObjectiveSiteKind.ConfirmedChest && objectiveSite2.Chest == FloorChestKind.Banded && fk.HoardChestRetry.ShouldSuppressSite(objectiveSite2.Position));
+		list2.RemoveAll(candidate=>SkipForFloor(fk,candidate));
 		bool flag5 = hoardEvidenceState == HoardEvidenceState.BlindSearch &&
 			(skippedProbes > 0 || list.Any(candidate => _failedWorkKeys.ContainsKey(candidate.Key) && !fk.IsProbeCompleted(candidate.Key)));
 		if (floorWorkPolicy.ClearFirst(_activity.PassageOpen, _failedWorkKeys.ContainsKey("quota")))
@@ -905,6 +960,20 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		bool passageOpen = _activity.PassageOpen;
 		_routePassageOpen = passageOpen;
 		bool inCombat = _activity.InCombat;
+        if (_recoveryChests)
+        {
+            // Use the normal OpenChestOp path. Don't advance the quota, passage
+            // or hoard-search state during a deliberate recovery wait.
+            _routeWork.Clear();
+            _sites.Clear();
+            _selectedPassage=null;
+            if (RecoveryChest(list2,playerPos,_committedKey) is { } chest)
+            {
+                _sites.Add(chest);
+                _routeWork.Add(new RoomSitePlanner.RouteWorkItem(chest,0f,0.0));
+            }
+            return;
+        }
 		PassageGoal? passageGoal = (_selectedPassage = SelectPassageGoal(dd, evidence, playerPos, dist, out var exhausted, out int singleMarker));
 		int num5 = _detourRoom = ChestRouteGuard.DetourRoom(passageGoal,singleMarker);
 		Vector3 passagePos = passageGoal?.Position ?? playerPos;
@@ -1919,6 +1988,32 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 		{
 			return;
 		}
+        if (outcome==SiteWorkOutcome.PolicySkipped && site.Kind==ObjectiveSiteKind.ConfirmedChest)
+        {
+            if (SiteKey(site)!=token.Key) return;
+            bool deferred=site.Chest!=FloorChestKind.Banded && CapacityRetry(chest);
+            if (deferred) _chestCapacity[token.Key]=(chest!,true);
+            else
+            {
+                _chestCapacity.Remove(token.Key);
+                if (TryChestEntity(token.Key,out var id)) floorKnowledge.SkipChest(id);
+            }
+            _interruptedGold.Remove(token.Key);
+            _attempts.Remove(token.Key);
+            _sites.RemoveAll(x=>SiteKey(x)==token.Key);
+            _routeWork.RemoveAll(x=>SiteKey(x.Site)==token.Key);
+            if (_committedToken==token)
+            {
+                ClearCommit();
+                CommitProtected=false;
+            }
+            _routeDirty=true;
+            _record?.Invoke("chest-work-skipped",new { floor=floorKnowledge.Floor,
+                key=token.Key,token.Attempt,kind=site.Chest.ToString(),deferred,
+                state=site.Chest==FloorChestKind.Banded?floorKnowledge.HoardChestRetry.Find(site.Position)?.State.ToString():null,
+                dispatches=chest?.NativeDispatchCount });
+            return;
+        }
 		for (int i = 0; i < _sites.Count; i++)
 		{
 			if (SiteKey(_sites[i]) == token.Key)
@@ -2005,35 +2100,6 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 				floorKnowledge.MarkChestCompleted(entity);
 			}
 		}
-		bool flag = outcome == SiteWorkOutcome.PolicySkipped && site.Kind == ObjectiveSiteKind.ConfirmedChest;
-		bool flag2;
-		if (flag)
-		{
-			if (chest == null)
-			{
-				goto IL_0201;
-			}
-			uint? pendingGoldOvercapSlotIndex = chest.PendingGoldOvercapSlotIndex;
-			if (!pendingGoldOvercapSlotIndex.HasValue)
-			{
-				uint? pendingSilverOvercapStoneRowId = chest.PendingSilverOvercapStoneRowId;
-				if (!pendingSilverOvercapStoneRowId.HasValue && !chest.SilverCapacityDeferred && !chest.GoldCapacityDeferred)
-				{
-					goto IL_0201;
-				}
-			}
-			flag2 = true;
-			goto IL_0204;
-		}
-		goto IL_0208;
-		IL_0204:
-		flag = flag2;
-		goto IL_0208;
-		IL_0208:
-		if (flag)
-		{
-			_chestCapacity[token.Key] = (chest, true);
-		}
 		if (outcome == SiteWorkOutcome.Completed && site.Kind == ObjectiveSiteKind.ConfirmedChest && site.Chest == FloorChestKind.Banded)
 		{
 			floorKnowledge.HoardChestRetry.GetOrCreate(site.Position).MarkCompleted("work-completed", DateTime.UtcNow);
@@ -2045,10 +2111,6 @@ internal sealed class ObjectiveSiteDriver : IDisposable
 			ClearCommit();
 			CommitProtected = false;
 		}
-		return;
-		IL_0201:
-		flag2 = false;
-		goto IL_0204;
 	}
 
 	private static bool TryFindBandedChest(FloorObjectEvidenceSnapshot? evidence, Vector3 position, out FloorChestEvidence chest)

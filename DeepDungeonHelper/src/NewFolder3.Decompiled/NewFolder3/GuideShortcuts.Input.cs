@@ -81,7 +81,13 @@ internal sealed partial class GuideShortcuts
         else
         {
             var shot=(ImGuiKey)config.ScreenshotKey;
-            if(Bindable(shot)){ Receive(shot); _sampling=true; }
+            var manual=(ImGuiKey)config.ManualKey;
+            var height=(ImGuiKey)config.HeightKey;
+            if (Bindable(shot) && Receive(shot)) return;
+            if (_allowManual && Bindable(manual) && manual!=shot && Receive(manual)) return;
+            if (_allowHeight && Bindable(height) && height!=shot && (!_allowManual || height!=manual))
+                Receive(height);
+            _sampling=true;
         }
 
         bool Receive(ImGuiKey key)
@@ -95,7 +101,7 @@ internal sealed partial class GuideShortcuts
             if(!fresh)return false;
             if(_capture==GuideShortcut.None && !allowed())return false;
             int mods=Modifier(0x11,1)|Modifier(0x10,2)|Modifier(0x12,4)|(_uiMods&8);
-            if((mods&8)!=0 || _capture==GuideShortcut.None && mods!=config.ScreenshotModifiers)return false;
+            if((mods&8)!=0 || _capture==GuideShortcut.None && !Enabled(Match(key,mods)))return false;
             _edgeSlot=_capture;
             _held=_edge=key;
             _edgeMods=mods;

@@ -596,7 +596,11 @@ public sealed partial class GenericDeleteSaveFlow
 							_npcNavHelper?.Cancel();
 							if (_contactStarted==0) _contactStarted=Environment.TickCount64;
                             if (!_ctx.EntryView.Prepare(_ctx,gameObject,_dungeon.NpcDataId,_dungeon.TerritoryIdOutside,"reset")) return;
-                            if (!NpcInteractionGuard.TryEnter(_dungeon.NpcDataId, gameObject.GameObjectId, out string status,out _))
+                            bool dispatched=NpcInteractionGuard.TryEnter(_dungeon.NpcDataId, gameObject.GameObjectId, out string status,out var result);
+                            _ctx.RecordDiagnostic?.Invoke("entrance-interaction",new {stage="reset-contact",
+                                expected=_dungeon.NpcDataId,actor=gameObject.GameObjectId,distance=value,
+                                elapsed=Environment.TickCount64-_contactStarted,dispatched,result});
+                            if (!dispatched)
 							{
 								_lastNpcNotFound = DateTime.Now;
 								SetStatus(status);

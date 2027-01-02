@@ -220,6 +220,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			_application = application;
 			application.WriteTwStartupDiagnostics(pluginLog, gameData);
 			_shortcuts = new GuideShortcuts(_configuration);
+            _application.SetManualBindingDrawer(()=>_shortcuts.DrawBinding(GuideShortcut.Manual));
 			_screenshotMode = ScreenshotMode.Create(pluginInterface, pluginLog);
 			_screenshots = new ScreenshotControls(_screenshotMode, _shortcuts);
 			_window = new FsdWindow(_application, _yAxis, _shortcuts, _screenshots, () => _windowCoordinator?.ToggleFromMain());
@@ -365,8 +366,9 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 		_application.DrawRunSummary();
 		_application.DrawStartupReport(_configuration.AutoYAxisAdjustment, _yAxis.PartyOffsetDisabled,
 			_yAxis.GroundedByRole, _yAxis.ActualYOffset);
-		switch (_shortcuts.Poll())
+		switch (_shortcuts.Poll(_application.CanToggleManual,_yAxis.HeightShortcutAllowed))
 		{
+            case GuideShortcut.Manual: _application.ToggleManualControl(); break;
 			case GuideShortcut.Height: _yAxis.ApplyHeightShortcut(); break;
 			case GuideShortcut.Screenshot: _screenshots.Toggle(); break;
 		}
@@ -381,6 +383,7 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
 			_legacyNoticePending = false;
 			_application.PrintCommandMessage(ConfigurationUpgrade.FallbackNotice(L10n.Current));
 		}
+        _shortcuts.SetScopes(_application.CanToggleManual,_yAxis.HeightShortcutAllowed);
 		_shortcuts.GameInput();
 		_screenshotMode.Update();
 		_yAxis.UpdateTemporaryZeroOffsetSafety(_application.CurrentDeepDungeonState);

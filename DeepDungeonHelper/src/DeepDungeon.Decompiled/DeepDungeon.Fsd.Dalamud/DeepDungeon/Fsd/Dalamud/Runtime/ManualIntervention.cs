@@ -24,7 +24,8 @@ internal readonly record struct ManualIdentity(ulong Character,uint Job,uint Dun
 internal sealed class ManualIntervention
 {
     private ManualIdentity _identity;
-    private long? _readySince;
+    private long? _readySince, _resumeRequested;
+    internal bool ResumeRequested => _resumeRequested.HasValue;
     private int _readyFloor;
     private long? _outside;
     internal bool Active {get; private set;}
@@ -39,19 +40,27 @@ internal sealed class ManualIntervention
         _identity=identity;
         Active=true;
         Rescue=rescue;
-        _readySince=_outside=null;
+        _readySince=_outside=_resumeRequested=null;
         Watch.Reset();
         return true;
     }
 
-    internal bool Ready(ManualIdentity identity,bool safe,bool allAlive,long now)
+    internal bool Ready(ManualIdentity identity,bool safe,bool allAlive,long now,bool request=false)
     {
         if (!Active || !_identity.Matches(identity) || !safe || !allAlive)
         {
-            _readySince=null;
+            _readySince=_resumeRequested=null;
             return false;
         }
-        if (_readyFloor!=identity.Floor) { _readySince=null; _readyFloor=identity.Floor; }
+        if (_readyFloor!=identity.Floor || now<_readySince)
+        {
+            _readySince=_resumeRequested=null;
+            _readyFloor=identity.Floor;
+        }
+        // A quick second tap can arrive before the 500 ms stability sample.
+        // Remember it only through this safe window, never across an interruption.
+        if (request && !Rescue) _resumeRequested=now;
+        if (_resumeRequested is long t && (now<t || now-t>750)) _resumeRequested=null;
         _readySince??=now;
         return now-_readySince.Value>=(Rescue?3000:500);
     }
@@ -63,12 +72,12 @@ internal sealed class ManualIntervention
         return now-_outside.Value>=1500;
     }
 
-    internal void KeepManual() { Rescue=false; _readySince=null; }
+    internal void KeepManual() { Rescue=false; _readySince=_resumeRequested=null; }
     internal void Reset()
     {
         Active=Rescue=false;
         _identity=default;
-        _readySince=_outside=null;
+        _readySince=_outside=_resumeRequested=null;
         Watch.Reset();
     }
 }

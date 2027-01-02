@@ -108,4 +108,35 @@ public sealed class ManualInterventionTests
         }
         Assert.True(w.Due(90000,12,1,4,-1,0,0));
     }
+
+    [Fact]
+    public void Second_tap_waits_for_stability_and_never_crosses_a_safety_boundary()
+    {
+        var s=new ManualIntervention();
+        Assert.True(s.Start(Me,false));
+        Assert.False(s.Ready(Me,true,true,100,request:true));
+        Assert.True(s.ResumeRequested);
+        Assert.True(s.Ready(Me,true,true,601));
+        Assert.True(s.ResumeRequested);
+        s.Reset();
+        Assert.False(s.ResumeRequested);
+        Assert.True(s.Start(Me,false));
+        long time=2000;
+        foreach(var interrupted in new[] { "party", "unsafe", "dead", "zone", "stale" })
+        {
+            s.KeepManual();
+            Assert.False(s.Ready(Me,true,true,time,true));
+            var next=interrupted switch
+            {
+                "zone" => Me with { Floor=Me.Floor+1 },
+                "party" => Me with { Roster="new" },
+                _ => Me
+            };
+            s.Ready(next,interrupted!="unsafe",interrupted!="dead",time+(interrupted=="stale"?751:100));
+            Assert.False(s.ResumeRequested);
+            s.Ready(Me,true,true,time+2000);
+            Assert.False(s.ResumeRequested);
+            time+=3000;
+        }
+    }
 }

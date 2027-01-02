@@ -50,8 +50,7 @@ internal sealed class FixedPartyDutyController : IDisposable
 	private DateTime _castStartedAt;
 	private DateTime _leaseHeldSince;
 	private int _lastFloor = int.MinValue;
-	private bool _reviveClickLogged;
-	private bool _reviveRejectedLogged;
+    private readonly PartyReviveConsent _revive=new();
 
 	public bool IsDrivingRaiseMovement => _raising;
 	public bool BlocksFloorExploration => _raising;
@@ -113,13 +112,13 @@ internal sealed class FixedPartyDutyController : IDisposable
 			if (!_deathLease)
 			{
 				_deathLease = true;
-                _reviveClickLogged = _reviveRejectedLogged = false;
 				FixedPartyOffsetBridge.AcquireOnce(FixedPartyOffsetBridge.SelfDeathLease);
 				Service.Log.Info("[FixedParty] self-death offset lease acquired");
 			}
-			TryConfirmNativeRevive();
+            _revive.Tick(context,local);
 			return;
 		}
+        _revive.Living(context);
 		if (_deathLease)
 		{
 			if (_aliveStableSince == DateTime.MinValue)
@@ -157,51 +156,6 @@ internal sealed class FixedPartyDutyController : IDisposable
         }
         UpdateRaise(context, local, plan);
 	}
-
-	private unsafe void TryConfirmNativeRevive()
-	{
-		try
-		{
-			if (_reviveClickLogged || !DeepDungeonUi.TryGetVisibleAddon("SelectYesno", out AtkUnitBase* addon)
-				|| addon == null || !addon->IsAddonAndNodesReady())
-			{
-				return;
-			}
-			if (!DeepDungeonUi.TryGetConfirmationPromptText(addon, out string prompt, out string readError,plainText:true)
-                || !KnownRevivePrompt(prompt))
-			{
-				if (!_reviveRejectedLogged)
-				{
-					_reviveRejectedLogged = true;
-					Service.Log.Info($"[FixedParty] SelectYesno not a revive prompt; refusing blind click: {readError}");
-				}
-				return;
-			}
-			var popup=(AddonSelectYesno*)addon;
-            var yes=popup->YesButton;
-            var check=popup->ConfirmCheckBox;
-            if (check!=null && check->OwnerNode!=null && check->OwnerNode->IsVisible()) return;
-            if (yes==null || yes==popup->NoButton || !yes->IsEnabled || yes->OwnerNode==null || !yes->OwnerNode->IsVisible() ||
-                Service.LocalPlayer?.IsDead!=true || !DeepDungeonUi.TryGetVisibleAddon("SelectYesno",out var live) ||
-                live!=addon || !DeepDungeonUi.TryGetConfirmationPromptText(live,out string second,out _,plainText:true) ||
-                second!=prompt) return;
-            _reviveClickLogged=true;
-            bool sent=DeepDungeonUi.Fire(live,0);
-            Service.Log.Info($"[FixedParty] revive SelectYesno confirmed once, sent={sent}");
-		}
-		catch (Exception ex)
-		{
-			Service.Log.Warning("[FixedParty] revive confirm failed: " + ex.Message);
-		}
-	}
-
-	private static bool KnownRevivePrompt(string text)
-    {
-        if (FixedPartyRevivePromptPolicy.ShouldConfirm(text)) return true;
-        var question=Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(112);
-        return !string.IsNullOrWhiteSpace(text) && question is { } row &&
-            ExitWindowText.Clean(row.Text.ToString())==ExitWindowText.Clean(text);
-    }
 
     private unsafe void UpdateRaise(RunContext context, IPlayerCharacter local, FarmingPlan plan)
 	{
@@ -458,8 +412,7 @@ internal sealed class FixedPartyDutyController : IDisposable
 			FixedPartyOffsetBridge.Release(FixedPartyOffsetBridge.SelfDeathLease);
 			Service.Log.Info("[FixedParty] self-death offset lease released on leave/stop");
 		}
-		_reviveClickLogged = false;
-		_reviveRejectedLogged = false;
+        _revive.Reset();
 		_loggedPhoenixCount = false;
 		_phoenixDownAvailable = false;
 		_nextPhoenixScanAtUtc = DateTime.MinValue;

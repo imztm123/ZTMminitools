@@ -1020,22 +1020,17 @@ public static class EurekaOrthosStormsPolicy
 
 public static class FixedPartyRevivePromptPolicy
 {
-	private static readonly string[] Dangerous = { "退出", "放弃", "退本", "删除", "离开副本", "退出", "放棄", "退本", "刪除", "離開副本", "abandon", "leave", "delete", "exit", "withdraw" };
-	private static readonly string[] Revive = { "复活", "苏生", "接受复活", "復活", "蘇生", "接受復活", "revive", "raise", "resurrect" };
+    // Only complete, standalone questions are accepted here. Named requests
+    // additionally require the current client's Addon rows and a real teammate.
+    public static bool ShouldConfirm(string? prompt)
+    {
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length>128) return false;
+        return prompt.Trim().Replace('？','?').ToLowerInvariant() is
+            "接受复活吗?" or "是否接受复活?" or "接受復活嗎?" or "是否接受復活?" or
+            "accept raise?" or "do you want to revive?" or "蘇生を受けますか?" or "苏生しますか?" or "蘇生しますか?" or
+            "willst du dich wiederbeleben lassen?" or "accepter la résurrection ?";
+    }
 
-	public static bool ShouldConfirm(string? prompt)
-	{
-		if (string.IsNullOrWhiteSpace(prompt))
-		{
-			return false;
-		}
-		string text = prompt.Trim();
-		if (Dangerous.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase)))
-		{
-			return false;
-		}
-		return Revive.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
-	}
 }
 
 public enum FixedPartyRaiseCastAction

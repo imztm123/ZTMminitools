@@ -38,7 +38,8 @@ internal enum FsdActivityKind
 	Replanning,
 	WaitingForParty,
 	WaitingForUnlock,
-	WaitingForLamp
+	WaitingForLamp,
+    WaitingForRecovery
 }
 
 internal enum FsdActivityTone
@@ -88,7 +89,8 @@ internal readonly record struct FloorActivityProjection(
 	double? NoProgressIdleSeconds,
 	bool WaitingForParty = false,
 	bool WaitingForUnlock = false,
-	bool WaitingForLamp = false);
+	bool WaitingForLamp = false,
+    bool WaitingForRecovery = false);
 
 internal readonly record struct FsdActivityInputs(
 	long SessionGeneration,
@@ -186,6 +188,8 @@ internal static class FsdActivityProjector
 			}
 			if (input.FloorActivity is { Available: true } floor)
 			{
+                if (floor.WaitingForRecovery && !floor.BossFloor && !floor.BossEncounterActive)
+                    return Result(FsdActivityKind.WaitingForRecovery);
 				if (floor.InCombat || floor.BossEncounterActive || floor.CurrentObjective == FloorObjectiveKind.DefeatBoss)
 				{
 					return Result(floor.BossFloor || floor.BossEncounterActive || floor.CurrentObjective == FloorObjectiveKind.DefeatBoss ? FsdActivityKind.BossCombat : FsdActivityKind.InCombat);

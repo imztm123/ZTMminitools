@@ -10,6 +10,12 @@ public static class MobPullPolicy
 {
 	private static readonly string[] EurekaOrthosExcludedNames = { "美拉西迪亚复制体", "亚灵智慧之灵", "拉米亚女王", "美拉西迪亞複製體", "亞靈智慧之靈", "拉米亞女王" };
 
+    // Keep these ranged enemies at lethal pull risk. This is separate from
+    // the actual ranged threat catalogue and the immediate self-defence list.
+    public static bool OrthosHighRiskRanged(uint id,string? name=null) =>
+        id is 12216 or 12232 or 12235 || (id==0 && name?.Trim() is
+            "正统冥鬼之眼" or "正統冥鬼之眼" or "正统浮游炮主板" or "正統浮游炮主板" or "正统杜尔迦" or "正統杜爾迦");
+
 	// The quota fallback may relax ordinary avoid lists, but must not
     // initiate a fight with a dread beast to open the passage.
     public static bool QuotaEligible(uint dungeon,uint nameId) =>
@@ -39,7 +45,7 @@ public static class MobPullPolicy
 		// Apply before mode-specific filters. These are BNpcName IDs, independent of UI language.
 		if (IsForgivenDoubt(dungeonId, floor, nameId)
 			|| (dungeonId == 4 && (nameId == 14204 || name?.Trim() is "交错路卡玛" or "交錯路卡瑪")) // 交错路卡玛
-			|| (dungeonId == 3 && (nameId is 12212 or 12218 or 12322 or 12323 or 12324
+			|| (dungeonId == 3 && (OrthosHighRiskRanged(nameId,name) || nameId is 12212 or 12218 or 12322 or 12323 or 12324
 				|| name?.Trim() is "正统百目妖" or "正统卡托布莱帕斯" or "正统卡托步莱帕斯" or "正統百目妖" or "正統卡托布萊帕斯" or "正統卡托步萊帕斯")))
 			return false;
 		if (dungeonId == 3u && mode == FarmingMode.Hoard && IsEurekaOrthosExcludedName(name))

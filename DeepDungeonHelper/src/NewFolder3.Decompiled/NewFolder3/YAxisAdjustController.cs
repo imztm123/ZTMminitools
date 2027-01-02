@@ -298,6 +298,7 @@ internal sealed class YAxisAdjustController : IDisposable
 	{
 		if (width >= 36 * em) ImGui.SameLine();
 		ImGui.TextUnformatted(L10n.Text("快捷偏移", "Quick offset"));
+        if(ImGui.IsItemHovered()) ImGui.SetTooltip(L10n.Text("按一次切换到预设高度，再按一次归零。","Press to apply the preset. Press again to return to zero."));
 		ImGui.SameLine();
 		float height = _configuration.PresetHeight;
 		ImGui.SetNextItemWidth(em * 4.8f);
@@ -310,11 +311,21 @@ internal sealed class YAxisAdjustController : IDisposable
 		shortcuts.DrawBinding(GuideShortcut.Height);
 	}
 
-	internal void ApplyHeightShortcut()
-	{
-		if (!MayApplyOffset || _objects.LocalPlayer == null || !float.IsFinite(_configuration.PresetHeight)) return;
-		SetOffset(_configuration.PresetHeight, persist: true);
-	}
+    internal bool HeightShortcutAllowed => MayApplyOffset && !_groundTeamJob && _objects.LocalPlayer is {IsDead:false};
+    internal static float ToggleHeight(float current,float preset)
+    {
+        if(!float.IsFinite(preset)) return current;
+        float height=Math.Clamp(preset,-15f,15f);
+        return Math.Abs(current-height)<.0001f ? 0f : height;
+    }
+
+    internal void ApplyHeightShortcut()
+    {
+        if (!HeightShortcutAllowed || !float.IsFinite(_configuration.PresetHeight)) return;
+        // A temporary chest or rescue lease can mask the underlying height.
+        // Change the baseline only, never release a lease or disable auto-offset.
+        SetOffset(ToggleHeight(_configuration.MovementYSubtract,_configuration.PresetHeight), persist:true);
+    }
 
 	public void DrawOverlay()
 	{

@@ -74,6 +74,11 @@ public sealed class FsdSettings : MovementOptions
 	// settings keep their stored value when switching movement profiles.
 	public bool InstantTeleportEnabled { get; set; } = false;
 
+    // Login selection only. Do not store launcher credentials or session data.
+    public bool KeepClientOnLobbyError { get; set; }
+    public bool AutoLoginOnTitle { get; set; }
+    public string LobbyCharacterId { get; set; } = string.Empty;
+
 	public bool PreventDutyInactivity { get; set; } = true;
 
 	// Independent of the run-owned movement channel and the forced-movement setting.

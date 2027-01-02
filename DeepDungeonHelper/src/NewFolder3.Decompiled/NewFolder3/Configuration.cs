@@ -29,6 +29,9 @@ public sealed class Configuration : IPluginConfiguration, IFsdSettingsStore
 
 	public int HeightModifiers { get; set; }
 
+    public int ManualKey { get; set; }
+    public int ManualModifiers { get; set; }
+
 	public int ScreenshotKey { get; set; }
 
 	public int ScreenshotModifiers { get; set; }

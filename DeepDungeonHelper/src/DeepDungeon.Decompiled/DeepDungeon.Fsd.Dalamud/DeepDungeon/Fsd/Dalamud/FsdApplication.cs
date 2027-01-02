@@ -729,6 +729,18 @@ public sealed class FsdApplication : IFsdApplication, IDisposable
 		_ownedEncounter?.DrawOverlay();
 	}
 
+    public bool CanToggleManual => _module.CanToggleManual;
+    public void SetManualBindingDrawer(Action drawer) => _module.DrawManualBinding=drawer;
+    public void ToggleManualControl()
+    {
+        if (!CanToggleManual) return;
+        var before=_module.ManualInterventionActive;
+        _module.ToggleManualControl();
+        if (_module.ManualInterventionActive && before && !_module.ManualResumePending)
+            PrintCommandMessage(L10n.Text("已保持手动。待全员存活、角色站稳并结束交互后再按一次继续。",
+                "Still under manual control. Wait for everyone to revive and stand still, then press again."));
+    }
+
 	public bool DrawLauncher(bool screenshot) => _module.DrawLauncher(screenshot);
 
 	public void DrawRunSummary() => _module.DrawRunSummary();

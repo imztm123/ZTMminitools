@@ -117,9 +117,13 @@ internal partial class FsdEngine
                     !automatic ? no : partyDisabled ? L10n.Text("组队时关闭","Off in party") : yes,grounded ? null : active);
                 Row(L10n.Text("灵活动态偏移","Dynamic offset"),!dynamicOffset ? no : active ? yes :
                     L10n.Text("暂不生效","Inactive"),active && dynamicOffset ? true : null);
+                Row(GuardTitle,LobbyGuardState,_configuration.KeepClientOnLobbyError && _lobbyAssistant?.GuardReady==true ? true : null);
+                Row(LoginTitle,LobbyLoginState,_configuration.AutoLoginOnTitle && LoginConfigured && _lobbyAssistant?.LoginFault!=true ? true : null);
                 Row(L10n.Text("当前实际偏移","Current offset"),$"{offset:0.0} m",null);
                 ImGui.EndTable();
             }
+            if (!_configuration.KeepClientOnLobbyError || !_configuration.AutoLoginOnTitle || !LoginConfigured)
+                ImGui.TextWrapped(L10n.Text("掉线重连可选。前往「辅助 > 防挂机」开启保护并绑定登录角色。","Optional reconnect. Set up protection and auto-login in Assist > Idle prevention."));
             if (!active || !dynamicOffset || (offset == 0 && _currentDeepDungeonState.FloorKind == DeepDungeonFloorKind.Mob))
                 ImGui.TextWrapped(L10n.Text("未使用偏移时可能踩到陷阱。请在「辅助 > 高度偏移」检查，U 宫建议同时开启两项。","Without an offset you may trigger traps. Check Assist > Height offset. Enable both options for Orthos."));
             if (proactive != true)

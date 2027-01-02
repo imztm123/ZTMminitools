@@ -398,6 +398,8 @@ internal sealed partial class FloorExplorationController : IDisposable
 		_chatWatchers = watchers;
 		context.ClearingTargetId = null;
 		context.LastResortTargetId = 0;
+        if (!context.Revival.Applies(dungeonId,floor)) context.Revival.Reset();
+        context.FailedPulls.Reset(context.Metrics?.ConfirmedKills??0);
         context.PullResets.Reset();
         chase.IsTargetBlocked = id =>
 			context.IsCombatTargetSuppressed(id)
@@ -625,7 +627,8 @@ internal sealed partial class FloorExplorationController : IDisposable
                 .WithIntuition(_ctx.FarmingPlan,_ctx.Configuration.SearchHoardWithIntuitionOnly,_ctx.Knowledge.Floor),
                 RecordReplayEvent, CanClearChestOvercap);
 		}
-		_siteSearch = new SiteSearchBoundary(_siteDriver, () => _scopeDd, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => ObjectEvidence.Current);
+		_siteSearch = new SiteSearchBoundary(_siteDriver, () => _scopeDd, () => Service.LocalPlayer?.Position ?? Vector3.Zero, () => ObjectEvidence.Current)
+            { FailedPulls=_ctx?.FailedPulls };
 		_navigation?.Cancel();
 		UpdateEncounterTask();
 		NavDiag.Navigation = _navigation;
@@ -640,7 +643,7 @@ internal sealed partial class FloorExplorationController : IDisposable
     private unsafe EnemyChaseTarget? SelectHoardBlocker(Vector3 player, Vector3 chest, ulong previous)
     {
         var dd = _scopeDd;
-        if (dd == null || _normalActivity.InCombat || CombatTargetingHelpers.CombatActive() ||
+        if (dd == null || _ctx.Revival.Active || _normalActivity.InCombat || CombatTargetingHelpers.CombatActive() ||
             PriorityAggroTargeting.MimicNearby(player,chest)) return null;
         int playerRoom = RoomIndexOf(dd,player) ?? -1;
         int chestRoom = RoomIndexOf(dd,chest) ?? -1;
@@ -666,8 +669,10 @@ internal sealed partial class FloorExplorationController : IDisposable
 
     private unsafe EnemyChaseTarget? SelectClearingTarget(Vector3 position, bool allowNew, bool quotaSearchExhausted)
 	{
-		if (!_ctx.Duty.IsBossFloor && (_ctx.ProtectHoardRoute || _ctx.Duty.PassageOpen
+		if (_ctx.Revival.Applies(DungeonId,Floor) && _ctx.Revival.PauseOutput) return null;
+        if (!_ctx.Duty.IsBossFloor && (_ctx.Revival.Active || _ctx.ProtectHoardRoute || _ctx.Duty.PassageOpen
 			|| _normalActivity.PassageOpen || _normalActivity.InCombat || CombatTargetingHelpers.CombatActive())) allowNew = false;
+        _ctx.FailedPulls.Observe(_ctx.Metrics?.ConfirmedKills??0,_ctx.Duty.PassageOpen || _normalActivity.PassageOpen);
 		float range = _ctx.CombatAssist.GetEngageRange();
 		DateTime utcNow = DateTime.UtcNow;
 		_selectionNowUtc = utcNow;
@@ -706,7 +711,7 @@ internal sealed partial class FloorExplorationController : IDisposable
 				mob => MobPullPolicy.QuotaEligible(DungeonId,mob.NameId) && !_ctx.CoolingNewPull(mob)
                     && !_ctx.IsCombatTargetSuppressed(mob.GameObjectId)
 					&& !(_coordRecoveryController?.IsPullTargetUnavailable(mob.GameObjectId, mob.Position, utcNow) ?? false),
-				previousOverride);
+                previousOverride,DungeonId,Floor,_ctx.FailedPulls.Exhausted);
 			if (last != null)
 			{
 				enemyChaseTarget = new EnemyChaseTarget(last.GameObjectId, last.Position);
@@ -719,6 +724,11 @@ internal sealed partial class FloorExplorationController : IDisposable
 				}
 			}
 		}
+        if(allowNew && (enemyChaseTarget.HasValue || quotaSearchExhausted) &&
+            _ctx.FailedPulls.Sweep(enemyChaseTarget.HasValue,utcNow))
+            RecordReplayEvent("quota-unreachable-sweep",new {floor=Floor,blocked=_ctx.FailedPulls.Blocked,
+                passes=_ctx.FailedPulls.EmptySweeps,offset=CombatPositionNavigation.CurrentYOffset,
+                flexible=_ctx.Configuration.FlexibleDynamicOffsetEnabled});
 		_ctx.ClearingTargetId = enemyChaseTarget?.GameObjectId;
 		if (acquisitionFailure != _lastChaseAcquisitionFailure)
 		{
@@ -738,7 +748,9 @@ internal sealed partial class FloorExplorationController : IDisposable
 		}
 		if (!enemyChaseTarget.HasValue && acquisitionFailure != EnemyChaseAcquisitionFailure.None)
 		{
-			_status = $"等待清怪目标：{acquisitionFailure}";
+			_status = _ctx.FailedPulls.Stalled
+                ? L10n.Text("清怪站位受阻，等待可攻击目标。请检查偏移与视线。","No usable firing position. Waiting for a viable target. Check height and line of sight.")
+                : $"等待清怪目标：{acquisitionFailure}";
 		}
 		return enemyChaseTarget;
 	}
@@ -927,6 +939,114 @@ internal sealed partial class FloorExplorationController : IDisposable
 			_coordPipeline.ExecuteFloorMovement(_coordReal, null, CoordEscapeActive, localPlayer.Position);
 		}
 	}
+
+    internal void PauseFloorForRevival()
+    {
+        if (!UsesSiteCoordination || IsDisposed) return;
+        StopReturnMotion();
+        _floorNoProgressWatchdog.Reset();
+        _lastFloorNoProgressAction=FloorNoProgressAction.None;
+        _coordPipeline?.ParkForRevival();
+        if (_siteDriver!=null)
+        {
+            _siteDriver.CommitProtected=false;
+            _siteDriver.SetRecoveryChests(true);
+            _siteDriver.MarkRouteDirty();
+        }
+        Pulls.Observe(null,FloorObjectiveKind.None,null,DateTime.UtcNow);
+        Objectives.ClearObjectiveDecision();
+        _outputWatch.Reset();
+        _recoveryTraceAfter=0;
+    }
+
+    private long _recoveryTraceAfter;
+    private string _lastRecoveryStage="";
+    internal unsafe bool RecoverAfterRevival(InstanceContentDeepDungeon* dd)
+    {
+        var window=_ctx.Revival;
+        if (!window.Applies(DungeonId,Floor) || Service.LocalPlayer is not {IsDead:false} pc) return false;
+        EnsureCoordScope(dd);
+        long now=Environment.TickCount64;
+        bool inCombat=CombatTargetingHelpers.CombatActive();
+        bool defending=inCombat && EnemyChaseHelper.CountAggroedHostiles()>0;
+        bool danger=_navigation.NeedsSafetyPlan || MechanicExecutionState.MovementBlocked ||
+            MechanicExecutionState.ActionsBlocked || _ctx.Encounters is EncounterMechanicHost { GazeTurn:not null };
+        var policy=Items.Policy;
+        bool nearby=policy.Threat.NearbyCount>0;
+        bool busy=ItemUse.Pending!=null || ItemUse.DispatchedThisUpdate ||
+            Service.Condition[ConditionFlag.Casting] || pc.IsCasting;
+        uint debuff=0;
+        foreach(IStatus status in pc.StatusList)
+            if(RevivalWindow.Weakness(status.StatusId)) { debuff=status.StatusId; break; }
+
+        long elapsed=window.Elapsed(now);
+        bool pending=window.Hold(now,pc.CurrentHp,pc.MaxHp,defending,danger,busy,nearby,debuff!=0);
+        // The first idle check after recovery must start a new interval, even
+        // when the character spent the entire status duration with no objective.
+        _floorNoProgressWatchdog.Reset();
+        _lastFloorNoProgressAction=FloorNoProgressAction.None;
+        _siteDriver.SetRecoveryChests(pending && !defending);
+        if (!pending)
+        {
+            _ctx.ForgetPreparation();
+            _chaseHelper.Reset();
+            _siteSearch.MarkRouteDirty();
+        }
+        bool opening=false;
+        if (pending && !defending)
+        {
+            StopReturnMotion();
+            _ctx.ClearingTargetId=null;
+            _ctx.LastResortTargetId=0;
+            _ctx.CombatAssist.Suspend();
+            if (!inCombat && !busy && !danger && elapsed>=550 && elapsed<9000 &&
+                _ctx.FarmingPlan is {TeamMember:false,ReusesSave:false} &&
+                CurrentInteractionAttempt==null && ShouldRunGeneralTick() && Items.CanAttemptPomanderUse())
+                Items.TryRecovery(dd,Survey);
+            if (window.CanLoot && !inCombat && ItemUse.Pending==null && !ItemUse.DispatchedThisUpdate &&
+                !FixedPartyRuntimeBridge.BlocksFloorExploration && !_ctx.Rescue.Active &&
+                ObjectEvidence.Current is {Available:true} && !_ctx.Duty.IsTransitioning &&
+                !_ctx.Duty.StateReadFailed && !_ctx.DutyCompletionObserved && !_ctx.DutyFailureObserved)
+            {
+                SyncLiveRunOptions(dd);
+                _normalActivity=new FloorActivity(_ctx.Duty.PassageOpen,false);
+                _siteSearch.SetActivity(in _normalActivity);
+                _siteSearch.Tick();
+                opening=_siteSearch.Head is {Kind:ObjectiveSiteKind.ConfirmedChest};
+                if (opening)
+                {
+                    RefreshCoordObjectiveDecision();
+                    UpdateFloorActive(dd);
+                    RefreshCoordObjectiveDecision();
+                }
+                else if (_coordPipeline.HasObjectiveOperation)
+                {
+                    _coordPipeline.ParkForRevival();
+                    _siteDriver.CommitProtected=false;
+                    Objectives.ClearObjectiveDecision();
+                }
+            }
+            if (!opening)
+                _coordPipeline.ExecuteFloorMovement(_coordReal,null,_navigation.NeedsSafetyPlan,pc.Position);
+            if (!_ctx.StatusIsError)
+            {
+                _status=opening ? L10n.Text("衰弱中，仅收取可用宝箱","Weakened · collecting available chests only") :
+                    window.Weak ? L10n.Text("等待衰弱消失，暂停主动开怪","Waiting for Weakness to end · no new pulls") :
+                    L10n.Text("重生后检查血量、保命道具和附近威胁","Checking HP, supplies and threats after revival");
+            }
+        }
+        string stage=!pending?"ready":defending?"defend":opening?"chest":window.Weak?"weakness":"recover";
+        if (_recoveryTraceAfter<=now || stage!=_lastRecoveryStage)
+        {
+            _recoveryTraceAfter=now+10000;
+            _lastRecoveryStage=stage;
+            RecordReplayEvent("revival-recovery",new { area=DungeonId,floor=Floor,elapsed,stage,debuff,
+                hp=pc.CurrentHp,maxHp=pc.MaxHp,nearby=policy.Threat.NearbyCount,defending,danger,busy,
+                raising=dd->Items[14].IsActive,stock=dd->Items[14].Count,waiting=pending,
+                chest=opening?_siteSearch.HeadToken.Key:null });
+        }
+        return pending && !defending;
+    }
 
 	internal unsafe void PrepareNormalDecision(InstanceContentDeepDungeon* dd)
 	{
@@ -1169,7 +1289,8 @@ internal sealed partial class FloorExplorationController : IDisposable
 			EvidenceValid: evidenceValid,
 			RoomIndex: roomIndex,
 			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true,
-			WaitingForLamp: _siteDriver?.PartyLampWaitReason != null);
+			WaitingForLamp: _siteDriver?.PartyLampWaitReason != null,
+            Recovering: context.Revival.Applies(DungeonId,Floor));
 		FloorNoProgressAction action = _floorNoProgressWatchdog.Observe(in conditions, DateTime.UtcNow);
 		_lastFloorNoProgressAction = action;
 		if (action == FloorNoProgressAction.None)
@@ -2558,7 +2679,9 @@ internal sealed partial class FloorExplorationController : IDisposable
 			NoProgressIdleSeconds: idle > 0 ? idle : null,
 			WaitingForLamp: _coordPipeline?.PassageOperation?.WaitingForLamp == true || _siteDriver?.PartyLampWaitReason != null,
 			WaitingForParty: _coordPipeline?.PassageOperation?.WaitingForParty == true,
-			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true);
+			WaitingForUnlock: _siteDriver?.WaitingForUnlock == true,
+            WaitingForRecovery: _ctx.Revival.Applies(DungeonId,Floor) && _ctx.Revival.Weak &&
+                _ctx.Revival.PauseOutput && activeChest==null);
 	}
 
 	internal FloorWorkDebugSnapshot GetDebugSnapshot()

@@ -597,6 +597,8 @@ public sealed class FloorPhaseController
                 if ((_phase == FloorPhase.FloorActive || _phase == FloorPhase.FloorSetup) &&
                     floorRuntime.TryEvadeZaghnal(instanceContentDeepDungeon))
             {
+                if (_ctx.Revival.Applies(_ctx.Duty.DungeonId,_ctx.Duty.Floor))
+                    _ctx.Revival.DuringEscape(CombatTargetingHelpers.CombatActive() && EnemyChaseHelper.CountAggroedHostiles()>0);
                 _ctx.Rescue.Yield();
                 return;
             }
@@ -620,6 +622,7 @@ public sealed class FloorPhaseController
 				}
 				if (floorRuntime.UsesSiteCoordination && _phase == FloorPhase.FloorActive)
 				{
+                if (floorRuntime.RecoverAfterRevival(instanceContentDeepDungeon)) return;
 					if (floorRuntime.TryPartyReturn(instanceContentDeepDungeon)) return;
                 floorRuntime.PrepareNormalDecision(instanceContentDeepDungeon);
 				}
@@ -757,6 +760,13 @@ public sealed class FloorPhaseController
 		status = string.Empty;
 		RunContext ctx = _ctx;
 		FloorExplorationController floorRuntime = _floorRuntime;
+        if (ctx is { } guarded && guarded.Revival.Applies(guarded.Duty.DungeonId,guarded.Duty.Floor)
+            && guarded.Revival.PauseOutput)
+        {
+            guarded.CombatAssist.Suspend();
+            status="post-raise-recovery";
+            return false;
+        }
         if (ctx?.Encounters is EncounterMechanicHost { GazeTurn: not null })
         {
             // Preserve the engaged target and the ground AoE path. Do not issue a fresh attack.
@@ -1662,6 +1672,15 @@ public sealed class FloorPhaseController
 			if (!_waitingForRevival)
 			{
 				_waitingForRevival = true;
+                if (!_ctx.FarmingPlan.ReusesSave && !_ctx.Duty.IsBossFloor)
+                {
+                    _ctx.Revival.Death(dd->DeepDungeonId,dd->Floor);
+                    if (_ctx.Revival.Applies(dd->DeepDungeonId,dd->Floor))
+                        _floorRuntime?.PauseFloorForRevival();
+                    _ctx.ForgetPreparation();
+                    _ctx.CombatAssist.Suspend();
+                    _chaseHelper.Reset();
+                }
 				_raisingWhenDead = raisingActive || (_floorRuntime != null &&
                     _floorRuntime.Floor==dd->Floor && _floorRuntime.DungeonId==dd->DeepDungeonId &&
                     _floorRuntime.Items.JustHadRaising(Environment.TickCount64));

@@ -139,26 +139,40 @@ internal sealed class EnemyChaseHelper
 	// After surveying reachable rooms, retry non-excluded enemies even without room metadata.
 	// A temporarily suppressed normal mob is not evidence that the entire floor is excluded.
 	internal static IBattleChara? PickQuotaFallback(IEnumerable<IGameObject> objects, Vector3 origin,
-		Func<IBattleChara, bool> excluded, Func<IBattleChara, bool> available, ulong previous)
+		Func<IBattleChara, bool> excluded, Func<IBattleChara, bool> available, ulong previous, uint dungeon=0, int floor=0,
+        Func<ulong,bool> exhausted=null)
 	{
-		IBattleChara? ordinary = null, lastResort = null;
-		bool hasOrdinary = false;
-		foreach (var obj in objects)
-		{
-			if (obj is not IBattleNpc mob || mob.ObjectKind != ObjectKind.BattleNpc || mob.SubKind != 5
-				|| mob.IsDead || !mob.IsTargetable || mob.CurrentHp == 0) continue;
-			bool avoided = excluded(mob);
-			if (!avoided) hasOrdinary = true;
-			if (!available(mob)) continue;
-			if (!avoided)
-			{
-				if (ordinary == null || DistSqXZ(origin, mob.Position) < DistSqXZ(origin, ordinary.Position))
-					ordinary = mob;
-			}
-			else if (lastResort == null || mob.GameObjectId == previous || (lastResort.GameObjectId != previous
-				&& DistSqXZ(origin, mob.Position) < DistSqXZ(origin, lastResort.Position)))
-				lastResort = mob;
-		}
+        IBattleChara ordinary = null, lastResort = null;
+        AggroThreat ordinaryRisk=AggroThreat.Lethal, avoidedRisk=AggroThreat.Lethal;
+        bool hasOrdinary = false;
+        foreach (var obj in objects)
+        {
+            if (obj is not IBattleNpc mob || mob.ObjectKind != ObjectKind.BattleNpc || mob.SubKind != 5
+                || mob.IsDead || !mob.IsTargetable || mob.CurrentHp == 0) continue;
+            bool avoided=excluded(mob);
+            // A brief cooldown isn't proof that only excluded enemies remain.
+            // Revalidate sight/HP first so a newly reachable enemy wins at once.
+            bool usable=available(mob);
+            if (!avoided && (usable || exhausted?.Invoke(mob.GameObjectId)!=true)) hasOrdinary=true;
+            if (!usable) continue;
+            var risk=PriorityAggroTargeting.PullRisk(dungeon,floor,mob.NameId,mob.NameId==0?mob.Name?.TextValue:null);
+            if (!avoided)
+            {
+                if (ordinary==null || risk<ordinaryRisk || risk==ordinaryRisk &&
+                    DistSqXZ(origin,mob.Position)<DistSqXZ(origin,ordinary.Position))
+                {
+                    ordinary=mob;
+                    ordinaryRisk=risk;
+                }
+            }
+            else if (lastResort==null || risk<avoidedRisk || risk==avoidedRisk &&
+                (mob.GameObjectId==previous || lastResort.GameObjectId!=previous &&
+                DistSqXZ(origin,mob.Position)<DistSqXZ(origin,lastResort.Position)))
+            {
+                lastResort=mob;
+                avoidedRisk=risk;
+            }
+        }
 		return hasOrdinary ? ordinary : lastResort;
 	}
 

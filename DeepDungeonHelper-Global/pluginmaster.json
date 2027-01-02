@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宫引路人国际服版）",
     "Punchline": "Deep dungeon exploration assistant for the global client.",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.6.1",
+    "AssemblyVersion": "1.0.6.2",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "Global build for the English client. Use /ddh for settings, /ddh mini for the mini bar, /ddh start to begin, /ddh stop to stop, /ddh status for progress and /ddh help for commands. Requires Palantir and a supported rotation plugin. Do not install alongside the CN edition.",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-Global",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.6.1-global.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.6.1-global.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.6.1-global.zip",
-    "LastUpdate": "1798817134",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.6.2-global.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.6.2-global.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-Global/DeepDungeonHelper-v1.0.6.2-global.zip",
+    "LastUpdate": "1798876599",
     "Tags": [
       "deep dungeon",
       "DDH",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "Fixed extended target clearing on Pilgrim’s Traverse F99 when one boss reaches 1 HP and the player needs the other color. Existing spike, movement lock and Drain Aether checks stay in effect. PT F90 now enables knockback protection during combat and restores the previous setting afterward. Party Climb and Party Summit Rush now offer Set count and Unlimited. All players must match modes and limits before starting. Only a verified new save may be reset after the entire party has received its rewards and another climb is due. The last save is kept. When resuming solo or with the original party, the default is one climb. The resumed climb counts as the first. The original save stays intact. Further climbs require a free slot for each player. A single-set takeover still stops after that set. Resize the in-game icon from 60% to 200% under Settings → Overlays. Reset its size or position separately. Targeted hoard members can see the leader’s stop condition. Added Shinyu to the Moon tier of Special thanks."
+    "Changelog": "Optional lobby protection and character auto-login with queue recovery. Improved party Raise confirmation, post-revival safety, enemy selection, coffer handling and repeated entry. Added a manual control shortcut and a two-way height toggle. Both login options are off by default under Assist → Idle prevention."
   }
 ]

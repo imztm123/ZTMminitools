@@ -38,6 +38,7 @@ internal static class FsdActivityPresenter
 			FsdActivityKind.ClearingMonsters => L10n.Text("清理怪物", "Clearing enemies"),
 			FsdActivityKind.InCombat => L10n.Text("战斗中", "In combat"),
 			FsdActivityKind.BossCombat => L10n.Text("挑战首领", "Fighting boss"),
+            FsdActivityKind.WaitingForRecovery => L10n.Text("等待衰弱消失","Waiting for Weakness"),
 			FsdActivityKind.WaitingForLamp => L10n.Text("等待传送点就绪", "Waiting for passage"),
 			FsdActivityKind.WaitingForParty => L10n.Text("等待队友集合", "Gathering party"),
 			FsdActivityKind.WaitingForUnlock => L10n.Text("等待队员激活传送点", "Waiting for activation"),
@@ -52,7 +53,7 @@ internal static class FsdActivityPresenter
 		return snapshot.Kind switch
 		{
 			FsdActivityKind.ErrorStopped => FsdActivityTone.Error,
-			FsdActivityKind.Paused or FsdActivityKind.LeavingDuty or FsdActivityKind.DeletingSave or FsdActivityKind.Transitioning or FsdActivityKind.ObservingUnavailable or FsdActivityKind.WaitingIntuition or FsdActivityKind.ConfirmingChestConditions or FsdActivityKind.WaitingChestResult or FsdActivityKind.Replanning or FsdActivityKind.WaitingForParty or FsdActivityKind.WaitingForUnlock or FsdActivityKind.WaitingForLamp => FsdActivityTone.Waiting,
+			FsdActivityKind.Paused or FsdActivityKind.LeavingDuty or FsdActivityKind.DeletingSave or FsdActivityKind.Transitioning or FsdActivityKind.ObservingUnavailable or FsdActivityKind.WaitingIntuition or FsdActivityKind.ConfirmingChestConditions or FsdActivityKind.WaitingChestResult or FsdActivityKind.Replanning or FsdActivityKind.WaitingForParty or FsdActivityKind.WaitingForUnlock or FsdActivityKind.WaitingForLamp or FsdActivityKind.WaitingForRecovery => FsdActivityTone.Waiting,
 			FsdActivityKind.InCombat or FsdActivityKind.BossCombat or FsdActivityKind.ClearingMonsters => FsdActivityTone.Combat,
 			FsdActivityKind.Completed => FsdActivityTone.Complete,
 			FsdActivityKind.Standby or FsdActivityKind.Unknown => FsdActivityTone.Muted,

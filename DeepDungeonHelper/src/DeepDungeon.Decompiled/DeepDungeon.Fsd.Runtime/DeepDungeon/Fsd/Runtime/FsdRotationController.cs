@@ -25,7 +25,7 @@ public sealed class FsdRotationController(Func<FsdRotationProvider, FsdRotationS
 	public void Update(bool runActive, FarmingMode? mode, in DeepDungeonStateSnapshot state, bool inCombat, FsdRotationSettings settings, bool suppressOutput = false, long preparationSequence = 0L, bool playerAvailable = true)
         => UpdateWithGaze(runActive, mode, in state, inCombat, settings, suppressOutput, preparationSequence, playerAvailable);
 
-    public void UpdateWithGaze(bool runActive, FarmingMode? mode, in DeepDungeonStateSnapshot state, bool inCombat, FsdRotationSettings settings, bool suppressOutput = false, long preparationSequence = 0L, bool playerAvailable = true, bool gazePause = false)
+    public void UpdateWithGaze(bool runActive, FarmingMode? mode, in DeepDungeonStateSnapshot state, bool inCombat, FsdRotationSettings settings, bool suppressOutput = false, long preparationSequence = 0L, bool playerAvailable = true, bool gazePause = false, bool revivalPause = false)
 	{
 		if (!runActive || !settings.TryValidate(out string _))
 		{
@@ -39,11 +39,12 @@ public sealed class FsdRotationController(Func<FsdRotationProvider, FsdRotationS
 			_preparationSequence = 0L;
 			return;
 		}
-		if (!state.IsValid || state.IsTransitioning || !playerAvailable)
+		bool pauseOnDeath=revivalPause && _inDuty && DesiredEnabled && _provider==settings.Provider;
+        if (!state.IsValid || state.IsTransitioning || (!playerAvailable && !pauseOnDeath))
 		{
 			return;
 		}
-		bool flag = !suppressOutput && state.FloorKind != DeepDungeonFloorKind.Result;
+		bool flag = !revivalPause && !suppressOutput && state.FloorKind != DeepDungeonFloorKind.Result;
 		bool flag2;
 		if (flag)
 		{
@@ -118,13 +119,13 @@ public sealed class FsdRotationController(Func<FsdRotationProvider, FsdRotationS
             }
 			bool flag4 = setEnabled(_provider, flag3, text);
 			FsdRotationState after = readState(_provider);
-			if (temporaryGaze && !flag4)
+			if ((temporaryGaze || pauseOnDeath) && !flag4)
             {
                 // The action gate still blocks turning attacks. A provider
                 // declining a temporary pause cannot cancel an escape path.
                 // Never suppress a genuine duty-entry or enable failure.
-                text2 = "gaze-pause-declined";
-                if (after != FsdRotationState.Off) _leaveOff = scope;
+                text2 = pauseOnDeath ? "revival-pause-declined" : "gaze-pause-declined";
+                if (temporaryGaze && after != FsdRotationState.Off) _leaveOff = scope;
             }
             else FailedProvider = flag4 ? null : _provider;
 			record?.Invoke(new FsdRotationControlEvent(_provider, flag3, before, after, flag4, text2, state.DungeonId, state.Floor));

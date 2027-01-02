@@ -443,4 +443,31 @@ public sealed unsafe class PriorityAggroTests
 			_ => throw new NotSupportedException(method?.Name)
 		};
 	}
+
+    [Theory,InlineData(89,12216u,12211u),InlineData(93,12232u,12229u),InlineData(98,12235u,12225u)]
+    public void Fresh_melee_before_ranged_before_lethal_after_revival_and_quota_search(int floor,uint eliteId,uint rangedId)
+    {
+        var ordinary=Mob(1);
+        var ranged=Mob(rangedId);
+        var lethal=Mob(eliteId);
+        var forbidden=Mob(12323);
+        ((Fake)ordinary).Position=new Vector3(31,0,0);
+        ((Fake)ranged).Position=new Vector3(18,0,0);
+        ((Fake)lethal).Position=Vector3.One;
+        var actors=new[]{forbidden,lethal,ranged,ordinary};
+        bool Allowed(IBattleChara actor)=>MobPullPolicy.QuotaEligible(3,actor.NameId);
+        IBattleChara? Next()=>EnemyChaseHelper.PickQuotaFallback(actors,Vector3.Zero,
+            m=>!MobPullPolicy.CanInitiate(FarmingMode.DeepProgression,3,floor,m.NameId),Allowed,eliteId,3,floor);
+        Assert.Same(ordinary,Next());
+        ((Fake)ordinary).Dead=true;
+        Assert.Same(ranged,Next());
+        Assert.Same(ranged,EnemyChaseHelper.PickQuotaFallback(actors,Vector3.Zero,_=>true,Allowed,eliteId,3,floor));
+        ((Fake)ranged).Dead=true;
+        Assert.Same(lethal,Next());
+        ((Fake)lethal).Dead=true;
+        Assert.Null(Next());
+        ((Fake)ordinary).Dead=false;
+        Assert.Same(ordinary,Next());
+    }
+
 }

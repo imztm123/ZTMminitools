@@ -31,6 +31,8 @@ internal partial class FsdEngine
         new(Page.Assist,Pane.Potions,"恢复药剂","Potions","回血 恢复药 预设 库存 预警 阈值 复活 不死鸟 血量 藥水 healing preset"),
         new(Page.Assist,Pane.Strategy,"探索策略","Run strategy","魔陶器 原型 保留 优先级 道具决策 决策日志 远程威胁 item decisions 使用条件 自动使用 传送门 魔香 魔石 亚灵体 增加宝箱 改变敌人 解除诅咒 提高掉落 形态变化 Witching 感知宝藏 怪物名单 黑名单 白名单 预设 模板 简介 趣味 时间管理大师 残血战神 玻璃大炮 赌狗永不为奴 召唤师体验卡 分享 导入 导出 实况条件 styles description time health 魔法效果解除 强化攻击 强化防御 全景 咒印解除 大漩涡 缓速 恐慌装甲 减少敌人 重生 preset pomander serenity magicite incense demiclone blacklist whitelist"),
         new(Page.Assist,Pane.Potions,"自动进食","Food","食物 自动吃食物 吃饭 eat meal"),
+        new(Page.Assist,Pane.Activity,"大厅错误保护","Lobby error protection","自动防止大厅错误关闭游戏 掉线重连 斷線重連 大廳錯誤 防掉线 lobby error reconnect disconnect"),
+        new(Page.Assist,Pane.Activity,"自动登录","Auto-login","重登 掉线重连 自动登陆 自動登入 排队 排隊 角色ID 世界编号 角色编号 Content ID CID auto login reconnect queue"),
         new(Page.Assist,Pane.Activity,"自动探索防挂机","Inactivity prevention","挂机 掛機 閒置 无操作 無操作 強制退出 防掉线 afk idle automatic exploration"),
         new(Page.Assist,Pane.Boss,"自动位移","Automatic movement","自动走位 手动 手打 首领 Boss 躲避 走位 dodge manual"),
         new(Page.Assist,Pane.Movement,"移动辅助","Movement","分宫 四宫 冲刺 跳过状态 防击退 强制移动 防擊退 強制移動 提高移动速度 加速 移速 即刻传送 即刻傳送 瞬间传送 瞬間傳送 立即传送 立即傳送 免读条 免讀條 跳过读条 跳過讀條 传送加速 傳送加速 instant teleport teleport cast cast time aetheryte sprint knockback speed"),
@@ -41,7 +43,7 @@ internal partial class FsdEngine
         new(Page.Settings,Pane.Privacy,"截图模式","Screenshot mode","截图显示 截圖顯示 截图隐私 截圖隱私 截图 截圖 姓名板 玩家ID 玩家姓名 隐藏名字 隱藏名字 隐藏玩家姓名 隱藏玩家姓名 隐藏聊天框 隱藏聊天框 hide chat 热键 熱鍵 快捷键 快捷鍵 截屏 隐私 隱私 稱號 称号 部队简称 screenshot nameplate privacy hotkey hide player names"),
         new(Page.Assist,Pane.Height,"高度偏移","Height offset","自动偏移 灵活动态偏移 遁地 热键 快捷键 y axis hotkey"),
         new(Page.Map,Pane.None,"地图设置","Map settings","内建 详细地图 底图 palantir"),
-        new(Page.Settings,Pane.Commands,"快捷指令","Commands","命令 ddh"),
+        new(Page.Settings,Pane.Commands,"快捷指令","Commands","命令 ddh 临时手动接管 快捷键 接管快捷键 手動接管 熱鍵 继续自动探索 manual takeover resume pause hotkey"),
         new(Page.Settings,Pane.Notices,"消息提醒","Notifications","声音 提示音 闪烁 提醒测试 sound"),
         new(Page.Settings,Pane.Remote,"远程消息提醒","Remote notifications","微信 推送 密钥 discord webhook PushPlus Server酱 指定楼层 重生 测试消息 通知 push"),
         new(Page.Help,Pane.About,"深宫引路人","Deep Dungeon Helper","说明 反馈 社区 Discord"),
@@ -79,7 +81,7 @@ internal partial class FsdEngine
             foreach (var item in Features)
             {
                 if (!item.Matches(query)) continue;
-                string label = L10n.Text(item.Zh,item.En);
+                string label = item.Zh=="自动登录" ? LoginTitle : L10n.Text(item.Zh,item.En);
                 if(!CanShow(item.Pane))
                 {
                     if(redirectedToStrategy)continue;

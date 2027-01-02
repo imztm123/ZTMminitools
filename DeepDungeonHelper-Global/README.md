@@ -1,8 +1,19 @@
 # DeepDungeonHelper（深宫引路人国际服版）
 
-**Global build 1.0.6.1 · Dalamud API 15 · English game client**
+**Global build 1.0.6.2 · Dalamud API 15 · English game client**
 
 Built for the English game client using global Dalamud API 15. Stay nearby on high floors. Boss mechanics and third-party integrations depend on your setup.
+
+## Changes in 1.0.6.2
+
+- Optional lobby error protection and auto-login are available under **Assist → Idle prevention**. Both default to off. Guided setup links to each option. The preflight note can be skipped.
+- Choose **Use this character** or enter the numeric Content ID, optionally followed by `@worldID`. Enable auto-login after binding. An existing game session is required. Avoid duplicate features in DR.
+- On startup or a confirmed disconnect, DDH attempts to log in with the selected character. It leaves active queues alone and retries interrupted connections a limited number of times. Manual logout stays at the title screen. DDH does not renew credentials or start a new run.
+- A fallen party member checks incoming Raise prompts, including when another dialog is open. Return-to-start and exit prompts are excluded.
+- After revival on ordinary floors, check HP and supplies. While weakened, collect eligible coffers or wait without triggering the idle timeout. Self-defense remains available. The duty clock keeps running.
+- Reduce repeated targeting of enemies without a viable attack position. Three high-risk Orthos enemies now have lethal pull priority and are avoided by default.
+- Fix coffer retries after an ally has collected the loot. Enhanced coffer interaction can be set per player before the run. Fix facing delays during repeated entrance NPC interactions.
+- Bind manual control in **Settings → Commands**. Press again to resume. The height shortcut now toggles the preset and zero. Added an anonymous Star supporter.
 
 ## Changes in 1.0.6.1
 
@@ -195,7 +206,7 @@ Fixed unwanted pulls during combat, chest recovery and demiclone pickup retries.
 - Fixed full demiclone slots in Eureka Orthos. When summoning is allowed, DDH uses Doga first, then Onion Knight, then Unei, and retries the silver coffer after a slot opens.
 - Added potion presets for hoard hunts and climbs, plus a custom preset. Run history now shows the mode and total time. Only runs with at least one hoard contribute to the hourly average.
 - Added stop warnings, job and rotation tips, and acknowledgements in the guide.
-- [Download the global build](DeepDungeonHelper-v1.0.6.1-global.zip).
+- [Download the global build](DeepDungeonHelper-v1.0.6.2-global.zip).
 
 ## Install
 

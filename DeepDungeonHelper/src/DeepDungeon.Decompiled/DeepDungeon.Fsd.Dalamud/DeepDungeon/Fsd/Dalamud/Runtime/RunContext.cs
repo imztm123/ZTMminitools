@@ -129,10 +129,10 @@ public sealed class RunContext : IDisposable
 
     internal bool CanClearHoardBlocker(IBattleChara target) =>
         MayRecoverBanded && !Duty.IsBossFloor &&
-        !Duty.IsTransitioning && Knowledge.Floor?.HoardAcquired != true &&
+        !Duty.IsTransitioning && !Revival.Active && Knowledge.Floor?.HoardAcquired != true &&
         target.GameObjectId != 0 && target.SubKind == 5 && !target.IsDead && target.IsTargetable &&
         target.CurrentHp > 0 && !CombatTargetingHelpers.IsFighting(target) &&
-        !IsCombatTargetSuppressed(target.GameObjectId) && !IsPullExcluded(target) &&
+        !IsCombatTargetSuppressed(target.GameObjectId) && !CoolingNewPull(target) && !IsPullExcluded(target) &&
         PriorityAggroTargeting.PullRisk(this, target.NameId) == AggroThreat.Normal;
 
     // Only a winning chest attack claim grants permission. The normal frame
@@ -234,10 +234,30 @@ public sealed class RunContext : IDisposable
         ClearingTargetId=null;
         LastResortTargetId=0;
     }
+    internal readonly RevivalWindow Revival = new();
+    internal readonly PullFailureHistory FailedPulls=new();
     internal readonly PullResetGuard PullResets = new();
-    internal bool CoolingNewPull(IBattleChara actor) =>
-        !Duty.IsBossFloor && PullResets.Cooling(actor.GameObjectId,DateTime.UtcNow) &&
-        !CombatTargetingHelpers.IsFighting(actor);
+    internal bool CoolingNewPull(IBattleChara actor)
+    {
+        if (Duty.IsBossFloor) return false;
+        bool recovering=Revival.Applies(Duty.DungeonId,Duty.Floor);
+        if(!recovering && !FailedPulls.Any && !PullResets.Cooling(actor.GameObjectId,DateTime.UtcNow)) return false;
+        ulong id=actor.GameObjectId;
+        var now=DateTime.UtcNow;
+        if (recovering && !CombatTargetingHelpers.IsEngaged(actor)) return true;
+        if (PullResets.Cooling(id,now) && !CombatTargetingHelpers.IsFighting(actor)) return true;
+        if (!FailedPulls.Tracked(id) || !FailedPulls.Hold(id,actor.CurrentHp,CombatTargetingHelpers.IsEngaged(actor),
+            Configuration.FlexibleDynamicOffsetEnabled,now)) return false;
+        if (Service.LocalPlayer is { IsDead:false } pc &&
+            FailedPulls.MayProbe(id,pc.Position,actor.Position,CombatPositionNavigation.CurrentYOffset,now) &&
+            CombatPositionNavigation.CheckAttack(pc.Position,actor.Position,CombatAssist.GetEngageRange()).Allowed)
+        {
+            FailedPulls.ClearShot(id);
+            RecordDiagnostic?.Invoke("pull-standing-restored",new { floor=Duty.Floor, targetId=id });
+            return false;
+        }
+        return true;
+    }
 
     internal ulong LastResortTargetId { get; set; }
 
@@ -254,7 +274,8 @@ public sealed class RunContext : IDisposable
         if (HasHoardBlocker) return ClearingTargetId == target.GameObjectId && CanClearHoardBlocker(target);
         if (passageOpen) return CombatTargetingHelpers.IsEngaged(target);
 		return IsNewCombatTargetAllowed(target) || (target.GameObjectId != 0 && target.GameObjectId == LastResortTargetId
-			&& ClearingTargetId == target.GameObjectId && !ProtectHoardRoute);
+			&& ClearingTargetId == target.GameObjectId && !ProtectHoardRoute &&
+            MobPullPolicy.QuotaEligible(Duty.DungeonId,target.NameId));
 	}
 
 	internal bool IsNewCombatTargetAllowed(IBattleChara target)
@@ -282,6 +303,8 @@ public sealed class RunContext : IDisposable
 	{
         EntryView.Clear();
         PullResets.Reset();
+        FailedPulls.Reset();
+        Revival.Reset();
         Grips.BeginAttempt();
 		Manual.Reset();
         PendingSummit = null;

@@ -370,6 +370,22 @@ internal sealed class CoordPipeline
 		_encounter.Retire();
 	}
 
+    internal void ParkForRevival()
+    {
+        _objectiveOp?.OnSuspended();
+        _objectiveOp=null;
+        _boundSite=null;
+        _boundToken=default;
+        _selectedObjective=FloorObjectiveKind.None;
+        _lastWinner=null;
+        _claims.Clear();
+        _lastMasked.Clear();
+        _objectiveMaskedSec=0;
+        _lastTickUtc=DateTime.MinValue;
+        _idleAnchor=null;
+        _coordTickThrottle.Reset();
+    }
+
 	private void EnsureWorkOp(SiteSearchBoundary sb, in FloorFacts facts)
 	{
 		// A silver chest can disappear from the route for a few frames while a

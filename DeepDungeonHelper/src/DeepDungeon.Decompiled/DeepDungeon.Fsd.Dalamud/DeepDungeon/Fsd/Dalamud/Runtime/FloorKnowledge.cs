@@ -42,6 +42,18 @@ internal sealed class FloorKnowledge
 
 	private readonly HashSet<string> _completedProbes = new HashSet<string>(StringComparer.Ordinal);
 
+    // Scheduling only. A teammate's interaction is not a personal loot receipt.
+    private readonly HashSet<ulong> _skippedChestEntities = new();
+
+    internal bool SkipChest(ulong id)
+    {
+        if (id==0 || !_skippedChestEntities.Add(id)) return false;
+        Bump();
+        return true;
+    }
+
+    internal bool SkipScheduledChest(ulong id) => id!=0 && _skippedChestEntities.Contains(id);
+
 	private readonly HashSet<ulong> _completedChestEntities = new HashSet<ulong>();
 
 	private readonly HashSet<(int Room, RoomIntelPurpose Purpose)> _completedIntel = new HashSet<(int, RoomIntelPurpose)>();

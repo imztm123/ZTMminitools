@@ -32,7 +32,11 @@ internal static class PriorityAggroTargeting
 	// Risk is minimized when pulling, maximized only among enemies already on the enmity list.
 	internal static AggroThreat PullRisk(RunContext? context, uint nameId) =>
 		context == null || context.Duty.IsBossFloor ? AggroThreat.Normal
-			: Classify(context.Duty.DungeonId, context.Duty.Floor, nameId);
+			: PullRisk(context.Duty.DungeonId, context.Duty.Floor, nameId);
+
+    internal static AggroThreat PullRisk(uint dungeon,int floor,uint nameId,string? name=null) =>
+        dungeon==3 && floor>0 && MobPullPolicy.OrthosHighRiskRanged(nameId,name)
+            ? AggroThreat.Lethal : Classify(dungeon,floor,nameId);
 
 	// CN BNpcName row IDs. 14180 is both ranged and lethal, so it takes the lethal rank.
 	internal static AggroThreat Classify(uint dungeon, int floor, uint nameId) =>

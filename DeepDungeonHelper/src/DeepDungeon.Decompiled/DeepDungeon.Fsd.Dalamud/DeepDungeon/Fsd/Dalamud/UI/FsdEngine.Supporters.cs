@@ -26,7 +26,8 @@ internal static class SupporterList
         new(SupporterTier.Moon, "狐狸"),
         new(SupporterTier.Moon, "Rin"),
         new(SupporterTier.Moon, "Shinyu"),
-        new(SupporterTier.Star, "chiy")
+        new(SupporterTier.Star, "chiy"),
+        new(SupporterTier.Star, null)
     ];
 
     internal static Vector4 Ink(SupporterTier tier, bool paper, bool blocks) => tier switch

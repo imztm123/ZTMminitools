@@ -158,6 +158,7 @@ internal partial class FsdEngine : IDisposable
 	private readonly int?[] _recoveryPotionCounts = new int?[DungeonCatalog.All.Length];
 
 	private readonly FsdSettings _configuration;
+    private readonly Runtime.Lobby.LobbyAssistant _lobbyAssistant=new();
     private readonly BackgroundRendering _backgroundRendering = new();
 
 	private readonly FsdExecutionLease _executionLease;
@@ -1679,6 +1680,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Update(IFramework framework)
 	{
+        _lobbyAssistant.Update(_configuration);
 		_backgroundRendering.Update(_configuration.PauseBackgroundRendering);
 		UpdateLocalNotice();
 		VNav.Tick();
@@ -2081,6 +2083,7 @@ internal partial class FsdEngine : IDisposable
 
 	public void Dispose()
 	{
+        _lobbyAssistant.Dispose();
 		_backgroundRendering.Dispose();
         _runFloorIndex.Dispose();
 		_manualBoss.Stop();
@@ -3723,7 +3726,15 @@ internal partial class FsdEngine : IDisposable
 		ref DeepDungeonStateSnapshot currentDeepDungeonState = ref _currentDeepDungeonState;
 		bool inCombat = flag;
 		FsdRotationSettings rotation = _configuration.Rotation;
-		bool suppressOutput = flag2;
+        var recovery=_ddHost?.Context?.Revival;
+        bool recoveryScope=isRunActive && _ddHost?.Context is { EntryReadyForDuty:true, FarmingPlan:{ReusesSave:false},
+            DutyCompletionObserved:false, DutyFailureObserved:false } && currentDeepDungeonState is
+            {IsValid:true,IsInDuty:true,IsInDeepDungeonTerritory:true,IsTransitioning:false,FloorKind:DeepDungeonFloorKind.Mob};
+        if (recovery!=null && recoveryScope && Service.LocalPlayer is {IsDead:true})
+            recovery.Death(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor);
+        bool pauseForRevival=recoveryScope && recovery?.Applies(currentDeepDungeonState.DungeonId,currentDeepDungeonState.Floor)==true
+            && recovery.PauseOutput;
+		bool suppressOutput = flag2 || pauseForRevival;
         if (currentDeepDungeonState.FloorKind == DeepDungeonFloorKind.Boss && _ddHost?.Context is { } boss)
             suppressOutput |= boss.DutyCompletionObserved || boss.Duty.PassageOpen ||
                 _encounters.Read(0uL).Encounter is { BossDead:true } ended && ended.Territory == (ushort)Service.ClientState.TerritoryType;
@@ -3733,7 +3744,7 @@ internal partial class FsdEngine : IDisposable
                 Service.LocalPlayer is not { IsDead:false }, ReadRotationState);
 		long valueOrDefault = (_ddHost?.Context?.CombatPreparationSequence).GetValueOrDefault();
 		IPlayerCharacter localPlayer = Service.LocalPlayer;
-		rotationControl.UpdateWithGaze(isRunActive, mode, in currentDeepDungeonState, inCombat, rotation, suppressOutput, valueOrDefault, localPlayer != null && !localPlayer.IsDead && !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51], gazePause);
+		rotationControl.UpdateWithGaze(isRunActive, mode, in currentDeepDungeonState, inCombat, rotation, suppressOutput, valueOrDefault, localPlayer != null && !localPlayer.IsDead && !Service.Condition[ConditionFlag.BetweenAreas] && !Service.Condition[ConditionFlag.BetweenAreas51], gazePause, pauseForRevival);
         if (afterHost && isRunActive && _ddHost?.Context is { } activeContext)
             activeContext.CombatAssist.ApplyOutputRecovery(activeContext,rotationControl,currentDeepDungeonState,
                 !flag || suppressOutput || gazePause || _ddHost.IsLeavingDuty ||

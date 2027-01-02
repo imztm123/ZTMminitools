@@ -4,7 +4,7 @@
     "Name": "DeepDungeonHelper（深宮引路人台服版）",
     "Punchline": "深層迷宮探索助手，支援台服 Dalamud API 13。",
     "InternalName": "DeepDungeonHelper",
-    "AssemblyVersion": "1.0.5.3",
+    "AssemblyVersion": "1.0.5.4",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 13,
     "LoadRequiredState": 0,
@@ -13,10 +13,10 @@
     "Description": "台服專用。使用 /ddh 開啟主介面、/ddh mini 切換迷你狀態列、/ddh start 開始探索、/ddh stop 停止探索、/ddh status 查看進度、/ddh help 查看說明。自動探索需要 Palantir 和支援的輸出外掛。前往入口可選常規移動或快速傳送（智能潛水TP，僅野外有效，失敗會回退常規導航）。請勿混裝其他區服版本。",
     "IconUrl": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper/images/icon-1.0.0.1.png",
     "RepoUrl": "https://github.com/imztm123/ZTMminitools/tree/main/DeepDungeonHelper-TW",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.3-tw.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.3-tw.zip",
-    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.3-tw.zip",
-    "LastUpdate": "1798817134",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.4-tw.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.4-tw.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/imztm123/ZTMminitools/main/DeepDungeonHelper-TW/DeepDungeonHelper-v1.0.5.4-tw.zip",
+    "LastUpdate": "1798876599",
     "Tags": [
       "深宮",
       "深層迷宮",
@@ -26,6 +26,6 @@
     "CategoryTags": [
       "utility"
     ],
-    "Changelog": "修正妖宮 99 層一側鎖血後未及時換色，長時間停手並清除選取目標的問題。保留棘刺、禁動與以太吸取的避讓。妖宮 90 層進戰時暫時啟用防擊退，脫戰後恢復原設定。 四宮組隊登頂、組隊快速登頂可選「指定次數」或「無限循環」。隊長與隊員請於出發前選擇相同模式與次數。全員確認獎勵入袋後，僅在還有下一輪時重置各自本輪新建的存檔，最後一輪保留存檔。 單人或原隊接手登頂預設一次，可在接手視窗另選總輪數。接手計入第 1 輪，保留原存檔。下一輪使用空槽新建，任一人無空槽即停止。緊急接手仍只打本組。 「設定 → 懸浮窗」新增遊戲內懸浮圖示大小調整，可設為 60%–200%，位置與大小可分別還原。定向挖寶隊員可查看隊長同步的停止條件。特別鳴謝新增月亮級支持者 Shinyu。"
+    "Changelog": "新增大廳錯誤保護及指定角色自動登入，支援排隊斷線重試。兩項預設關閉，可在輔助 → 防掛機設定。改善隊友復活確認、衰弱期保護、正統優雷卡選怪及尋路。修正組隊開箱、入口 NPC 互動，支援手動接管快捷鍵及高度切換。"
   }
 ]

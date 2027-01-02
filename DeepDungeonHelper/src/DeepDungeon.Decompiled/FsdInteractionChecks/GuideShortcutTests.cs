@@ -249,4 +249,71 @@ public sealed class GuideShortcutTests
         Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
     }
 
+
+    [Theory,InlineData(-7f),InlineData(11f),InlineData(-4.5f)]
+    public void Height_preset_round_trip_from_ground(float preset)
+    {
+        float v=0;
+        for(int i=0;i<12;i++)
+        {
+            v=YAxisAdjustController.ToggleHeight(v,preset);
+            Assert.Equal(i%2==0?preset:0,v);
+        }
+        Assert.Equal(0,YAxisAdjustController.ToggleHeight(preset,preset));
+        Assert.Equal(preset,YAxisAdjustController.ToggleHeight(preset,float.NaN));
+        Assert.Equal(0,YAxisAdjustController.ToggleHeight(preset,0));
+    }
+
+    [Fact]
+    public void Manual_shortcut_is_optional_and_does_not_steal_other_chords()
+    {
+        var cfg=new Configuration();
+        var keys=new GuideShortcuts(cfg);
+        Assert.Equal(0,cfg.ManualKey);
+        Assert.True(keys.Assign(Slot.Height,Key.F8,0));
+        Assert.True(keys.Assign(Slot.Screenshot,Key.F8,1));
+        Assert.False(keys.Assign(Slot.Manual,Key.F8,0));
+        Assert.False(keys.Assign(Slot.Manual,Key.F8,1));
+        Assert.True(keys.Assign(Slot.Manual,Key.F8,3));
+        Assert.False(keys.Assign(Slot.Height,Key.F8,3));
+        Assert.False(keys.Assign(Slot.Screenshot,Key.F8,3));
+        Assert.Equal(Slot.Manual,keys.Resolve(12,Key.F8,3,true,true,false,false));
+        Assert.Equal(Slot.None,keys.Resolve(12,Key.F8,3,true,true,false,false));
+        Assert.Equal(Slot.None,keys.Resolve(13,Key.F8,3,true,false,false,false));
+        Assert.Equal(Slot.None,keys.Resolve(14,Key.F8,3,true,true,true,false));
+        var loaded=System.Text.Json.JsonSerializer.Deserialize<Configuration>(
+            System.Text.Json.JsonSerializer.Serialize(cfg))!;
+        Assert.Equal((int)Key.F8,loaded.ManualKey);
+        Assert.Equal(3,loaded.ManualModifiers);
+        Assert.True(keys.Assign(Slot.Manual,Key.None,0));
+        Assert.Equal(0,cfg.ManualKey);
+        Assert.Equal(Slot.Height,keys.Resolve(15,Key.F8,0,true,true,false,false));
+        Assert.Equal(Slot.Screenshot,keys.Resolve(16,Key.F8,1,true,true,false,false));
+        Assert.True(FsdEngine.SearchContains("接管快捷键","快捷指令"));
+    }
+
+    [Theory,InlineData(true),InlineData(false)]
+    public void One_native_edge_per_press_and_no_consumption_out_of_scope(bool manual)
+    {
+        var cfg=new Configuration();
+        var keys=new GuideShortcuts(cfg);
+        var slot=manual?Slot.Manual:Slot.Height;
+        Assert.True(keys.Assign(slot,Key.H,0));
+        keys.Listen(1000,0,false);
+        int count=0;
+        void Tick(long t,int state)=>keys.ReadGame(t,k=>k==0x48?state:0,_=>count++,()=>true);
+        keys.SetScopes(false,false);
+        Tick(1001,3);
+        Assert.Equal(0,count);
+        keys.SetScopes(manual,!manual);
+        Tick(1010,0);Tick(1020,3);
+        Assert.Equal(Key.H,keys.TakeEdge(Slot.None,out _));
+        Tick(1030,1);Tick(1040,1);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
+        Tick(1050,0);Tick(1060,3);
+        Assert.Equal(Key.H,keys.TakeEdge(Slot.None,out _));
+        Tick(1500,3);
+        Assert.Equal(Key.None,keys.TakeEdge(Slot.None,out _));
+    }
+
 }

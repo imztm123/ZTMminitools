@@ -25,10 +25,12 @@ internal readonly record struct FloorNoProgressConditions(
 	bool EvidenceValid,
 	int RoomIndex,
 	bool WaitingForUnlock = false,
-	bool WaitingForLamp = false)
+	bool WaitingForLamp = false,
+    bool Recovering = false)
 {
 	internal bool Eligible =>
 		FloorActive
+        && !Recovering
 		&& ObjectiveNone
 		&& OperationAbsent
 		&& !InCombat

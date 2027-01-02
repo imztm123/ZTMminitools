@@ -264,6 +264,29 @@ internal sealed partial class FloorItemExecutor
         return 0;
     }
 
+    internal unsafe void TryRecovery(InstanceContentDeepDungeon* dd, FloorSurveyController survey)
+    {
+        if (dd==null || IsFixedPartyMember() || _ctx.Duty.IsBossFloor || Session.Pending!=null) return;
+        // The ordinary dispatch path validates stock, reserves, mutual exclusion,
+        // role, status flags and the existing use/confirmation cooldown.
+        if (Smart)
+        {
+            if (Policy.Effects.Ban==1)
+            {
+                if (!_ctx.Duty.PassageOpen && CanCleanse(dd)) TrySmartPom(dd,10,"smart item penalty");
+                return;
+            }
+            if (FloorExplorationController.HasLocalPlayerStatus(1087) && TrySmartPom(dd,7,"smart purity")) return;
+            if (Policy.Climb || Policy.Urgent) TrySmartPom(dd,14,"smart raising");
+            return;
+        }
+        if (TryConfigured(dd,survey:survey,emergencyOnly:true)) return;
+        if (dd->DeepDungeonBanId==1) return;
+        if (FloorExplorationController.HasLocalPlayerStatus(1087) && TryUsePomander(7,dd,"revival purity")) return;
+        if (_ctx.FarmingPlan?.Mode==FarmingMode.DeepProgression)
+            TryUsePomander(14,dd,"auto raising");
+    }
+
     internal unsafe bool TrySmartNormal(InstanceContentDeepDungeon* dd,FloorSurveyController survey,bool emergencyOnly)
     {
         if (!Smart || _ctx.FarmingPlan!.ReusesSave || IsFixedPartyMember() || !CanAttemptPomanderUse() ||

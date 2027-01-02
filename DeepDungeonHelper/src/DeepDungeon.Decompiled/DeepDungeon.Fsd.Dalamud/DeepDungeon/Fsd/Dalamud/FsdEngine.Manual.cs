@@ -122,7 +122,7 @@ internal partial class FsdEngine
         bool safe=matched && ManualAvailable && !Service.Condition[ConditionFlag.OccupiedInEvent] &&
             !Service.Condition[ConditionFlag.OccupiedInQuestEvent] && !Service.Condition[ConditionFlag.OccupiedInCutSceneEvent] &&
             !Service.Condition[ConditionFlag.Casting] && !Movement.UserMovementInput.IsActive;
-        _resumeAllowed=ctx.Manual.Ready(identity,safe,alive,now);
+        _resumeAllowed=ctx.Manual.Ready(identity,safe,alive,now,requested);
         ctx.StatusLine= !matched || !ctx.Manual.Same(identity)
             ? L10n.Text("请确认原角色、职业、队伍和当前层段。","Check character, job, party and set.")
             : !alive ? L10n.Text("等待全员复活。","Waiting for all players to revive.")
@@ -130,7 +130,7 @@ internal partial class FsdEngine
                 L10n.Text("本组已结算，请手动出本。原档保留。","The set has ended. Leave manually. Save retained.")
             : ctx.Manual.Rescue ? L10n.Text("全员存活并稳定 3 秒后自动继续。","Resuming after the whole party is alive and ready for 3 s.")
             : L10n.Text("确认角色站稳、交互结束后即可继续。","Finish any interaction and stand still to resume.");
-        if (!_resumeAllowed || !requested && !ctx.Manual.Rescue) return;
+        if (!_resumeAllowed || !ctx.Manual.ResumeRequested && !ctx.Manual.Rescue) return;
         ReleaseRunControls(ctx);
         ctx.RecordDiagnostic?.Invoke("manual-takeover",new {stage="resumed",from=ctx.Manual.FromFloor,
             floor=identity.Floor,rescue=ctx.Manual.Rescue});
@@ -138,6 +138,23 @@ internal partial class FsdEngine
         _rotationControl.Reset();
         _resumeAllowed=_outputUncertain=false;
         ctx.StatusLine=L10n.Text("已恢复原任务，正在重新观察本层。","Resumed. Refreshing floor information.");
+    }
+
+    internal Action? DrawManualBinding;
+    internal bool CanToggleManual => ManualAvailable;
+    internal bool ManualResumePending => _ddHost?.Context?.Manual.ResumeRequested==true;
+
+    internal void ToggleManualControl()
+    {
+        if (!ManualAvailable || _ddHost?.Context is not { } ctx) return;
+        if (ctx.Manual.Rescue || ctx.Manual.ResumeRequested)
+        {
+            ctx.Manual.KeepManual();
+            _resumeAllowed=false;
+            return;
+        }
+        if(ctx.Manual.Active) PollManual(true);
+        else BeginManual(false);
     }
 
     private void DrawManualControl(float width,bool mini=false)
@@ -161,8 +178,7 @@ internal partial class FsdEngine
                 "Pause automation on this client and keep the run. Resume in this set. The duty timer keeps running."));
         if (pressed)
         {
-            if (held) PollManual(true);
-            else BeginManual(false);
+            ToggleManualControl();
         }
     }
     private void DrawPartyStart(bool inside,float space,string? blocked)
@@ -217,7 +233,10 @@ internal partial class FsdEngine
                 if (!ctx.EntryReadyForDuty && !string.IsNullOrWhiteSpace(ctx.StatusLine))
                     WrapColor(MutedText,ctx.StatusLine);
             }
-            if (ManualAvailable)
+            if (ctx.Revival is {Weak:true,PauseOutput:true} && ctx.Revival.Applies(ctx.Duty.DungeonId,ctx.Duty.Floor))
+                WrapColor(MutedText,L10n.Text("衰弱期间只收取可开的宝箱。没有宝箱时原地等待，恢复后自动继续。",
+                    "While weakened, loot eligible chests or wait in place. Combat resumes after recovery."));
+            else if (ManualAvailable)
                 WrapColor(MutedText,L10n.Text("临时接管只暂停本机，可在本组继续。停止探索会结束任务。",
                     "Take control to pause this run. Stop ends the task."));
             return;

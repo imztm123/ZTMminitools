@@ -309,4 +309,17 @@ public sealed class BatchBActivitySnapshotTests
 		FieldInfo field = typeof(OpenChestOp).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic) ?? throw new InvalidOperationException("missing field " + name);
 		field.SetValue(op, value is string enumName ? Enum.Parse(field.FieldType, enumName) : value);
 	}
+
+    [Fact]
+    public void Weakness_wait_outranks_stale_pre_death_activity_and_is_not_an_error()
+    {
+        var waiting=Floor() with { WaitingForRecovery=true, InCombat=true, WaitingForLamp=true,
+            WaitingForUnlock=true, WaitingForIntuition=true, BossFloor=false, BossEncounterActive=false };
+        var shown=FsdActivityProjector.Project(Inputs(floor:waiting));
+        Assert.Equal(FsdActivityKind.WaitingForRecovery,shown.Kind);
+        Assert.Equal(FsdActivityTone.Waiting,FsdActivityPresenter.Tone(in shown));
+        Assert.Equal(FsdActivityKind.InCombat,FsdActivityProjector.Project(
+            Inputs(floor:waiting with { WaitingForRecovery=false })).Kind);
+    }
+
 }

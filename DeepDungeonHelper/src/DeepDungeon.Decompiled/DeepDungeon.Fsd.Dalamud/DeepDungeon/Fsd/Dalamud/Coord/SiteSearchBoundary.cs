@@ -46,8 +46,11 @@ internal sealed class SiteSearchBoundary
 
 	internal bool IsHoardTarget(ObjectiveSite site) => _driver.IsHoardTarget(site);
 
+    internal PullFailureHistory FailedPulls {get;init;}
+
 	public unsafe QuotaSearchResult NextQuotaSearchRoom(Vector3 playerPosition)
 	{
+        if (FailedPulls?.PauseSurvey(DateTime.UtcNow)==true) return default;
 		InstanceContentDeepDungeon* ptr = _dd();
 		if (ptr == null)
 		{

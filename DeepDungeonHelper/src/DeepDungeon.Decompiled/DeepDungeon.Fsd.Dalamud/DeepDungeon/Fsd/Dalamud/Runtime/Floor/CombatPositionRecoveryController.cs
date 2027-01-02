@@ -1316,7 +1316,13 @@ internal sealed class CombatPositionRecoveryController(RunContext context, Enemy
 			BlockedAggroId = 0uL;
 		}
 		_pullRecovery.ForgetTarget(id);
-		context.SuppressCombatTarget(id);
+        bool neutral=!targetAggroed && !context.Duty.IsBossFloor && !context.Duty.PassageOpen &&
+            !context.Rescue.Active && !context.HasHoardBlocker && !CombatTargetingHelpers.CombatActive();
+        int strikes=neutral ? context.FailedPulls.Fail(id,hp,_diagPlayerPosition,_diagTargetPosition,
+            CombatPositionNavigation.CurrentYOffset,context.Configuration.FlexibleDynamicOffsetEnabled,DateTime.UtcNow) : 0;
+        if (strikes==0) context.SuppressCombatTarget(id);
+        if (strikes>=2) record("pull-no-progress",new { floor=context.Duty.Floor,targetId=id,hp,strikes,
+            waitForClearShot=strikes>=3,blocked=context.FailedPulls.Blocked,reason });
 		chase.ReleaseTarget(id);
 		context.ClearingTargetId = null;
 		CancelSurfaceNavigation(surface, id);

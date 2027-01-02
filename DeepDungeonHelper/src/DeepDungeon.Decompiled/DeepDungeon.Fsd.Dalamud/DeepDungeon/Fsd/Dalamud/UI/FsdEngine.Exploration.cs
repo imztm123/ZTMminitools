@@ -436,6 +436,7 @@ internal partial class FsdEngine
             {
                 if(!(f.Mode==FarmingMode.Hoard && f.DirectedHoard) && !(f.TeamEnabled && f.Mode==FarmingMode.DeepProgression))
                     WrapColor(Gold,GuidedRun.Route(f));
+                if(!quick) LobbyLinks();
                 GuideLinks();
                 if(!quick)
                 {

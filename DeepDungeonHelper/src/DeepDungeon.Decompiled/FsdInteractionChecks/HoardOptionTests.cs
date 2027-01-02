@@ -1,4 +1,5 @@
 #nullable enable
+using DeepDungeon.Fsd.Dalamud.Runtime.Helpers;
 using System;
 using System.Text.Json;
 using DeepDungeon.Fsd.Core;
@@ -168,4 +169,30 @@ public sealed class HoardOptionTests
         Assert.True(MobPullPolicy.QuotaEligible(3,12132));
         Assert.False(MobPullPolicy.CanInitiate(FarmingMode.SpeedLeveling,3,22,0,"亚灵智慧之灵"));
     }
+
+    [Theory]
+    [InlineData(12216u,89,"正统冥鬼之眼")]
+    [InlineData(12232u,94,"正统浮游炮主板")]
+    [InlineData(12235u,98,"正统杜尔迦")]
+    public void Lethal_ranged_targets_are_not_ordinary_quota_fallbacks(uint id,int floor,string name)
+    {
+        foreach (var mode in Enum.GetValues<FarmingMode>())
+        {
+            Assert.False(MobPullPolicy.CanInitiate(mode,3,floor,id,"translated name"));
+            Assert.False(MobPullPolicy.CanInitiate(mode,3,floor,0,name));
+        }
+        Assert.Equal(AggroThreat.Lethal,PriorityAggroTargeting.PullRisk(3,floor,id));
+        Assert.Equal(AggroThreat.Lethal,PriorityAggroTargeting.PullRisk(3,floor,0,name));
+        Assert.True(MobPullPolicy.QuotaEligible(3,id));
+        Assert.False(MobPullPolicy.QuotaEligible(3,12323));
+        Assert.True(MobPullPolicy.QuotaEligible(2,id));
+        Assert.True(MobPullPolicy.QuotaEligible(3,12225));
+        var rules=new StrategyBook();
+        Assert.True(rules.Excluded(name,id,true));
+        rules.Allow=id.ToString();
+        Assert.False(rules.Excluded(name,id,true));
+        rules.Avoid=name;
+        Assert.True(rules.Excluded(name,id,true));
+    }
+
 }
